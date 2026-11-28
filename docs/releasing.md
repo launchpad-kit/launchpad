@@ -383,9 +383,17 @@ maintainer would push, so `release.yaml`'s guard, `verify` and `release` approva
    already points at the merge commit is reused, one that points elsewhere fails — and dispatches
    `release.yaml` at `v<version>`, because a tag created with the workflow token starts no run.
 
-**When it stops.** If `wait` fails (red CI, or CI still running after the timeout), nothing is
-tagged: fix `main` and re-run the workflow, or create the tag by hand as in step 8. If the dispatch
-fails after the tag exists, re-run the job: it reuses the tag and dispatches again.
+**When it stops.** Nothing is tagged if `wait` fails, and a re-run keeps the original merge commit
+(`merge_commit_sha` from the event it first ran on), so what recovers it depends on why it failed:
+
+- **A transient failure, or CI still running after the timeout:** re-run the failed CI jobs on that
+  merge commit, then re-run this workflow. Once its `CI Passed` is green, the tag is created.
+- **The merge commit needs a code fix:** its CI will not turn green, and a re-run cannot follow the
+  fix. Leave it, fix `main`, dispatch Release PR again for the same base (no tag was created), and
+  merge the new release pull request. Creating the tag by hand as in step 8 is the fallback, on a
+  commit you choose and under the same conditions.
+- **The dispatch failed after the tag exists:** re-run the job; it reuses the tag and dispatches
+  again.
 
 **Settings.** The `release-tag` environment (the maintainer as required reviewer, deployment branch
 policy `main`: a merged pull request run's ref is the base branch) makes tagging a click; without

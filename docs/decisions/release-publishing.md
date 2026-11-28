@@ -280,8 +280,9 @@ Two jobs, the privilege split of `release-pr.yaml`. `wait` is read-only (`conten
 runs what `release.yaml` would — `guard` and `verify-tag` on `v<version>`, `git merge-base
 --is-ancestor` against `main`, and `ci-wait`, which polls the check runs until `CI Passed` completes
 (a failed run stops at once; a timeout fails the job). Nothing is tagged until all of that passes,
-so a merge whose CI is red, or still running after the timeout, leaves no tag and can be retried by
-re-running the workflow. `tag` (`contents: write`, `actions: write`) runs no repository code,
+so a merge whose CI is red, or still running after the timeout, leaves no tag. A re-run repeats the
+check on the same merge commit (the event's `merge_commit_sha`), so it recovers a transient failure
+but cannot follow a later fix on `main`; that needs a new release pull request. `tag` (`contents: write`, `actions: write`) runs no repository code,
 declares the `release-tag` environment (the maintainer as required reviewer, Prevent self-review
 off, a deployment branch policy limited to `main` — GitHub sets a merged pull request run's ref to
 the base branch, `refs/heads/main`, not the pull request's merge ref), re-checks the version and
