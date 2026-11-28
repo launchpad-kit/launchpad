@@ -10,6 +10,7 @@ import {
     existingVersion,
     sumsFiles,
     ciPassedProblem,
+    ciWaitOutcome,
     classifyInspect,
     consumerManifest,
     exactTagAction,
@@ -314,6 +315,41 @@ describe("CI Passed lookup", () => {
         expect(ciPassedProblem([run({ name: "Check" })])).not.toBeNull();
         expect(ciPassedProblem([run({ app: { slug: "someone-else" } })])).not.toBeNull();
         expect(ciPassedProblem([run({ status: "in_progress", conclusion: null })])).not.toBeNull();
+    });
+});
+
+describe("CI Passed wait", () => {
+    const ciRun = (extra: object) => ({
+        name: "CI Passed",
+        app: { slug: "github-actions" },
+        status: "completed",
+        conclusion: "success",
+        completed_at: "2026-11-27T10:00:00Z",
+        ...extra,
+    });
+
+    it("keeps waiting while no run has completed", () => {
+        expect(ciWaitOutcome([])).toEqual({ state: "pending" });
+        expect(ciWaitOutcome([ciRun({ status: "queued", conclusion: null })])).toEqual({
+            state: "pending",
+        });
+    });
+
+    it("passes on success and stops on a completed failure", () => {
+        expect(ciWaitOutcome([ciRun({})])).toEqual({ state: "passed" });
+        expect(ciWaitOutcome([ciRun({ conclusion: "cancelled" })])).toEqual({
+            state: "failed",
+            problem: expect.stringContaining("cancelled"),
+        });
+    });
+
+    it("lets the latest completed run decide, as ci-passed does", () => {
+        const rerun = ciRun({ status: "in_progress", conclusion: null, completed_at: null });
+        expect(ciWaitOutcome([ciRun({}), rerun])).toEqual({ state: "passed" });
+        expect(ciWaitOutcome([ciRun({ conclusion: "failure" }), rerun])).toEqual({
+            state: "failed",
+            problem: expect.stringContaining("failure"),
+        });
     });
 });
 

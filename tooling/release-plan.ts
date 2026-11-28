@@ -14,6 +14,7 @@ import {
     ABANDONED_FILE,
     abandonedProblems,
     ciPassedProblem,
+    ciWaitOutcome,
     TAG_PATTERN,
     type CheckRun,
     checkTag,
@@ -101,6 +102,7 @@ const usage = [
     "  guard <tag>                    validate a release tag, print its version",
     "  verify-tag <tag>               the tag equals every published manifest version",
     "  ci-passed                      read check runs (one JSON object per line) from stdin",
+    "  ci-wait <sha> [--timeout N] [--interval N]  poll until `CI Passed` completes on a commit",
     "  consumer <tarballDir> <outDir> write a consumer project pinned to the tarballs",
     "  no-regression <version> [--require-tag]  refuse a channel below one already released for the version",
     "  partial <version>              refuse when the previous stable release is partial",
@@ -141,6 +143,55 @@ function main(argv: string[]) {
         if (problem) fail([problem]);
         console.log("CI Passed succeeded on this commit.");
     });
+    // The same check, polled: `release-tag.yaml` creates the tag only once the merge commit's CI is
+    // green, and `release.yaml` reads the check again before publishing. A failed run stops at once;
+    // a check that has not completed is retried until the timeout.
+    program
+        .command("ci-wait")
+        .argument("<sha>")
+        .option("--timeout <seconds>", "give up after this many seconds", "3600")
+        .option("--interval <seconds>", "seconds between polls", "30")
+        .action((sha, options) => {
+            const repository = process.env.GITHUB_REPOSITORY;
+            if (!repository) fail(["GITHUB_REPOSITORY is not set"]);
+            if (!/^[0-9a-f]{40}$/.test(sha)) fail([`${sha} is not a commit id`]);
+            const timeout = Number(options.timeout);
+            const interval = Number(options.interval);
+            if (
+                !Number.isInteger(timeout) ||
+                timeout <= 0 ||
+                !Number.isInteger(interval) ||
+                interval <= 0
+            ) {
+                fail(["the timeout and the interval must be positive whole seconds"]);
+            }
+            const deadline = Date.now() + timeout * 1000;
+            for (;;) {
+                const runs = must("gh", [
+                    "api",
+                    "--paginate",
+                    `repos/${repository}/commits/${sha}/check-runs?per_page=100`,
+                    "--jq",
+                    ".check_runs[]",
+                ]);
+                const outcome = ciWaitOutcome(
+                    runs
+                        .split("\n")
+                        .filter((line) => line.trim())
+                        .map((line) => JSON.parse(line) as CheckRun),
+                );
+                if (outcome.state === "passed")
+                    return console.log(`CI Passed succeeded on ${sha}.`);
+                if (outcome.state === "failed") fail([outcome.problem]);
+                if (Date.now() + interval * 1000 > deadline) {
+                    fail([
+                        `CI Passed did not complete on ${sha} within ${timeout} seconds`,
+                        "re-run this workflow when it is green",
+                    ]);
+                }
+                must("sleep", [String(interval)]);
+            }
+        });
     program
         .command("consumer")
         .argument("<tarballDir>")

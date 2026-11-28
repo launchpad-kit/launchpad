@@ -1,0 +1,161 @@
+# Creates the release tag on the merge commit of a release pull request and starts release.yaml at
+# that tag. It never publishes.
+#
+# release.yaml starts only on a `v<semver>` ref, and a tag created with the workflow token does not
+# start a workflow run, so the tag is created here and the release workflow is dispatched at the
+# tag ref. The tag stays the only identifier of a release: release.yaml's guard refuses every other
+# ref, and its `verify` job checks the tag against the manifests and `CI Passed` again.
+#
+# Two jobs, the privilege split of release-pr.yaml. `wait` runs the merged commit's code with
+# read-only permissions and only once the merge commit is on main, its manifests carry the version
+# and its `CI Passed` is green, so the tag never appears before that. `tag` holds the write token,
+# runs no repository code (only the commands in this file), creates the tag create-only from the
+# commit id, and waits for the `release-tag` environment: tagging is a maintainer's approval, the
+# same way the `release` environment gates publishing. tooling/release-tag.spec.ts asserts this file.
+name: Release tag
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions: {}
+
+# One re-run per merged pull request at a time, and never cancel one that is part-way.
+concurrency:
+  group: release-tag-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  wait:
+    name: Wait for the green merge commit
+    # A merged release branch of this repository. A fork's branch named `release/…` is ignored.
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      version: ${{ steps.data.outputs.version }}
+      commit: ${{ steps.data.outputs.commit }}
+    env:
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      MERGE_COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      # Only the shapes: the version is the one the release branch and every manifest already
+      # carry, and it is checked against them below.
+      - name: Read the merge data
+        id: data
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$MERGE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "the merge commit is not a commit id"
+          [[ "$HEAD_REF" == release/* ]] || fail "the merged branch is not release/<version>"
+          version="${HEAD_REF#release/}"
+          (( ${#version} <= 128 )) || fail "the version is longer than 128 characters"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$MERGE_COMMIT" >> "$GITHUB_OUTPUT"
+
+      # `GITHUB_SHA` of a pull_request event is not this pull request's merge commit: for a merged
+      # close it is the base branch's tip, which may have moved since, so every step below names the
+      # merge commit explicitly.
+      - name: Check out the merge commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.data.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The repository's shared setup action, with caches off: it installs Omni from its pinned
+      # release asset and restores nothing.
+      - name: Set up the workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          cache: "false"
+          install-dependencies: "true"
+          node-version: "24"
+
+      # The same checks release.yaml runs on the tag it is given: the tag is a release tag of a
+      # registered channel, and it equals every published manifest version in this checkout.
+      - name: The version is a release version
+        env:
+          VERSION: ${{ steps.data.outputs.version }}
+        run: bun tooling/release-plan.ts guard "v$VERSION"
+
+      - name: The version equals every published manifest
+        env:
+          VERSION: ${{ steps.data.outputs.version }}
+        run: bun tooling/release-plan.ts verify-tag "v$VERSION"
+
+      - name: The merge commit is on main
+        env:
+          COMMIT: ${{ steps.data.outputs.commit }}
+        run: git merge-base --is-ancestor "$COMMIT" origin/main
+
+      - name: CI Passed on the merge commit
+        env:
+          COMMIT: ${{ steps.data.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun tooling/release-plan.ts ci-wait "$COMMIT" --timeout 3600
+
+  tag:
+    name: Tag the merge commit and start the release
+    needs: [wait]
+    runs-on: ubuntu-latest
+    environment: release-tag
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    env:
+      VERSION: ${{ needs.wait.outputs.version }}
+      COMMIT: ${{ needs.wait.outputs.commit }}
+    steps:
+      # Nothing is checked out and nothing is installed: the values are re-checked here, and the
+      # tag is created through the API from the commit id alone.
+      - name: Validate the data
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.((0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'
+          [[ "v$VERSION" =~ $semver ]] || fail "the version is not a release version"
+          (( ${#VERSION} <= 128 )) || fail "the version is longer than 128 characters"
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "the commit is not a commit id"
+
+      # Create-only. An existing tag is reused only when it already points at this commit (an
+      # annotated tag by the commit it names), so a re-run after a failed dispatch never moves or
+      # replaces a tag, and a lookup that failed for any reason other than "not found" creates
+      # nothing: only a 404 means the tag is absent.
+      - name: Create the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          tag="v$VERSION"
+          error="$RUNNER_TEMP/tag-lookup-error"
+          if found=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.type + " " + .object.sha' 2>"$error"); then
+            type="${found%% *}"
+            existing="${found#* }"
+            if [ "$type" = tag ]; then
+              existing=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$existing" --jq '.object.sha')
+            fi
+            [ "$existing" = "$COMMIT" ] || fail "$tag exists and points at $existing, not $COMMIT"
+            echo "$tag already points at the merge commit"
+          else
+            grep -qE '\(HTTP 404\)$' "$error" || { cat "$error" >&2; fail "cannot tell whether $tag exists"; }
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$tag" -f "sha=$COMMIT" > /dev/null
+          fi
+
+      # A tag created with the workflow token starts no run, so the release workflow is started
+      # here, at the tag ref. Its guard refuses anything else.
+      - name: Start the release workflow at the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yaml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"

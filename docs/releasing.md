@@ -2,11 +2,13 @@
 
 For a maintainer preparing a release. **Only one workflow publishes:**
 `.github/workflows/release.yaml`, described in the
-[release publishing decision](decisions/release-publishing.md). It runs when a maintainer pushes a
-`v<semver>` tag (never on a pull request, a schedule or by hand), each publishing job (`stage`,
-`npm-publish`, `image-publish`) waits for approval of the `release` environment, and it has **not
-run yet**. Nothing else in the repository publishes, pushes, creates **release** tags or releases;
-the release-PR sync writes transient internal `release-sync-retry/` markers when a recovery fails.
+[release publishing decision](decisions/release-publishing.md). It runs on a `v<semver>` tag —
+pushed by a maintainer, or created for a merged release pull request by
+`.github/workflows/release-tag.yaml`, which then dispatches it at that tag — never on a pull
+request or a schedule. Each publishing job (`stage`, `npm-publish`, `image-publish`) waits for
+approval of the `release` environment, and it has **not run yet**. Only `release-tag.yaml` creates
+a release tag, with a hand-created tag as the fallback; the release-PR sync writes transient
+internal `release-sync-retry/` markers when a recovery fails.
 The rehearsal below
 is read-only. The state of the first
 release, what remains and the decisions still open are in the
@@ -265,10 +267,12 @@ A release is a person's decision. Work through this in order and stop at the fir
    checksums from **that** run. The ones from before the bump
    are for a different version.
 8. Obtain explicit authorization to publish, then (after the maintainer steps in the decision
-   record are done) merge the release pull request and, on the merge commit on `main` after its
-   `CI Passed` is green, create and push the one tag `v<semver>` by hand (delete the local
-   Cocogitto tag first; push tags one at a time). The workflow then runs; approve each `release`
-   job (see below).
+   record are done) merge the release pull request. `release-tag.yaml` waits for the merge
+   commit's `CI Passed`, asks for the `release-tag` approval, creates the one tag `v<semver>` on
+   that commit and starts `release.yaml` at it; approve each `release` job (see below). If that
+   workflow cannot run, the fallback is to create and push the tag by hand on the merge commit
+   after its `CI Passed` is green (delete the local Cocogitto tag first; push tags one at a
+   time).
 9. After publishing: install the published packages in a clean project on Node and Bun
    (`omni -i run test:packages` does this from tarballs), and keep the previous version's
    artifacts available for rollback.
@@ -309,9 +313,8 @@ publishes. Three jobs:
 
 Then you approve the PR's pending workflow run (**Approve workflows to run** in the merge box: a
 PR opened with the workflow token starts its run in the approval-required state), review the PR,
-wait for `CI Passed`, merge, and create the one tag `v<version>` by hand on the merge commit as in
-step 8; the tag starts the release workflow. The manual steps of the checklist (step 7) remain the
-fallback.
+wait for `CI Passed`, and merge: [creating the tag](#creating-the-tag) does the rest. The manual
+steps of the checklist (step 7) remain the fallback.
 
 **The PR body** (the changelog text, so mentions and closing keywords) comes from the `prepare`
 job and is accepted as it is, cut at 60,000 bytes by the tooling and refused above 65,000 bytes
@@ -364,6 +367,31 @@ workflow no longer dispatches CI: a `workflow_dispatch` run is not a required st
 ruleset honours (unverified, but the reason the dispatch and its `actions: write` were removed), and
 the approval click is needed either way. A compromised `prepare` job can write Actions cache
 entries scoped to `main`; this is accepted, as `ci.yaml` already does the same.
+
+## Creating the tag
+
+`.github/workflows/release-tag.yaml` runs when a pull request from a `release/<version>` branch of
+this repository is merged into `main`. It never publishes, and the tag it creates is the one a
+maintainer would push, so `release.yaml`'s guard, `verify` and `release` approvals apply unchanged.
+
+1. `wait` (read-only) reads the version from the branch name, checks out the merge commit on
+   `main`, runs `guard` and `verify-tag` on `v<version>`, refuses a commit that is not on `main`,
+   and polls until that commit's `CI Passed` is green (a failed run stops at once; after an hour
+   the job fails and nothing is tagged).
+2. `tag` then waits for the `release-tag` environment (the maintainer as required reviewer), checks
+   the version and the commit again, creates the tag create-only through the API — a tag that
+   already points at the merge commit is reused, one that points elsewhere fails — and dispatches
+   `release.yaml` at `v<version>`, because a tag created with the workflow token starts no run.
+
+**When it stops.** If `wait` fails (red CI, or CI still running after the timeout), nothing is
+tagged: fix `main` and re-run the workflow, or create the tag by hand as in step 8. If the dispatch
+fails after the tag exists, re-run the job: it reuses the tag and dispatches again.
+
+**Settings.** The `release-tag` environment (the maintainer as required reviewer, deployment branch
+policy `main`: a merged pull request run's ref is the base branch) makes tagging a click; without
+it the job runs as soon as `wait` passes. The tag ruleset does not restrict creations, because a
+workflow cannot be a bypass actor, so the workflow can create the tag; updates, deletions and force
+pushes on `v*` stay restricted to the maintainer.
 
 ## Release channels
 
@@ -430,8 +458,9 @@ not fit `<channel>.<N>`.
 
 ## The release workflow
 
-`.github/workflows/release.yaml` runs these jobs in order, each needing the previous ones and
-`guard`; the decision record has the permissions of each.
+`.github/workflows/release.yaml` starts on a `v<semver>` tag ref — a maintainer's tag push, or a
+dispatch at the tag from `release-tag.yaml` — and runs these jobs in order, each needing the
+previous ones and `guard`; the decision record has the permissions of each.
 
 1. `guard`: the tag is a SemVer `v<version>` without build metadata, of a registered channel (see
    above), at most 128 characters
