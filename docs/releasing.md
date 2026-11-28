@@ -389,9 +389,10 @@ maintainer would push, so `release.yaml`'s guard, `verify` and `release` approva
 - **A transient failure, or CI still running after the timeout:** re-run the failed CI jobs on that
   merge commit, then re-run this workflow. Once its `CI Passed` is green, the tag is created.
 - **The merge commit needs a code fix:** its CI will not turn green, and a re-run cannot follow the
-  fix. Leave it, fix `main`, dispatch Release PR again for the same base (no tag was created), and
-  merge the new release pull request. Creating the tag by hand as in step 8 is the fallback, on a
-  commit you choose and under the same conditions.
+  fix. Leave it, fix `main`, delete `release/<version>` if it still exists (branch deletion on
+  merge is off, and Release PR refuses an existing branch), dispatch Release PR again for the same
+  base (no tag was created), and merge the new release pull request. Creating the tag by hand as in
+  step 8 is the fallback, on a commit you choose and under the same conditions.
 - **The dispatch failed after the tag exists:** re-run the job; it reuses the tag and dispatches
   again.
 
