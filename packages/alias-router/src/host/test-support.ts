@@ -12,9 +12,23 @@ export interface HostFixture {
     cleanup: () => void;
 }
 
+// Every fixture directory is also removed when the test process exits, so a test that forgets
+// `cleanup()` (or fails before it runs) does not leave a store behind in the temporary directory.
+const directories: string[] = [];
+process.on("exit", () => {
+    for (const directory of directories.splice(0)) {
+        try {
+            rmSync(directory, { recursive: true, force: true });
+        } catch {
+            // The process is exiting; a directory that will not go cannot fail the run.
+        }
+    }
+});
+
 // A real, private, temporary store: the same files and SQLite engine as production.
 export function hostFixture(): HostFixture {
     const directory = mkdtempSync(path.join(realpathSync(tmpdir()), "launchpad-router-host-"));
+    directories.push(directory);
     chmodSync(directory, 0o700);
     const file = path.join(directory, "routes.sqlite");
     const options = { instanceId: randomUUID(), appsDomain: "sites.example.net" };
@@ -33,8 +47,13 @@ export function hostFixture(): HostFixture {
             "content-type": "application/json",
         },
         cleanup: () => {
-            store.close();
-            rmSync(directory, { recursive: true, force: true });
+            try {
+                store.close();
+            } finally {
+                // The directory goes even when closing the store throws; otherwise the fixture
+                // would stay behind in the temporary directory.
+                rmSync(directory, { recursive: true, force: true });
+            }
         },
     };
 }
