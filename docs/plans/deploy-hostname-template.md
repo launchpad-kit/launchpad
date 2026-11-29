@@ -9,7 +9,11 @@
   service layer and the router matcher, plus design, Compose and test examples.
 - **Unknowns:** none. Existing deployment rows keep their allocated hostnames; allocation is
   immutable.
-- **Undo:** restore the previous default. No schema or data migration.
+- **Undo:** restore the previous default for new allocations; no schema or data migration. Keep the
+  router's two-shape matcher (template unset) so recorded `-deploy` hostnames stay reachable. If
+  the router is fully reverted to the old single-shape matcher, existing `-deploy` URLs stop
+  routing: set `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE={slug}-{id}-deploy` on the router, or use an
+  alias to each retained deployment, until those deployments are replaced.
 
 ## Goal
 
