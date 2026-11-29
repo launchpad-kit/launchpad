@@ -342,7 +342,8 @@ names no further permission, so `pull-requests: write` is expected to suffice, w
 
 **What to check in the PR.** The workflow validates the paths, but you are the reviewer: confirm
 that the diff touches only versions, the lockfile and changelogs (it should read as a version bump
-and generated changelog text, nothing else).
+and generated changelog text, nothing else). CodeRabbit does not review these pull requests:
+`.coderabbit.yaml` skips the `chore(release)` title that Release PR always sets.
 
 **If `main` moves while the PR is open.** Do not merge `main` into it: the bump commit's changelog
 and version lines were generated from the old tip. `.github/workflows/release-pr-sync.yaml` watches

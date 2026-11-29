@@ -1,0 +1,8 @@
+# CodeRabbit reviews pull requests, but not the generated release pull requests: their diff is the
+# lockstep version bump and Cog's changelog only, already validated by the release-PR workflow.
+# The marker is the title `release-pr.yaml` always sets. CodeRabbit has no head-branch filter, so
+# `ignore_title_keywords` (case-insensitive, on the pull request title) is the supported switch.
+reviews:
+  auto_review:
+    ignore_title_keywords:
+      - "chore(release)"
