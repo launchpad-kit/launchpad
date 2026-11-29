@@ -4,14 +4,22 @@
    tag does. Commit and author links are always valid, and the author is the handle from
    `[[changelog.authors]]` in cog.toml. Keep the entry format in step with `macros::simple`. #}
 {% macro entry(commit) -%}
-- {% if commit.breaking_change %}**BREAKING** {% endif %}{% if commit.scope %}(**{{ commit.scope }}**) {% endif %}{{ commit.summary }} - ([{{ commit.id | truncate(length=7, end="") }}]({{ repository_url }}/commit/{{ commit.id }})) - {% if commit.author %}[@{{ commit.author }}]({{ platform }}/{{ commit.author }}){% else %}{{ commit.signature }}{% endif %}
+- {% if commit.breaking_change %}**BREAKING** {% endif %}{% if commit.scope %}(**{{ commit.scope }}**) {% endif %}{{ commit.summary }} - ([{{ commit.id | truncate(length=7, end="") }}]({{ repository_url }}/commit/{{ commit.id }})) - {% if commit.author %}[@{{ commit.author }}]({{ platform }}/{{ commit.author }}){% else %}{{ commit.signature }}{% endif %}{% for footer in commit.footers %}{% if footer.github_co_authored_by %}{% if footer.github_co_authored_by.username %}, [@{{ footer.github_co_authored_by.username }}]({{ platform }}/{{ footer.github_co_authored_by.username }}){% else %}, {{ footer.github_co_authored_by.user }}{% endif %}{% endif %}{% endfor %}
 {%- endmacro entry %}
 {% if version.tag -%}
 ## {{ version.tag }} - {{ date | date(format="%Y-%m-%d") }}
 {% else -%}
 ## Unreleased
+{% endif %}
+{% if packages is defined and packages | length > 0 -%}
+### Package updates
+{% for package in packages -%}
+{% if package.version.tag -%}
+- {{ package.package_name }} bumped to {{ package.version.tag }}
 {% endif -%}
-
+{% endfor -%}
+{% endif -%}
+### Global changes
 {% for value in commits | group_by_type -%}
 #### {{ value.0 | upper_first }}
 {% for scope, scoped_commits in value.1 | group_by(attribute="scope") -%}
