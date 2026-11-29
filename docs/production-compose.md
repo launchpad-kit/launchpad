@@ -34,8 +34,11 @@ with no stored route record that matches `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE
 `LAUNCHPAD_APPS_PROXY_URL` with the original `Host`, and Dokku serves it. A bound alias route on a
 matching hostname takes precedence; an unbound or withdrawn tombstone still gets the fixed router
 404 and never falls through to preview forwarding. The router keeps no per-preview state, so
-deleting the Dokku app removes the preview. Keep the template identical on controller, worker and
-router; Compose passes one value to all three.
+deleting the Dokku app removes the preview. The router follows Dokku's vhost, not the deployment's
+verification status: a deployment that leaves a Dokku app and domain behind after a failed
+verification is reachable, as it was when previews were routed directly to Dokku. Verification-gated
+exposure and failed-app cleanup are a separate lifecycle change. Keep the template identical on
+controller, worker and router; Compose passes one value to all three.
 
 Properties the file keeps (asserted by `tooling/compose-production.ts`): explicit
 project name `launchpad-production`; no `env_file` and no fixed `container_name`;

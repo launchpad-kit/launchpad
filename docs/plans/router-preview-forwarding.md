@@ -85,6 +85,16 @@ Dokku returns its own 404. The router holds no preview state, so there is nothin
 4. Documentation and version. Check: full `omni -i run check test build`; independent High-risk
    review before release.
 
+## Security note
+
+The router forwards a matching preview host to Dokku; Dokku's vhost is the publication point. This
+change does not alter deployment lifecycle. A deployment that configures and loads its app but
+fails verification can leave that app and domain in place, so its preview is reachable — the same
+exposure an operator had when routing previews directly to Dokku. Verification-gated exposure
+(register on success) and failed-app cleanup are a separate lifecycle change. Operators who
+require previews hidden until verification should not route the apps wildcard to the router until
+that follow-up lands.
+
 ## Undo
 
 Revert the router image and the Compose template setting. No schema or data changes. With the
