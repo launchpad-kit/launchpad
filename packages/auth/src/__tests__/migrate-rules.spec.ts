@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { migrateToLatest } from "@launchpad-kit/database";
@@ -9,12 +9,17 @@ let testDb: Awaited<ReturnType<typeof createTestDatabase>>;
 beforeAll(async () => {
     testDb = await createTestDatabase();
 });
+// A bare `mkdtemp` left one directory per run behind; the migrations only read them, so the whole
+// set goes when the file's tests finish.
+const folders: string[] = [];
 afterAll(async () => {
     await testDb.destroy();
+    await Promise.all(folders.map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 const folderWith = async (files: Record<string, string>) => {
     const dir = await mkdtemp(path.join(tmpdir(), "lp-migrations-"));
+    folders.push(dir);
     for (const [name, body] of Object.entries(files)) await writeFile(path.join(dir, name), body);
     return dir;
 };

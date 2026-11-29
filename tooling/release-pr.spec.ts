@@ -1,18 +1,13 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import {
-    chmodSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    symlinkSync,
-    writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CHANNELS } from "./release-channels";
 import { ALLOWED_PATHS, channelNames, MAX_FILE_BYTES, VERSION_LINES } from "./release-pr";
+import { removeTempDirs, tempDir } from "./test-temp";
+
+afterAll(removeTempDirs);
 
 const root = path.resolve(import.meta.dirname, "..");
 const file = readFileSync(path.join(root, ".github/workflows/release-pr.yaml"), "utf8");
@@ -438,7 +433,7 @@ describe("the push job's validation, run for real", () => {
 
     function outcome(setup: Setup = {}) {
         const version = setup.version ?? "0.1.0-rc.1";
-        const dir = mkdtempSync(path.join(tmpdir(), "validate-"));
+        const dir = tempDir("validate-");
         const origin = path.join(dir, "origin");
         mkdirSync(origin);
         git(origin, "init", "-q", "-b", "main");
@@ -860,7 +855,7 @@ describe("the push job's push step, run for real", () => {
     function pushOutcome(
         setup: { exists?: boolean; badRemote?: boolean; tagExists?: boolean } = {},
     ) {
-        const dir = mkdtempSync(path.join(tmpdir(), "push-"));
+        const dir = tempDir("push-");
         const remote = path.join(dir, "remote.git");
         git(dir, "init", "-q", "--bare", remote);
         const work = path.join(dir, "work");

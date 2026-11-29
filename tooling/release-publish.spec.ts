@@ -1,9 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { removeTempDirs, tempDir } from "./test-temp";
+
+afterAll(removeTempDirs);
 import { inspect, publishNpm, retag } from "./release-publish";
 
 const NAMES = ["contracts", "sdk", "client-core", "cli", "mcp"].map((n) => `@launchpad-kit/${n}`);
@@ -11,7 +13,7 @@ const NAMES = ["contracts", "sdk", "client-core", "cli", "mcp"].map((n) => `@lau
 // Real tarballs with a fake package.json each; publishNpm refuses before it calls npm when the
 // set, a version or the checksums are wrong, so none of these runs npm.
 function fakeDir(packages: { name: string; version?: string }[], listed?: string[]) {
-    const dir = mkdtempSync(path.join(tmpdir(), "publish-"));
+    const dir = tempDir("publish-");
     const files: string[] = [];
     packages.forEach(({ name, version }, i) => {
         const source = path.join(dir, `src-${i}`, "package");

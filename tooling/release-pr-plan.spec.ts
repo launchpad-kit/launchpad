@@ -1,8 +1,10 @@
-import { describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, describe, expect, it } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { removeTempDirs, tempDir } from "./test-temp";
+
+afterAll(removeTempDirs);
 import { type Channel, CHANNELS } from "./release-channels";
 import {
     allowedPath,
@@ -431,7 +433,7 @@ describe("the command line", () => {
     });
 
     it("writes a body file", () => {
-        const dir = mkdtempSync(path.join(tmpdir(), "prbody-"));
+        const dir = tempDir("prbody-");
         writeFileSync(path.join(dir, "c.md"), "- change\n");
         const done = run([
             "body",

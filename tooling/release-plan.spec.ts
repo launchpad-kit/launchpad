@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import {
     abandonedFormatProblems,
     abandonedProblems,
@@ -26,9 +26,11 @@ import {
     type PreviousRelease,
     tagMismatches,
 } from "./release-plan";
+import { removeTempDirs, tempDir } from "./test-temp";
+
+afterAll(removeTempDirs);
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -622,7 +624,7 @@ describe("abandoned releases", () => {
     });
 
     it("are read from a file that is validated against the tags", () => {
-        const dir = mkdtempSync(path.join(tmpdir(), "abandoned-"));
+        const dir = tempDir("abandoned-");
         const write = (text: string) => {
             const file = path.join(dir, "abandoned.json");
             writeFileSync(file, text);

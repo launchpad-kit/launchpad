@@ -1,15 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import {
-    chmodSync,
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { removeTempDirs, tempDir } from "./test-temp";
+
+afterAll(removeTempDirs);
 import { TAG_PATTERN } from "./release-plan";
 
 // The tag is what starts a release, and it is now created by a workflow instead of a maintainer's
@@ -205,7 +200,7 @@ describe("release tag creation, run for real", () => {
     const other = "b".repeat(40);
 
     function run(files: Record<string, string> = {}) {
-        const dir = mkdtempSync(path.join(tmpdir(), "release-tag-"));
+        const dir = tempDir("release-tag-");
         const bin = path.join(dir, "bin");
         mkdirSync(bin);
         writeFileSync(path.join(bin, "gh"), FAKE_GH);

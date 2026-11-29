@@ -1,8 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { removeTempDirs, tempDir } from "./test-temp";
+
+afterAll(removeTempDirs);
 import { CHANNELS, type Kind } from "./release-channels";
 import { checkTag, IMAGES, TAG_PATTERN } from "./release-plan";
 
@@ -174,7 +176,7 @@ describe("release workflow tag guard", () => {
     const pattern = /semver='([^']+)'/.exec(guard)![1]!;
 
     function guardOutcome(ref: string, type = "tag") {
-        const out = path.join(mkdtempSync(path.join(tmpdir(), "guard-")), "output");
+        const out = path.join(tempDir("guard-"), "output");
         writeFileSync(out, "");
         const done = spawnSync("bash", ["-e", "-c", guard], {
             env: { PATH: process.env.PATH!, REF_NAME: ref, REF_TYPE: type, GITHUB_OUTPUT: out },

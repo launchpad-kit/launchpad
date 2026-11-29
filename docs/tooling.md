@@ -180,6 +180,15 @@ Rules that keep the graph correct:
 - **Task output** is shown only on failure; `--arg` is `KEY=value` templating for task
   `args:`, not positional passthrough, and piped stdin is not forwarded to a task.
 
+## Test scratch directories
+
+Tests that need a scratch directory create it with `tempDir(prefix)` from `tooling/test-temp.ts`
+and register `afterAll(removeTempDirs)` in the spec file; the directory is removed when the file's
+tests finish, whether they pass, fail or time out. A bare `mkdtempSync` leaves one directory per
+run in the system temporary directory (thousands had accumulated), so do not add one. Hooks
+registered inside a shared module bind to the first test file that imports it, and Bun's test
+runner does not emit the process `exit` event, which is why the registration is per spec file.
+
 ## Stale build output
 
 Omni 0.21.0 restores only missing outputs on a cache hit and does not overwrite an existing
