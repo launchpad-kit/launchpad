@@ -62,6 +62,15 @@ describe("parseRouterHostConfig", () => {
         }
     });
 
+    it("skips the legacy shape when only the current default fits the apps domain", () => {
+        const domain = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.de`;
+        expect(domain).toHaveLength(194);
+        const config = parseRouterHostConfig({ ...valid, LAUNCHPAD_APPS_DOMAIN: domain });
+        expect(config.deploymentHostname.source).toBe("{slug}-{id}-deploy");
+        expect(config.deploymentHostname.test(`demo-abc1234567-deploy.${domain}`)).toBe(true);
+        expect(config.deploymentHostname.test(`demo-abc1234567-preview.${domain}`)).toBe(false);
+    });
+
     it("accepts the shared deployment template and refuses an invalid one", () => {
         const custom = parseRouterHostConfig({
             ...valid,
