@@ -39,11 +39,12 @@ fi
 
 [changelog]
 path = "CHANGELOG.md"
-# The release workflow has no platform token to look a username up, so the mappings below turn the
-# git author name into an @handle. The file template is a custom one: it keeps the `simple` layout
-# (the built-in `remote` templates compare against package tags such as `core-vX.Y.Z`, which are
-# never created while `generate_mono_repository_package_tags = false`) and adds linkable commits
-# and authors.
+# The checked-in changelog files are platform-agnostic: no links and no @handles. The release PR
+# body is rendered separately with Cog's `remote` template (the workflow passes `--template
+# remote`), which is the only place the mappings below apply: they turn the git author name into an
+# @handle for that GitHub-facing text. The file template is custom rather than the built-in remote
+# one because the remote variants compare against package tags (`core-vX.Y.Z`) that are never
+# created while `generate_mono_repository_package_tags = false`.
 template = "tooling/changelog/changelog.tera"
 package_template = "tooling/changelog/changelog.tera"
 remote = "github.com"

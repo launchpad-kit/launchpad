@@ -105,7 +105,7 @@ describe.skipIf(!installed)("Cog with this repository's monorepo config", () => 
         expect(() => autoBase(stable, ["v0.1.0"], runIn(dir))).toThrow(/nothing to release/);
     });
 
-    it("writes the changelog with live links, the package list and co-authors", () => {
+    it("writes a platform-agnostic file and a linked release body", () => {
         const dir = monorepo("0.0.0", ["0.0.0"], ["feat(api): a change"]);
         const git = (...args: string[]) => {
             const done = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
@@ -125,11 +125,34 @@ describe.skipIf(!installed)("Cog with this repository's monorepo config", () => 
         });
         expect(bump.status).toBe(0);
         const file = readFileSync(path.join(dir, "CHANGELOG.md"), "utf8");
-        // The package tags are never created, so no compare link may point at one.
-        expect(file).not.toContain("/compare/");
-        expect(file).toContain("[@cs-clarence](https://github.com/cs-clarence), Jane Doe");
+        // The file is platform-agnostic: no repository URLs, commit/compare links or handles,
+        // just the git names. (The header and footer are Cog's own text, not this template's.)
+        expect(file).not.toContain("launchpad-kit/launchpad");
+        expect(file).not.toMatch(/\[@/);
         expect(file).toContain("### Package updates");
-        expect(file).toContain("/commit/");
+        expect(file).toMatch(
+            /- \(\*\*api\*\*\) a change - \([0-9a-f]{7}\) - Clarence Delmacio Manuel, Jane Doe/,
+        );
+        // The release PR body is the GitHub-facing text, rendered with Cog's remote template.
+        const body = spawnSync(
+            "cog",
+            [
+                "changelog",
+                "--template",
+                "remote",
+                "--remote",
+                "github.com",
+                "--owner",
+                "launchpad-kit",
+                "--repository",
+                "launchpad",
+                "v0.0.0..v0.1.0",
+            ],
+            { cwd: dir, encoding: "utf8" },
+        );
+        expect(body.status).toBe(0);
+        expect(body.stdout).toContain("[@cs-clarence](https://github.com/cs-clarence)");
+        expect(body.stdout).toContain("https://github.com/launchpad-kit/launchpad/compare/");
     });
 
     it("promotes an rc to its stable base when a change lands", () => {
