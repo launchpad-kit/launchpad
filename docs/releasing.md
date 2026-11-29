@@ -417,10 +417,14 @@ maintainer would push, so `release.yaml`'s guard, `verify` and `release` approva
   step 8 is the fallback, on a commit you choose and under the same conditions.
 - **The dispatch failed after the tag exists:** re-run the job; it reuses the tag and dispatches
   again.
+- **`tag` fails before its first step** with `Branch "refs/pull/<number>/merge" is not allowed to
+  deploy to release-tag`: the environment's deployment branch policy lost `refs/pull/*/merge` (an
+  environment created anew defaults to no policy, and `main` alone is not enough). Add the pattern
+  back and re-run; nothing was tagged.
 
 **Settings.** The `release-tag` environment (the maintainer as required reviewer, deployment branch
-policy `main`: a merged pull request run's ref is the base branch) makes tagging a click; without
-it the job runs as soon as `wait` passes. The tag ruleset does not restrict creations, because a
+policy allowing `main` and `refs/pull/*/merge`: a `pull_request` run is checked against the pull
+request's merge ref) makes tagging a click; without it the job runs as soon as `wait` passes. The tag ruleset does not restrict creations, because a
 workflow cannot be a bypass actor, so the workflow can create the tag; updates, deletions and force
 pushes on `v*` stay restricted to the maintainer.
 

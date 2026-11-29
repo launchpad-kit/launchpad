@@ -11,7 +11,14 @@
 # and its `CI Passed` is green, so the tag never appears before that. `tag` holds the write token,
 # runs no repository code (only the commands in this file), creates the tag create-only from the
 # commit id, and waits for the `release-tag` environment: tagging is a maintainer's approval, the
-# same way the `release` environment gates publishing. tooling/release-tag.spec.ts asserts this file.
+# same way the `release` environment gates publishing. tooling/release-tag.spec.ts asserts this file
+#
+# The `release-tag` environment's deployment branch policy has to allow `main` **and**
+# `refs/pull/*/merge`. GitHub checks a `pull_request` run's environment against the pull request's
+# merge ref, `refs/pull/<number>/merge`, even when the pull request is merged, so a `main`-only
+# policy refuses the `tag` job before its first step. The `wait` job's condition above — a merged
+# `release/<version>` branch of this repository, checked out and verified by commit id — is what
+# scopes the job; the policy adds the approval, not the selection..
 name: Release tag
 
 on:
@@ -109,6 +116,8 @@ jobs:
     name: Tag the merge commit and start the release
     needs: [wait]
     runs-on: ubuntu-latest
+    # See the header: the policy allows `refs/pull/*/merge`, which is the ref this run is checked
+    # against.
     environment: release-tag
     timeout-minutes: 15
     permissions:
