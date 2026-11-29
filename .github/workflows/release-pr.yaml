@@ -15,10 +15,18 @@ name: Release PR
 on:
   workflow_dispatch:
     inputs:
-      base:
-        description: The base version X.Y.Z of the release
-        type: string
+      mode:
+        description: How the version is chosen (auto reads the conventional commits)
+        type: choice
         required: true
+        default: auto
+        options:
+          - auto
+          - explicit
+      base:
+        description: The base version X.Y.Z (explicit mode only)
+        type: string
+        required: false
       channel:
         description: The release channel (the rows of tooling/release-channels.ts)
         type: choice
@@ -47,9 +55,12 @@ jobs:
     permissions:
       contents: read
     outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      base: ${{ steps.plan.outputs.base }}
       version: ${{ steps.plan.outputs.version }}
       channel: ${{ steps.plan.outputs.channel }}
     env:
+      MODE: ${{ inputs.mode }}
       BASE: ${{ inputs.base }}
       CHANNEL: ${{ inputs.channel }}
       REF: ${{ github.ref }}
@@ -83,7 +94,10 @@ jobs:
       # from the existing tags, never typed.
       - name: Plan the release
         id: plan
-        run: bun tooling/release-pr.ts plan --base "$BASE" --channel "$CHANNEL" >> "$GITHUB_OUTPUT"
+        run: |
+          args=(--mode "$MODE" --channel "$CHANNEL")
+          if [ -n "${BASE:-}" ]; then args+=(--base "$BASE"); fi
+          bun tooling/release-pr.ts plan "${args[@]}" >> "$GITHUB_OUTPUT"
 
       # Cocogitto reads the committer from git config files, not from the environment.
       - name: Cut the release branch and bump
@@ -102,6 +116,8 @@ jobs:
       # changelog ends at the tag cog created locally; the tag is never pushed (this job cannot).
       - name: Check the messages and write the PR body
         env:
+          MODE: ${{ inputs.mode }}
+          BASE: ${{ steps.plan.outputs.base }}
           VERSION: ${{ steps.plan.outputs.version }}
           RANGE: ${{ steps.plan.outputs.range }}
         run: |
@@ -111,7 +127,7 @@ jobs:
           cog changelog --template remote --remote github.com \
             --owner "${GITHUB_REPOSITORY%%/*}" --repository "${GITHUB_REPOSITORY##*/}" \
             "$RANGE" > "$RUNNER_TEMP/changelog.md"
-          bun tooling/release-pr.ts body --version "$VERSION" \
+          bun tooling/release-pr.ts body --version "$VERSION" --mode "$MODE" --base "$BASE" \
             --changelog "$RUNNER_TEMP/changelog.md" --out "$RUNNER_TEMP/data/body.md"
 
       # Data only: the one bump commit as a bundle, and the PR body.
@@ -139,7 +155,9 @@ jobs:
     outputs:
       version: ${{ steps.validate.outputs.version }}
     env:
-      BASE: ${{ inputs.base }}
+      MODE: ${{ inputs.mode }}
+      BASE_INPUT: ${{ inputs.base }}
+      BASE_PLAN: ${{ needs.prepare.outputs.base }}
       CHANNEL: ${{ inputs.channel }}
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -173,8 +191,22 @@ jobs:
           data="$RUNNER_TEMP/data"
           work="$RUNNER_TEMP/validate"
           mkdir -p "$work"
-          [[ "$BASE" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "the base is not X.Y.Z"
-          [ "${VERSION%%-*}" = "$BASE" ] || fail "the version does not start with the base"
+          base='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          case "$MODE" in
+            auto)
+              [ -z "$BASE_INPUT" ] || fail "auto mode takes no base"
+              [[ "$BASE_PLAN" =~ $base ]] || fail "the prepared base is not X.Y.Z"
+              [ "${VERSION%%-*}" = "$BASE_PLAN" ] || fail "the version does not start with the prepared base"
+              ;;
+            explicit)
+              [[ "$BASE_INPUT" =~ $base ]] || fail "the base is not X.Y.Z"
+              [ "$BASE_PLAN" = "$BASE_INPUT" ] || fail "the prepared base is not the dispatched base"
+              [ "${VERSION%%-*}" = "$BASE_INPUT" ] || fail "the version does not start with the base"
+              ;;
+            *)
+              fail "$MODE is not auto or explicit"
+              ;;
+          esac
           (( ${#VERSION} <= 128 )) || fail "the version is longer than 128 characters"
           if [[ "$VERSION" == *-* ]]; then
             pre="${VERSION#*-}"

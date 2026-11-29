@@ -1,0 +1,105 @@
+import { afterAll, describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { type Channel, CHANNELS } from "./release-channels";
+import { autoBase } from "./release-pr";
+
+// The parse `plan --mode auto` depends on, exercised against the real Cog and this repository's
+// own monorepo `cog.toml`. CI's test job installs the pinned Cog 7.0.0 (`.github/workflows/ci.yaml`
+// passes cocogitto-version to the setup action); without Cog the suite skips locally rather than
+// failing a developer's checkout.
+const root = path.resolve(import.meta.dirname, "..");
+const installed = spawnSync("cog", ["--version"], { encoding: "utf8" }).status === 0;
+const stable = CHANNELS.find((c) => c.name === "stable")!;
+const rc = CHANNELS.find((c) => c.name === "rc")!;
+
+const dirs: string[] = [];
+afterAll(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+// A monorepo with this repository's cog.toml: the core plus the three tooling packages, each with
+// a manifest at the released version.
+function monorepo(version: string, tags: string[], commits: string[]): string {
+    const dir = mkdtempSync(path.join(tmpdir(), "cog-mono-"));
+    dirs.push(dir);
+    cpSync(path.join(root, "cog.toml"), path.join(dir, "cog.toml"));
+    writeFileSync(
+        path.join(dir, "package.json"),
+        `{"name":"root","private":true,"version":"${version}","workspaces":["apps/*","packages/*"]}\n`,
+    );
+    for (const pkg of [
+        "apps/controller",
+        "packages/tsconfig",
+        "packages/vite-config",
+        "packages/vitest-config",
+    ]) {
+        mkdirSync(path.join(dir, pkg), { recursive: true });
+        writeFileSync(
+            path.join(dir, pkg, "package.json"),
+            `{"name":"${pkg}","version":"${version}"}\n`,
+        );
+        writeFileSync(path.join(dir, pkg, "index.txt"), "x\n");
+    }
+    writeFileSync(path.join(dir, "apps/controller/core.ts"), "x\n");
+    const git = (...args: string[]) => {
+        const done = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+        if (done.status !== 0) throw new Error(`git ${args.join(" ")}: ${done.stderr}`);
+    };
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@e.x");
+    git("config", "user.name", "t");
+    git("add", "-A");
+    git("commit", "-qm", "chore: seed");
+    for (const tag of tags) git("tag", `v${tag}`);
+    for (const [index, message] of commits.entries()) {
+        // Every commit touches the core's include globs; a file outside them is not a change to
+        // any package and Cog reports "no conventional commits".
+        writeFileSync(path.join(dir, "apps/controller", `change-${index}.ts`), "x\n");
+        git("add", "-A");
+        git("commit", "-qm", message);
+    }
+    return dir;
+}
+
+const runIn = (dir: string) => (args: string[]) => {
+    const done = spawnSync("cog", args, { cwd: dir, encoding: "utf8" });
+    return { status: done.status ?? 1, stdout: done.stdout ?? "", stderr: done.stderr ?? "" };
+};
+
+const channel = (name: string): Channel => CHANNELS.find((c) => c.name === name)!;
+
+describe.skipIf(!installed)("Cog with this repository's monorepo config", () => {
+    it("prints package lines and one global line, and auto reads the global one", () => {
+        const dir = monorepo("0.0.0", ["0.0.0"], ["feat: a core change"]);
+        expect(runIn(dir)(["bump", "--dry-run", "--auto"]).stdout).toMatch(/^core-v0\.1\.0$/m);
+        expect(autoBase(stable, ["v0.0.0"], runIn(dir))).toBe("0.1.0");
+    });
+
+    it("reads the rc line and accepts the counter it prints", () => {
+        const dir = monorepo("0.1.0-rc.1", ["0.1.0-rc.1"], ["fix: a core change"]);
+        expect(runIn(dir)(["bump", "--dry-run", "--auto", "--pre", "rc.*"]).stdout).toMatch(
+            /^v0\.1\.0-rc\.2$/m,
+        );
+        expect(autoBase(rc, ["v0.1.0-rc.1"], runIn(dir))).toBe("0.1.0");
+    });
+
+    it("refuses --auto together with --include-packages", () => {
+        const dir = monorepo("0.0.0", ["0.0.0"], ["feat: a core change"]);
+        const done = runIn(dir)(["bump", "--dry-run", "--auto", "--include-packages"]);
+        expect(done.status).not.toBe(0);
+        expect(done.stderr).toContain("--include-packages");
+    });
+
+    it("prints no global line when nothing requires a bump", () => {
+        const dir = monorepo("0.1.0", ["0.1.0"], ["docs: only"]);
+        expect(() => autoBase(stable, ["v0.1.0"], runIn(dir))).toThrow(/nothing to release/);
+    });
+
+    it("promotes an rc to its stable base when a change lands", () => {
+        const dir = monorepo("0.1.0-rc.1", ["0.1.0-rc.1"], ["fix: a core change"]);
+        expect(autoBase(channel("stable"), ["v0.1.0-rc.1"], runIn(dir))).toBe("0.1.0");
+    });
+});

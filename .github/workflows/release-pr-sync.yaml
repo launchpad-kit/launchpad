@@ -75,6 +75,40 @@ jobs:
           # first; a listing failure stops the run (set -e) rather than silently skipping them.
           markers=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/release-sync-retry/" \
             --jq '.[] | "\(.ref) \(.object.sha)"')
+          # Every release tag, once, for the supersession check: a stale release whose version or a
+          # newer one is already tagged must be closed, not regenerated (the counter would move and
+          # a tag cannot be reused). `--paginate` and a failing fetch stop the run: a missed page
+          # could dispatch a release that is already superseded.
+          release_tags=$(gh api --paginate "repos/$REPO/tags?per_page=100" --jq '.[].name' \
+            | sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\(-[a-z][a-z]*\.[0-9][0-9]*\)\?\)$/\1/p')
+          # SemVer precedence for the shapes this workflow accepts (`X.Y.Z` or `X.Y.Z-name.N`),
+          # because `sort -V` orders a pre-release above its stable. Prints -1, 0 or 1.
+          semver_cmp() {
+            local a=$1 b=$2 ac bc ap="" bp="" a1 a2 a3 b1 b2 b3 an ai bn bi
+            ac=${a%%-*}; bc=${b%%-*}
+            case "$a" in *-*) ap=${a#*-} ;; esac
+            case "$b" in *-*) bp=${b#*-} ;; esac
+            IFS=. read -r a1 a2 a3 <<< "$ac"
+            IFS=. read -r b1 b2 b3 <<< "$bc"
+            if (( a1 != b1 )); then if (( a1 > b1 )); then echo 1; else echo -1; fi; return; fi
+            if (( a2 != b2 )); then if (( a2 > b2 )); then echo 1; else echo -1; fi; return; fi
+            if (( a3 != b3 )); then if (( a3 > b3 )); then echo 1; else echo -1; fi; return; fi
+            if [ -z "$ap" ] && [ -z "$bp" ]; then echo 0; return; fi
+            if [ -z "$ap" ]; then echo 1; return; fi
+            if [ -z "$bp" ]; then echo -1; return; fi
+            an=${ap%%.*}; ai=${ap#*.}; bn=${bp%%.*}; bi=${bp#*.}
+            if [ "$an" != "$bn" ]; then if [[ "$an" < "$bn" ]]; then echo -1; else echo 1; fi; return; fi
+            if (( ai == bi )); then echo 0; elif (( ai > bi )); then echo 1; else echo -1; fi
+          }
+          # True when a tag at or above the version exists: its release is already superseded.
+          superseded() {
+            local version=$1 name
+            while IFS= read -r name; do
+              [ -n "$name" ] || continue
+              case "$(semver_cmp "$name" "$version")" in 0 | 1) return 0 ;; esac
+            done <<< "$release_tags"
+            return 1
+          }
           while read -r ref marker_sha; do
             [ -n "${ref:-}" ] || continue
             retry_version="${ref#refs/tags/release-sync-retry/}"
@@ -92,6 +126,12 @@ jobs:
             # when it sees a current PR or regenerates a stale one. Never delete that branch here.
             if printf '%s\n' "$open_prs" | grep -q " release/$retry_version "; then
               echo "an open release/$retry_version pull request exists; leaving the marker to the PR pass"
+              continue
+            fi
+            if superseded "$retry_version"; then
+              echo "$retry_version is superseded by a newer release; dropping the marker"
+              gh api -X DELETE "repos/$REPO/git/refs/tags/release-sync-retry/$retry_version" >/dev/null 2>&1 ||
+                echo "::warning::could not remove the superseded retry marker for $retry_version"
               continue
             fi
             # A closed PR without this workflow's superseded comment was closed by a maintainer:
@@ -127,7 +167,7 @@ jobs:
             # Dispatch while the marker still exists: a failed dispatch then needs no recreate and
             # cannot lose the target. Remove it only after the dispatch is accepted.
             if ! gh workflow run release-pr.yaml --repo "$REPO" --ref main \
-              -f "base=$retry_base" -f "channel=$retry_channel"; then
+              -f "mode=explicit" -f "base=$retry_base" -f "channel=$retry_channel"; then
               echo "::error::could not dispatch the queued retry $ref; the marker stays for the next run"
               exit 1
             fi
@@ -178,16 +218,27 @@ jobs:
               echo "#$number is already ${state:-unknown}; nothing to regenerate"
               continue
             fi
+            # A version at or below an existing tag cannot be regenerated: the counter would move
+            # (a tag cannot be reused) and the stable may already exist. Close it as superseded and
+            # dispatch nothing; no retry marker, because there is nothing to retry.
+            superseded_release=0
+            if superseded "$version"; then
+              superseded_release=1
+              echo "$branch is superseded by a newer release; closing without a replacement"
+            fi
             # Persist the retry marker before anything destructive. If every later step fails, a
             # later run can still dispatch the replacement from this marker.
-            if ! queue_retry; then
+            if [ "$superseded_release" = 0 ] && ! queue_retry; then
               echo "::error::could not persist a retry marker for $version; leaving the pull request unchanged"
               exit 1
             fi
             # Close before deleting: deleting the head branch closes an open PR, which would look
             # like a maintainer's decision and suppress the replacement.
-            if ! closed=$(gh pr close "$number" --repo "$REPO" --comment \
-              "Main moved since this release pull request was generated, so its changelog and version commit are stale. Release PR is regenerating it from the new tip; this pull request is superseded." 2>&1); then
+            close_note="Main moved since this release pull request was generated, so its changelog and version commit are stale. Release PR is regenerating it from the new tip; this pull request is superseded."
+            if [ "$superseded_release" = 1 ]; then
+              close_note="A newer release has been tagged, so this release pull request is superseded. It is closed without a replacement; dispatch Release PR again if this release is still wanted at a higher version."
+            fi
+            if ! closed=$(gh pr close "$number" --repo "$REPO" --comment "$close_note" 2>&1); then
               state=$(gh pr view "$number" --repo "$REPO" --json state --jq '.state' 2>/dev/null || true)
               if [ "$state" = "MERGED" ] || [ "$state" = "CLOSED" ]; then
                 echo "#$number is already ${state,,}; keeping the retry marker"
@@ -220,12 +271,16 @@ jobs:
             else
               deleted_by_us=1
             fi
+            if [ "$superseded_release" = 1 ]; then
+              echo "#$number closed as superseded; nothing to dispatch"
+              continue
+            fi
             # Dispatch the replacement, retrying once: a transient failure then needs no rollback.
             if ! dispatched=$(gh workflow run release-pr.yaml --repo "$REPO" --ref main \
-              -f "base=$base" -f "channel=$channel" 2>&1); then
+              -f "mode=explicit" -f "base=$base" -f "channel=$channel" 2>&1); then
               echo "::warning::Release PR dispatch failed, retrying once: $dispatched"
               if ! dispatched=$(gh workflow run release-pr.yaml --repo "$REPO" --ref main \
-                -f "base=$base" -f "channel=$channel" 2>&1); then
+                -f "mode=explicit" -f "base=$base" -f "channel=$channel" 2>&1); then
                 # Still failing: restore a retry target, the branch at its old commit (only if this
                 # run deleted it) and the PR. Every step is checked; a failure gives the exact
                 # commands, because a closed PR is not visible to a later run.

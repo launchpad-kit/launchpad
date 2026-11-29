@@ -11,14 +11,17 @@ import {
     MAX_FILE_BYTES,
     changedFileProblems,
     changelogRange,
+    autoBase,
     channelNames,
     nextCounter,
     planRelease,
+    planWith,
     prBody,
     versionOnlyProblems,
 } from "./release-pr";
 
 const rc = CHANNELS.find((c) => c.name === "rc")!;
+const stable = CHANNELS.find((c) => c.name === "stable")!;
 const beta: Channel = {
     name: "beta",
     rank: 2,
@@ -29,6 +32,109 @@ const beta: Channel = {
     trigger: "tag",
     versionScheme: "counter",
 };
+
+describe("automatic versioning", () => {
+    // Cog prints one line per bumped package plus the global tag.
+    const output = (...lines: string[]) => lines.join("\n") + "\n";
+    const run =
+        (stdout: string, status = 0, stderr = "") =>
+        () => ({ status, stdout, stderr });
+
+    it("reads the global line among the package lines", () => {
+        expect(autoBase(stable, [], run(output("core-v0.1.0", "v0.1.0")))).toBe("0.1.0");
+        expect(
+            autoBase(stable, ["v0.0.0"], run(output("@launchpad-kit/tsconfig-v0.0.1", "v0.0.1"))),
+        ).toBe("0.0.1");
+    });
+
+    it("asks Cog for the selected channel's pre-release form", () => {
+        const calls: string[][] = [];
+        const base = autoBase(rc, ["v0.1.0-rc.1"], (args) => {
+            calls.push(args);
+            return { status: 0, stdout: output("core-v0.1.0-rc.2", "v0.1.0-rc.2"), stderr: "" };
+        });
+        expect(base).toBe("0.1.0");
+        expect(calls[0]).toEqual(["bump", "--dry-run", "--auto", "--pre", "rc.*"]);
+    });
+
+    it("refuses when Cog prints no version line", () => {
+        expect(() =>
+            autoBase(
+                stable,
+                [],
+                run("No conventional commits for your repository that required a bump.\n"),
+            ),
+        ).toThrow(/nothing to release/);
+    });
+
+    it("refuses more than one global line, a wrong channel, or a counter that disagrees", () => {
+        expect(() => autoBase(stable, [], run(output("v0.1.0", "v0.2.0")))).toThrow(
+            /more than one version/,
+        );
+        expect(() => autoBase(stable, [], run(output("v0.1.0-rc.1")))).toThrow(
+            /not a stable version/,
+        );
+        expect(() => autoBase(rc, ["v0.1.0-rc.1"], run(output("v0.1.0-rc.3")))).toThrow(
+            /counter 3 is not the next rc counter \(2\)/,
+        );
+    });
+
+    it("fails on a non-zero exit, and parses stdout despite a warning on stderr", () => {
+        expect(() => autoBase(stable, [], run("", 1, "cog: something broke"))).toThrow(
+            /something broke/,
+        );
+        expect(
+            autoBase(
+                stable,
+                [],
+                run(output("v0.1.0"), 0, "Failed to get current version, falling back to 0.0.0"),
+            ),
+        ).toBe("0.1.0");
+    });
+});
+
+describe("the plan mode", () => {
+    const run = (stdout: string) => () => ({ status: 0, stdout, stderr: "" });
+
+    it("takes the base from Cog in auto mode and refuses a base there", () => {
+        const planned = planWith("auto", "stable", undefined, [], "0.0.0", run("v0.1.0\n"));
+        expect(planned).toEqual({
+            mode: "auto",
+            base: "0.1.0",
+            plan: planRelease("0.1.0", "stable", []),
+        });
+        expect(() => planWith("auto", "stable", "0.1.0", [], "0.0.0", run("v0.1.0\n"))).toThrow(
+            /explicit mode only/,
+        );
+    });
+
+    it("requires a base in explicit mode", () => {
+        expect(() => planWith("explicit", "stable", undefined, [], "0.0.0")).toThrow(
+            /needs --base/,
+        );
+        expect(planWith("explicit", "stable", "1.0.0", ["v0.9.0"], "0.9.0").plan.version).toBe(
+            "1.0.0",
+        );
+    });
+
+    it("refuses an unknown mode, an unknown channel, and the manifest's own version", () => {
+        expect(() => planWith("sometimes", "stable", undefined, [], "0.0.0")).toThrow(
+            /not auto or explicit/,
+        );
+        expect(() => planWith("explicit", "nightly", "0.1.0", [], "0.0.0")).toThrow(
+            /not a registered channel/,
+        );
+        expect(() => planWith("explicit", "stable", "0.1.0", [], "0.1.0")).toThrow(
+            /already the manifest version/,
+        );
+    });
+
+    it("keeps a lower explicit base (the documented backport path, out of scope here)", () => {
+        expect(planWith("explicit", "stable", "1.5.0", ["v2.0.0"], "2.0.0").plan.version).toBe(
+            "1.5.0",
+        );
+    });
+});
 
 describe("the dispatch channels", () => {
     it("are the registered names", () => {
@@ -319,7 +425,7 @@ describe("the command line", () => {
         });
 
     it("refuses a bad base without touching anything", () => {
-        const done = run(["plan", "--base", "1.2", "--channel", "stable"]);
+        const done = run(["plan", "--mode", "explicit", "--base", "1.2", "--channel", "stable"]);
         expect(done.status).toBe(1);
         expect(done.stderr).toContain("is not X.Y.Z");
     });

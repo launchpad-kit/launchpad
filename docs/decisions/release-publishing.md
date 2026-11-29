@@ -142,10 +142,15 @@ mechanical and the manual steps invite mistakes (a wrong pre-release number, a d
 created by `release-tag.yaml` (amendment below) or by hand as the fallback, so the approval and
 tag-integrity controls above are unchanged.
 
-It starts only by `workflow_dispatch` from `main`, with a base `X.Y.Z` and a channel from a static
-list equal to the registry; the version and the pre-release number are computed from the registry
-and the existing tags. It has **three jobs, a classic privilege split**, so that no code that comes
-from dependencies ever holds a token that can write:
+It starts only by `workflow_dispatch` from `main`, with a mode (`auto`, the default, or
+`explicit`) and a channel from a static list equal to the registry. In `auto` mode `prepare` asks
+Cog for the next version (`cog bump --dry-run --auto`, plus `--pre '<channel>.*'` for a pre-release),
+reads the single global `v<version>` line among the per-package lines, and takes its base; in
+`explicit` mode the base `X.Y.Z` comes from the dispatch and is refused in auto mode. Either way the
+version and the pre-release number are then computed from the registry and the existing tags, and
+the bump stays `cog bump --version <version> --include-packages`. Cog never bumps `0.y.z` to
+`1.0.0`, so `1.0.0` is explicit-only. It has **three jobs, a classic privilege split**, so that no
+code that comes from dependencies ever holds a token that can write:
 
 - `prepare` (`contents: read` only, no token with write scope, no environment) runs everything that
   executes dependency or repository code: `bun install`, Cocogitto and its version-sync hook,
@@ -156,7 +161,9 @@ from dependencies ever holds a token that can write:
 - `push` (`contents: write` only; `environment: release-pr`) runs no repository code and installs
   nothing: only commands written in the workflow file. It checks out `main` without keeping the
   token, and validates the data before the token is used: the version against the dispatch inputs
-  and the registry's channels; a bundle with exactly one ref and exactly one new commit directly on
+  and the registry's channels (in explicit mode the prepared base must be the dispatched base; in
+  auto mode there is no base input and the prepared one is used); a bundle with exactly one ref and
+  exactly one new commit directly on
   the checked-out `main` commit; the fixed message `chore(version): v<version>`; every changed
   path on the allowlist of `tooling/release-pr.ts` (manifests, the lockfile and changelogs;
   directory components are `[a-z0-9-]+`, so `..` and `.git` never pass), as an addition or

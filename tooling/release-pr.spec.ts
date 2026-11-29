@@ -64,10 +64,12 @@ describe("release PR workflow trigger and inputs", () => {
         expect(code).not.toMatch(/repository_dispatch|schedule:|pull_request:|workflow_call/);
     });
 
-    it("takes a base version and a channel chosen from a static list equal to the registry", () => {
+    it("takes a mode, an explicit-only base and a channel chosen from the registry", () => {
         const inputs = wf.on.workflow_dispatch!.inputs!;
-        expect(Object.keys(inputs)).toEqual(["base", "channel"]);
-        expect(inputs.base).toMatchObject({ type: "string", required: true });
+        expect(Object.keys(inputs)).toEqual(["mode", "base", "channel"]);
+        expect(inputs.mode).toMatchObject({ type: "choice", required: true, default: "auto" });
+        expect((inputs.mode!.options as string[]).toSorted()).toEqual(["auto", "explicit"]);
+        expect(inputs.base).toMatchObject({ type: "string", required: false });
         expect(inputs.channel).toMatchObject({ type: "choice", required: true, default: "stable" });
         expect((inputs.channel!.options as string[]).toSorted()).toEqual(channelNames().toSorted());
     });
@@ -241,16 +243,19 @@ describe("release PR workflow credentials and supply chain", () => {
         for (const { id, step } of all)
             expect(step.run ?? "", `${id}: ${step.name}`).not.toContain("${{");
         expect(prepare.env).toMatchObject({
+            MODE: "${{ inputs.mode }}",
             BASE: "${{ inputs.base }}",
             CHANNEL: "${{ inputs.channel }}",
         });
         expect(push.env).toMatchObject({
-            BASE: "${{ inputs.base }}",
+            MODE: "${{ inputs.mode }}",
+            BASE_INPUT: "${{ inputs.base }}",
+            BASE_PLAN: "${{ needs.prepare.outputs.base }}",
             CHANNEL: "${{ inputs.channel }}",
             VERSION: "${{ needs.prepare.outputs.version }}",
         });
         expect(stepOf(prepare, "Plan the release").run).toContain(
-            '--base "$BASE" --channel "$CHANNEL"',
+            'args=(--mode "$MODE" --channel "$CHANNEL")',
         );
     });
 
@@ -412,6 +417,9 @@ describe("the push job's validation, run for real", () => {
     interface Setup {
         version?: string;
         base?: string;
+        mode?: string;
+        baseInput?: string;
+        basePlan?: string;
         channel?: string;
         message?: string;
         change?: (repo: string) => void;
@@ -540,7 +548,9 @@ describe("the push job's validation, run for real", () => {
                 RUNNER_TEMP: path.join(dir, "tmp"),
                 GITHUB_SHA: base,
                 GITHUB_OUTPUT: out,
-                BASE: setup.base ?? "0.1.0",
+                MODE: setup.mode ?? "explicit",
+                BASE_INPUT: setup.baseInput ?? setup.base ?? "0.1.0",
+                BASE_PLAN: setup.basePlan ?? setup.base ?? "0.1.0",
                 CHANNEL: setup.channel ?? "rc",
                 VERSION: setup.version ?? version,
             },
@@ -549,6 +559,21 @@ describe("the push job's validation, run for real", () => {
         rmSync(dir, { recursive: true, force: true });
         return { code: done.status, stderr: `${done.stdout}${done.stderr}`, output };
     }
+
+    it("binds the explicit base to the dispatch and to the version", () => {
+        expect(outcome({ base: "0.2.0" }).code, "version core is not the dispatched base").not.toBe(
+            0,
+        );
+        expect(outcome({ base: "0.1.0", basePlan: "0.1.5" }).code, "plan base differs").not.toBe(0);
+    });
+
+    it("accepts auto mode with the prepared base and refuses a dispatched base", () => {
+        expect(outcome({ mode: "auto", baseInput: "", basePlan: "0.1.0" }).code).toBe(0);
+        expect(
+            outcome({ mode: "auto", baseInput: "0.1.0", basePlan: "0.1.0" }).code,
+            "auto mode takes no base",
+        ).not.toBe(0);
+    });
 
     it("accepts a bump commit that touches only versions and changelogs", () => {
         const done = outcome();
