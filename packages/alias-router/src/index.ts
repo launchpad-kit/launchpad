@@ -28,7 +28,9 @@ export {
 export { canonicalHost, createDataHandler, type DataHandlerOptions } from "./host/data";
 export {
     DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
+    DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE,
     DeploymentTemplateError,
+    matchDeploymentHostnames,
     parseDeploymentHostnameTemplate,
     type DeploymentHostnameMatcher,
 } from "./host/deployment-template";

@@ -19,14 +19,13 @@ New deployments allocate `<slug>-<id>-deploy.<apps-domain>` by default instead o
 ## Compatibility
 
 - Existing deployments keep their recorded hostnames; this change does not rename them.
-- The router forwards hosts matching the configured template. After an upgrade, a deployment
-  allocated under the old default is not forwarded unless the operator sets the old template or
-  uses an alias to it. Aliases keep working because their stored route targets the recorded
+- With `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` unset, the router matches both the current
+  `-deploy` shape and the legacy `-preview` shape. Existing preview URLs therefore stay reachable
+  after the default change; aliases keep working because their stored route targets the recorded
   deployment hostname.
-- An installation holding both shapes must choose one template for the router; the other shape
-  needs a direct Dokku ingress or an alias. A future release could accept a list of legacy
-  templates.
-- Document the change in the release notes.
+- Setting the variable explicitly narrows the router to that one shape. An installation with a
+  custom template must set it on controller, worker and router together.
+- Document the default change and the unset-variable compatibility window in the release notes.
 
 ## Checks
 

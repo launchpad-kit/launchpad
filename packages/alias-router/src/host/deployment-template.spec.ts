@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
     DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
+    DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE,
+    matchDeploymentHostnames,
     parseDeploymentHostnameTemplate,
 } from "./deployment-template";
 
@@ -18,6 +20,16 @@ describe("parseDeploymentHostnameTemplate", () => {
         expect(matcher.test("example-fumh321vd-deploy.sites.example.net")).toBe(false);
         expect(matcher.test("EXAMPLE-fumh321vdn-deploy.sites.example.net")).toBe(false);
         expect(matcher.test("view-demo-abc1234567.sites.example.net")).toBe(false);
+    });
+
+    it("combines the current and legacy default shapes", () => {
+        const matcher = matchDeploymentHostnames([
+            parseDeploymentHostnameTemplate(DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE, DOMAIN),
+            parseDeploymentHostnameTemplate(DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE, DOMAIN),
+        ]);
+        expect(matcher.test("demo-abc1234567-deploy.sites.example.net")).toBe(true);
+        expect(matcher.test("demo-abc1234567-preview.sites.example.net")).toBe(true);
+        expect(matcher.test("demo-abc1234567-other.sites.example.net")).toBe(false);
     });
 
     it("supports a custom literal layout and anchors the apps domain", () => {

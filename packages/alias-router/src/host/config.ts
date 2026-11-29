@@ -1,6 +1,8 @@
 import { hostnameSchema } from "../protocol";
 import {
     DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
+    DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE,
+    matchDeploymentHostnames,
     parseDeploymentHostnameTemplate,
     type DeploymentHostnameMatcher,
 } from "./deployment-template";
@@ -82,9 +84,12 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
     }
     let deploymentHostname: DeploymentHostnameMatcher;
     try {
-        deploymentHostname = parseDeploymentHostnameTemplate(
-            env.LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE || DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
-            appsDomain,
+        const configured = env.LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE;
+        const templates = configured
+            ? [configured]
+            : [DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE, DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE];
+        deploymentHostname = matchDeploymentHostnames(
+            templates.map((template) => parseDeploymentHostnameTemplate(template, appsDomain)),
         );
     } catch (error) {
         throw new Error(`LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE: ${(error as Error).message}`);
