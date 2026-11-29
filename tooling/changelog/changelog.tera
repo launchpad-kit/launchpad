@@ -1,10 +1,9 @@
-{# The changelog file template. It is the `simple` layout (no compare link) with the `remote`
-   entry links, because `generate_mono_repository_package_tags = false` means the package tags the
-   built-in remote templates compare against (`core-vX.Y.Z`) never exist; only the global `vX.Y.Z`
-   tag does. Commit and author links are always valid, and the author is the handle from
-   `[[changelog.authors]]` in cog.toml. Keep the entry format in step with `macros::simple`. #}
+{# The checked-in CHANGELOG.md files: a platform-agnostic layout. No commit, compare or author links
+   and no @handles, so the file does not depend on GitHub. The release PR body is rendered separately
+   with Cog's `remote` template (the workflow passes --template remote), and that is where the links
+   and the [[changelog.authors]] handles belong. #}
 {% macro entry(commit) -%}
-- {% if commit.breaking_change %}**BREAKING** {% endif %}{% if commit.scope %}(**{{ commit.scope }}**) {% endif %}{{ commit.summary }} - ([{{ commit.id | truncate(length=7, end="") }}]({{ repository_url }}/commit/{{ commit.id }})) - {% if commit.author %}[@{{ commit.author }}]({{ platform }}/{{ commit.author }}){% else %}{{ commit.signature }}{% endif %}{% for footer in commit.footers %}{% if footer.github_co_authored_by %}{% if footer.github_co_authored_by.username %}, [@{{ footer.github_co_authored_by.username }}]({{ platform }}/{{ footer.github_co_authored_by.username }}){% else %}, {{ footer.github_co_authored_by.user }}{% endif %}{% endif %}{% endfor %}
+- {% if commit.breaking_change %}**BREAKING** {% endif %}{% if commit.scope %}(**{{ commit.scope }}**) {% endif %}{{ commit.summary }} - ({{ commit.id | truncate(length=7, end="") }}) - {{ commit.signature }}{% for footer in commit.footers %}{% if footer.github_co_authored_by %}, {{ footer.github_co_authored_by.user }}{% endif %}{% endfor %}
 {%- endmacro entry %}
 {% if version.tag -%}
 ## {{ version.tag }} - {{ date | date(format="%Y-%m-%d") }}
