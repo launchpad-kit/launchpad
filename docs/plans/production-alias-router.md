@@ -279,3 +279,13 @@ additive package code or the unreferenced app; nothing else depends on them unti
   router rehearsal"); a mutant router with its epoch check removed fails the run in its first phase. Opus reviewed the
   evidence: accepted once an unsupported `init` claim, an unbounded refuse-to-start check, a hostile-request
   pass on a closed connection and some overclaims were fixed; the rehearsal was rerun on the final code. R4 (the immutable model) is next.
+
+## Extension: deployment preview forwarding (2026-11-29)
+
+The data plane now also serves the generated deployment hostnames, so one public listener can
+serve both fixed preview pointers and alias refs. A request with no route record whose Host
+matches `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` under `LAUNCHPAD_APPS_DOMAIN` is forwarded to
+`LAUNCHPAD_APPS_PROXY_URL` with the original Host; Dokku remains authoritative for whether the
+deployment app exists. A route record (including a withdrawn tombstone) is checked first and stays
+authoritative, and all other hosts keep the fixed 404. The router stores no preview state and there
+is no control-plane change. See [router preview forwarding](router-preview-forwarding.md).

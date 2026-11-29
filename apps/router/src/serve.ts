@@ -36,7 +36,7 @@ export function startRouter(
         | "upstreamOrigin"
         | "upstreamCaFile"
         | "controlTls"
-    >,
+    > & { deploymentHostname?: RouterHostConfig["deploymentHostname"] },
 ): RunningRouter {
     const lock = acquireProcessLock(config.stateFile);
     const closers: (() => void)[] = [() => lock.release()];
@@ -60,7 +60,10 @@ export function startRouter(
             ...(config.upstreamCaFile ? { caFile: config.upstreamCaFile } : {}),
         });
         const control = createControlHandler(store);
-        const data = createDataHandler(store, { upstream });
+        const data = createDataHandler(store, {
+            upstream,
+            deploymentHostname: config.deploymentHostname,
+        });
         const fixed = () => new Response("Internal error\n", { status: 500 });
         const controlServer = Bun.serve({
             ...(config.controlTls

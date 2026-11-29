@@ -31,9 +31,12 @@ this package binds a port, reads the environment or starts anything; the app tha
 
 ## Request handlers (R2a)
 
-`createControlHandler(store)` (private control plane) and `createDataHandler(store, { upstream })`
-(public data plane) are `(Request) => Promise<Response>` functions over one open store, and
-`parseRouterHostConfig(env)` validates the settings. The rules (authentication before routing, fixed
+`createControlHandler(store)` (private control plane) and
+`createDataHandler(store, { upstream, deploymentHostname })` (public data plane) are
+`(Request) => Promise<Response>` functions over one open store, and
+`parseRouterHostConfig(env)` validates the settings. A bound alias route is authoritative; a
+hostname with no route whose shape matches `deploymentHostname` is forwarded to the same upstream
+with the original `Host` (the fixed deployment pointer), and anything else is the fixed 404. The rules (authentication before routing, fixed
 bodies, Host canonicalization, header lists, timeouts, no rotation endpoint) are in the
 [plan](../../docs/plans/production-alias-router.md#r2-design-host-split-in-two-increments); the tests
 are their specification. `createHttpUpstream` is the real Node HTTP/HTTPS transport: `Host`, TLS server

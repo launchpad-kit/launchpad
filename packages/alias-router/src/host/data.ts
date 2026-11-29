@@ -1,5 +1,6 @@
 import { hostnameSchema } from "../protocol";
 import type { RouterStore } from "../store";
+import type { DeploymentHostnameMatcher } from "./deployment-template";
 import { forwardableRequestHeaders } from "./headers";
 import { text } from "./http";
 import { UpstreamError, type Upstream } from "./upstream";
@@ -26,6 +27,9 @@ export function canonicalHost(request: Request): string | null {
 
 export interface DataHandlerOptions {
     upstream: Upstream;
+    // The generated deployment (preview) hostnames. They are forwarded to the same Dokku upstream
+    // with the original Host; no per-deployment route is stored in the router.
+    deploymentHostname?: DeploymentHostnameMatcher;
 }
 
 const NOT_FOUND = () => text(404, "Not found\n");
@@ -56,16 +60,29 @@ export function createDataHandler(
         if (!url.pathname.startsWith("/") || url.hostname.toLowerCase() !== host) {
             return text(400, "Bad request\n");
         }
-        let target: string | null;
+        let route: ReturnType<RouterStore["readRoute"]>["route"];
         try {
-            target = store.readRoute(host).route?.target?.hostname ?? null;
+            route = store.readRoute(host).route;
         } catch {
             // Any failure to read the registry is "unavailable", never a guess or a fallback.
             return text(503, "Routing unavailable\n");
         }
-        // Unknown, unbound and withdrawn hosts are all this one response: there is no upstream
-        // choice to make, so nothing can fall back to Dokku or another app.
-        if (target === null) return NOT_FOUND();
+        // A route record is authoritative: a bound route has a target, and a tombstone (unbound or
+        // withdrawn) serves the fixed 404 even if its hostname happens to match the deployment
+        // template. Only a host with no route record can fall through to the preview path.
+        let target: string;
+        if (route !== null) {
+            if (route.target === null) return NOT_FOUND();
+            target = route.target.hostname;
+        } else if (options.deploymentHostname?.test(host)) {
+            // A deployment hostname is a fixed pointer served by Dokku itself. The router is only
+            // the single public data plane; Dokku decides whether that app still exists.
+            target = host;
+        } else {
+            // Unknown, unbound and withdrawn hosts are all this one response: there is no upstream
+            // choice to make, so nothing can fall back to Dokku or another app.
+            return NOT_FOUND();
+        }
         try {
             return await options.upstream({
                 method: request.method as "GET" | "HEAD" | "OPTIONS",

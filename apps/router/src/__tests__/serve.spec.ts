@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
+import { parseDeploymentHostnameTemplate } from "@launchpad-kit/alias-router";
 import { initRouter, rotateRouter } from "../commands";
 import { LockError } from "../lock";
 import { startRouter, type RunningRouter } from "../serve";
@@ -48,6 +49,10 @@ async function boot() {
     const upstreamPort = (upstream.address() as AddressInfo).port;
     const config = () => ({
         ...state.config,
+        deploymentHostname: parseDeploymentHostnameTemplate(
+            "{slug}-{id}-preview",
+            "sites.example.net",
+        ),
         control: { host: "127.0.0.1", port: 0 },
         data: { host: "127.0.0.1", port: 0 },
         upstreamOrigin: new URL(`http://127.0.0.1:${upstreamPort}`),
@@ -105,6 +110,16 @@ describe("router over real listeners", () => {
             "b.sites.example.net",
             "a.sites.example.net",
         ]);
+    });
+
+    it("forwards a generated deployment hostname to Dokku without a router route", async () => {
+        await boot();
+        const preview = "demo-abc1234567-preview.sites.example.net";
+        const response = await get(router!.data.port, preview);
+        expect(response.status).toBe(200);
+        expect(response.body).toBe(`served:${preview}`);
+        expect(hosts).toEqual([preview]);
+        expect(paths).toEqual(["/"]);
     });
 
     it("keeps the planes separate and exposes no rotation, initialization or fault endpoint", async () => {

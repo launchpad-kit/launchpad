@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { canonicalHost, createDataHandler } from "./data";
+import { parseDeploymentHostnameTemplate } from "./deployment-template";
 import { hostFixture, type HostFixture } from "./test-support";
 import { UpstreamError, type Upstream, type UpstreamRequest } from "./upstream";
 
@@ -12,7 +13,7 @@ const B = randomUUID();
 const ALIAS = randomUUID();
 const OTHER = randomUUID();
 
-function setup(upstream?: Upstream) {
+function setup(upstream?: Upstream, deploymentTemplate = "{slug}-{id}-preview") {
     fixture = hostFixture();
     const writer = fixture.store.authenticate(fixture.credentials);
     fixture.store.registerDeployment(writer, { deploymentId: A, hostname: "a.sites.example.net" });
@@ -33,7 +34,13 @@ function setup(upstream?: Upstream) {
             headers: { "x-launchpad-deployment": request.hostname },
         });
     };
-    const handle = createDataHandler(fixture.store, { upstream: upstream ?? fake });
+    const handle = createDataHandler(fixture.store, {
+        upstream: upstream ?? fake,
+        deploymentHostname: parseDeploymentHostnameTemplate(
+            deploymentTemplate,
+            "sites.example.net",
+        ),
+    });
     // The URL names the same host as the Host header when it can be parsed; a host that is not even
     // a valid URL authority (the unusual cases) is sent with a neutral URL and the raw header.
     const request = (
@@ -79,6 +86,55 @@ describe("data plane routing", () => {
             path: "/",
             hostname: "a.sites.example.net",
         });
+    });
+
+    it("serves a generated deployment hostname as a fixed pointer to Dokku without a route", async () => {
+        const { call, seen } = setup();
+        const preview = "demo-abc1234567-preview.sites.example.net";
+        expect(await body(await call(preview))).toBe(`served:${preview}`);
+        expect(seen.at(-1)).toMatchObject({
+            method: "GET",
+            path: "/",
+            hostname: preview,
+        });
+    });
+
+    it("lets a route tombstone win over the deployment pattern", async () => {
+        const { call, bind, seen } = setup();
+        const preview = "demo-abc1234567-preview.sites.example.net";
+        bind(OTHER, preview, "1", A);
+        bind(OTHER, preview, "2", null);
+        const response = await call(preview);
+        expect(response.status).toBe(404);
+        expect(await response.text()).toBe("Not found\n");
+        expect(seen).toHaveLength(0);
+    });
+
+    it("uses the custom deployment template only for its generated shape", async () => {
+        const { call, seen } = setup(undefined, "lp-{id}-{slug}");
+        expect(await body(await call("lp-abc1234567-demo.sites.example.net"))).toBe(
+            "served:lp-abc1234567-demo.sites.example.net",
+        );
+        expect((await call("demo-abc1234567-preview.sites.example.net")).status).toBe(404);
+        expect(seen).toHaveLength(1);
+    });
+
+    it("does not serve deployment hosts when no template is configured", async () => {
+        fixture = hostFixture();
+        const seen: UpstreamRequest[] = [];
+        const handle = createDataHandler(fixture.store, {
+            upstream: async (request) => {
+                seen.push(request);
+                return new Response("ok");
+            },
+        });
+        const response = await handle(
+            new Request("http://demo-abc1234567-preview.sites.example.net/", {
+                headers: { host: "demo-abc1234567-preview.sites.example.net" },
+            }),
+        );
+        expect(response.status).toBe(404);
+        expect(seen).toHaveLength(0);
     });
 
     it("returns the same fixed 404 for unknown, unbound, withdrawn and unusual hosts, never calling upstream", async () => {

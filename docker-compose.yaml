@@ -320,6 +320,9 @@ services:
       LAUNCHPAD_ROUTER_STATE_FILE: /state/routes.sqlite
       LAUNCHPAD_ROUTER_INSTANCE_ID: ${LAUNCHPAD_ALIAS_INSTANCE_ID:?set the router instance UUID}
       LAUNCHPAD_APPS_DOMAIN: ${LAUNCHPAD_APPS_DOMAIN:?set the apps domain (a different registrable domain)}
+      # Same template as the controller and worker: the router forwards matching deployment
+      # (preview) hostnames to Dokku, in addition to its alias routes.
+      LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE: ${LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE:-}
       LAUNCHPAD_APPS_PROXY_URL: http://dokku:80
       LAUNCHPAD_ROUTER_CONTROL_LISTEN: 0.0.0.0:3081
       LAUNCHPAD_ROUTER_CONTROL_PRIVATE_NETWORK: "1"

@@ -233,14 +233,19 @@ fence does not itself fence a delayed remote route update.
 
 Unbound, withdrawn and unknown hosts get a fixed router 404 with no redirect,
 no upstream lookup and no default Dokku content. Never route aliases directly
-into Dokku's fallback virtual host. The decision record defines the control-plane
-contract, failure behavior and disposable experiment. Direct Dokku domain
-attach/detach is rejected for this version; a failed router experiment requires
-revisiting the design, not silently substituting that approach.
+into Dokku's fallback virtual host. A hostname that matches the configured
+deployment template is not unknown: it is a fixed deployment pointer and the
+router forwards it to Dokku with the original Host. Dokku remains authoritative
+for whether that deployment app still exists, so deletion needs no router state.
+The decision record defines the control-plane contract, failure behavior and
+disposable experiment. Direct Dokku domain attach/detach is rejected for this
+version; a failed router experiment requires revisiting the design, not silently
+substituting that approach.
 
-An operator may put either route behind public HTTPS, a tunnel, Tailscale or
-another private gateway. External ingress reaches the alias router for stable
-aliases; unique deployment routes reach their corresponding Dokku apps. Management
+An operator may put the router behind public HTTPS, a tunnel, Tailscale or
+another private gateway. External ingress reaches the router for both stable
+aliases (refs) and generated deployment hostnames (fixed pointers); the router
+forwards deployment hostnames to their corresponding Dokku apps. Management
 remains a separately configured origin.
 
 Rollback uses the same promotion operation targeting a retained succeeded
