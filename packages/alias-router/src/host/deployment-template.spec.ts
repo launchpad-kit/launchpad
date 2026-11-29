@@ -27,6 +27,19 @@ describe("parseDeploymentHostnameTemplate", () => {
         expect(matcher.test("lp-abc1234567-demo.other.example.net")).toBe(false);
     });
 
+    it("escapes literal fragments equal to 'id' or 'slug'", () => {
+        const leadingId = parseDeploymentHostnameTemplate("id{slug}-{id}", "sites.example.net");
+        expect(leadingId.test("iddemo-abc1234567.sites.example.net")).toBe(true);
+        expect(leadingId.test("abc1234567-demo.sites.example.net")).toBe(false);
+
+        const literalSlug = parseDeploymentHostnameTemplate(
+            "slug-{id}-{slug}",
+            "sites.example.net",
+        );
+        expect(literalSlug.test("slug-abc1234567-demo.sites.example.net")).toBe(true);
+        expect(literalSlug.test("demo-abc1234567-demo.sites.example.net")).toBe(false);
+    });
+
     it.each([
         ["", "empty"],
         ["{slug}", "both"],

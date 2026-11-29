@@ -51,7 +51,8 @@ export function parseDeploymentHostnameTemplate(
         throw new DeploymentTemplateError("The apps domain is not a valid lowercase domain name.");
     }
 
-    const parts: Array<"slug" | "id" | string> = [];
+    type Part = { kind: "slug" } | { kind: "id" } | { kind: "literal"; text: string };
+    const parts: Part[] = [];
     const seen = new Set<string>();
     let last = 0;
     let literalLength = 0;
@@ -63,15 +64,15 @@ export function parseDeploymentHostnameTemplate(
         seen.add(token);
         const text = source.slice(last, match.index);
         if (text !== "") {
-            parts.push(literal(text, "The deployment template"));
+            parts.push({ kind: "literal", text: literal(text, "The deployment template") });
             literalLength += text.length;
         }
-        parts.push(token as "slug" | "id");
+        parts.push(token === "slug" ? { kind: "slug" } : { kind: "id" });
         last = match.index + match[0].length;
     }
     const tail = source.slice(last);
     if (tail !== "") {
-        parts.push(literal(tail, "The deployment template"));
+        parts.push({ kind: "literal", text: literal(tail, "The deployment template") });
         literalLength += tail.length;
     }
     if (!seen.has("slug") || !seen.has("id")) {
@@ -80,13 +81,13 @@ export function parseDeploymentHostnameTemplate(
 
     const first = parts[0]!;
     const final = parts[parts.length - 1]!;
-    if (typeof first === "string" && first.startsWith("-")) {
+    if (first.kind === "literal" && first.text.startsWith("-")) {
         throw new DeploymentTemplateError("The label cannot start with a hyphen.");
     }
-    if (typeof final === "string" && final.endsWith("-")) {
+    if (final.kind === "literal" && final.text.endsWith("-")) {
         throw new DeploymentTemplateError("The label cannot end with a hyphen.");
     }
-    if (typeof first === "string" && RESERVED_LABEL.test(first)) {
+    if (first.kind === "literal" && RESERVED_LABEL.test(first.text)) {
         throw new DeploymentTemplateError(
             "The label cannot have hyphens in its third and fourth positions (reserved, as in xn--).",
         );
@@ -105,7 +106,13 @@ export function parseDeploymentHostnameTemplate(
     }
 
     const body = parts
-        .map((part) => (part === "slug" ? SLUG_PATTERN : part === "id" ? ID_PATTERN : escape(part)))
+        .map((part) =>
+            part.kind === "slug"
+                ? SLUG_PATTERN
+                : part.kind === "id"
+                  ? ID_PATTERN
+                  : escape(part.text),
+        )
         .join("");
     const pattern = new RegExp(`^${body}\\.${escape(appsDomain)}$`);
     return {
