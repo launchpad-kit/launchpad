@@ -27,22 +27,22 @@ The router's public data plane serves both hostname shapes without an edge dispa
   falls through to the preview path.
 - Router state is unavailable → fixed `503`, as today.
 
-Done when a real stack with `*.launchpad.dpdns.org` pointed at the router serves both the
+Done when an integration stack with `*.sites.example.net` pointed at the router serves both the
 example deployment host and the example alias host, and the unit/integration/checks pass.
 
 ## Worked example
 
-Given `LAUNCHPAD_APPS_DOMAIN=launchpad.dpdns.org` and the default
+Given `LAUNCHPAD_APPS_DOMAIN=sites.example.net` and the default
 `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE={slug}-{id}-preview`:
 
-| Host                                             | Alias route?                    | Result                                             |
-| ------------------------------------------------ | ------------------------------- | -------------------------------------------------- |
-| `example-fumh321vdn-preview.launchpad.dpdns.org` | no                              | upstream `dokku:80` with the same Host → Dokku 200 |
-| `view-hello-5k9nok6xg3.launchpad.dpdns.org`      | yes, target `example-…-preview` | upstream `dokku:80` with target Host → Dokku 200   |
-| `view-hello-…` withdrawn (tombstone)             | yes, no target                  | fixed `404`, no upstream                           |
-| `probe.launchpad.dpdns.org`                      | no, does not match template     | fixed `404`, no upstream                           |
-| `EXAMPLE-…-PREVIEW.…:443`                        | no                              | canonicalized then preview path                    |
-| store read fails                                 | —                               | fixed `503`                                        |
+| Host                                               | Alias route?                                            | Result                                             |
+| -------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------- |
+| `demo-abc1234567-preview.sites.example.net`        | no                                                      | upstream `dokku:80` with the same Host → Dokku 200 |
+| `view-demo-abc1234567.sites.example.net`           | yes, target `demo-abc1234567-preview.sites.example.net` | upstream `dokku:80` with target Host → Dokku 200   |
+| `view-demo-abc1234567.sites.example.net` withdrawn | yes, no target                                          | fixed `404`, no upstream                           |
+| `probe.sites.example.net`                          | no, does not match template                             | fixed `404`, no upstream                           |
+| `DEMO-ABC1234567-PREVIEW.SITES.EXAMPLE.NET:443`    | no                                                      | canonicalized then preview path                    |
+| store read fails                                   | —                                                       | fixed `503`                                        |
 
 If the deployment's Dokku app is deleted, the router still forwards the matching preview host and
 Dokku returns its own 404. The router holds no preview state, so there is nothing stale to retire.
