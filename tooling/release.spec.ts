@@ -62,11 +62,12 @@ function globToRegExp(glob: string): RegExp {
 }
 
 describe("release workflow trigger", () => {
-    it("starts only on a pushed v<semver>-like tag", () => {
-        expect(Object.keys(wf.on)).toEqual(["push"]);
+    it("starts on a pushed v<semver>-like tag or a dispatch at that tag", () => {
+        expect(Object.keys(wf.on)).toEqual(["push", "workflow_dispatch"]);
+        expect(wf.on.workflow_dispatch).toBeNull();
         expect(Object.keys(wf.on.push!)).toEqual(["tags"]);
         expect(wf.on.push!.tags).toEqual(["v[0-9]+.[0-9]+.[0-9]+*"]);
-        expect(file).not.toMatch(/pull_request|schedule|workflow_dispatch|workflow_call/);
+        expect(file).not.toMatch(/pull_request|schedule|workflow_call/);
     });
 
     it("matches release tags and not package tags", () => {
@@ -172,11 +173,11 @@ describe("release workflow tag guard", () => {
     const guard = stepNamed("guard", "Validate").run!;
     const pattern = /semver='([^']+)'/.exec(guard)![1]!;
 
-    function guardOutcome(ref: string) {
+    function guardOutcome(ref: string, type = "tag") {
         const out = path.join(mkdtempSync(path.join(tmpdir(), "guard-")), "output");
         writeFileSync(out, "");
         const done = spawnSync("bash", ["-e", "-c", guard], {
-            env: { PATH: process.env.PATH!, REF_NAME: ref, GITHUB_OUTPUT: out },
+            env: { PATH: process.env.PATH!, REF_NAME: ref, REF_TYPE: type, GITHUB_OUTPUT: out },
             encoding: "utf8",
         });
         return { code: done.status, output: readFileSync(out, "utf8") };
@@ -186,9 +187,19 @@ describe("release workflow tag guard", () => {
         expect(new RegExp(pattern).source).toBe(TAG_PATTERN.source);
     });
 
-    it("validates github.ref_name from env, with no checkout", () => {
-        expect(stepNamed("guard", "Validate").env).toEqual({ REF_NAME: "${{ github.ref_name }}" });
+    it("validates github.ref_name and github.ref_type from env, with no checkout", () => {
+        expect(stepNamed("guard", "Validate").env).toEqual({
+            REF_NAME: "${{ github.ref_name }}",
+            REF_TYPE: "${{ github.ref_type }}",
+        });
         expect(names("guard").filter(Boolean)).toEqual([]);
+    });
+
+    it("refuses a branch that is named like a release tag", () => {
+        expect(guardOutcome("v0.1.0", "branch").code).toBe(1);
+        expect(guardOutcome("v0.1.0-rc.1", "branch").code).toBe(1);
+        expect(guardOutcome("v0.1.0", "commit").code).toBe(1);
+        expect(guardOutcome("v0.1.0", "tag").code).toBe(0);
     });
 
     it("accepts release tags and outputs the version", () => {

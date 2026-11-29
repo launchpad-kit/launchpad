@@ -1,6 +1,6 @@
 # Opens the release pull request: bumps the versions on a branch `release/<version>` and opens a PR
-# into main. It never tags and never publishes, and the maintainer still creates the single
-# `v<semver>` tag by hand on the merge commit, which starts release.yaml.
+# into main. It never tags and never publishes: merging it is what release-tag.yaml turns into the
+# single `v<semver>` tag, which starts release.yaml.
 #
 # Three jobs, a classic privilege split. `prepare` runs all the code that comes from dependencies
 # (bun install, Cocogitto hooks) with read-only permissions and hands over DATA only: a git bundle

@@ -44,6 +44,11 @@ following. Where a choice was made for the single-maintainer situation, the alte
   literal [S2 cheat sheet]. The glob is deliberately loose: it also matches `v1.2.3garbage`.
 - Package tags (`core-v0.1.0`, `@launchpad-kit/sdk-v0.1.0`) do not match, because the pattern is
   anchored at the start with `v`.
+- The workflow also declares `workflow_dispatch` with no inputs, for a tag created with the
+  repository token, which starts no run: `release-tag.yaml` creates the tag for a merged release
+  pull request and dispatches `release.yaml` at the tag ref (amendment below). The guard also reads
+  `github.ref_type` and requires `tag`, so a dispatch at a branch — including a branch named
+  `v1.2.3` — fails before any job checks the repository out.
 - The first job (`guard`) validates `github.ref_name` against the SemVer 2.0.0 grammar (the
   `SEMVER` pattern in `tooling/versions.ts`) prefixed by `v`, without build metadata:
   `^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.((0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$`.
@@ -61,9 +66,13 @@ following. Where a choice was made for the single-maintainer situation, the alte
   published. npm's own version length limit is **unverified** (the 128-character bound is
   stricter than the 256 that `node-semver` uses, also unverified here). The spec asserts the
   length check.
-- Never `pull_request`, `pull_request_target`, `schedule`, `workflow_dispatch` or `workflow_call`.
-  (npm validates the calling workflow's name when `workflow_call` or `workflow_dispatch` is used
-  [S1], another reason to exclude them.)
+- Never `pull_request`, `pull_request_target`, `schedule` or `workflow_call`. `workflow_dispatch`
+  is allowed **only** as the dispatch of this workflow at a tag that `release-tag.yaml` just
+  created (amendment below): it takes no inputs, the guard requires `github.ref_type == 'tag'`, and
+  every later check (`verify-tag`, the commit on `main`, `CI Passed`) is unchanged. npm validates
+  the calling workflow's name under `workflow_call` or `workflow_dispatch` [S1]; the trusted
+  publisher is configured for this file and the `release` environment, which is why the dispatch
+  is limited to it.
 - The workflow resolves `GITHUB_SHA` once and every job uses only that commit.
 - **Script injection.** `github.ref_name` and every other untrusted context value are passed
   through `env:` and read as shell variables. `${{ }}` is never interpolated into a `run:` block.
@@ -71,7 +80,8 @@ following. Where a choice was made for the single-maintainer situation, the alte
   `${{ github.* }}` string value) appears inside a `run:` block.
 - Operational note: GitHub does not create push or create events when more than three tags are
   pushed at once [S10, stated for the `create` and `delete` events; for `push` **unverified**].
-  Push release tags one at a time.
+  Only one release tag is created per release, by `release-tag.yaml`; a hand-created fallback tag
+  is pushed one at a time.
 
 ### Cocogitto, tags and the bump commit
 
@@ -95,9 +105,10 @@ following. Where a choice was made for the single-maintainer situation, the alte
   ignored). With no git binary or no repository (a source tarball) it is skipped; any other
   failure of the tag query fails the check with git's message; a checkout with no `v` tags passes.
 - `cog bump` creates the tag locally on the bump commit on the release branch, which is not the
-  commit that lands on `main` after a squash or rebase merge. Do not push that tag. The
-  maintainer deletes it and creates `v<semver>` **by hand on the merge commit on `main`**, after
-  that commit's `CI Passed` is green and pushes it, as approved.
+  commit that lands on `main` after a squash or rebase merge. Do not push that tag.
+  `release-tag.yaml` creates `v<semver>` on the merge commit on `main` once that commit's
+  `CI Passed` is green, after the `release-tag` environment's approval (amendment below). The
+  fallback is to create and push that tag by hand on the merge commit, under the same conditions.
 - Verified: with `skip_ci = ""` and both switches as above, the bump commit has no marker and
   only `vX.Y.Z` exists.
 
@@ -127,8 +138,9 @@ process, in the follow-up slice:
 A second workflow may write, within a narrow limit: it may push a branch `release/<version>` and
 open a pull request, and it **never tags and never publishes**. Why it is allowed: the bump is
 mechanical and the manual steps invite mistakes (a wrong pre-release number, a diverged tag, a
-`[skip ci]` marker); the maintainer still reviews and merges the PR and still creates the tag by
-hand on the merge commit, so the approval and tag-integrity controls above are unchanged.
+`[skip ci]` marker); the maintainer still reviews and merges the PR, and the tag for that merge is
+created by `release-tag.yaml` (amendment below) or by hand as the fallback, so the approval and
+tag-integrity controls above are unchanged.
 
 It starts only by `workflow_dispatch` from `main`, with a base `X.Y.Z` and a channel from a static
 list equal to the registry; the version and the pre-release number are computed from the registry
@@ -251,30 +263,100 @@ the marker tag POST/PATCH and the slash-bearing `matching-refs` call on the runn
 force-pushing sync that kept the pull request number was rejected: it would duplicate the release
 data validation and put force-pushing into the release path for no functional gain.
 
+### Amendment: the tag is created for a merged release pull request (maintainer-decided; implemented in `release-tag.yaml`)
+
+Creating the tag was the last manual step after the release pull request merged, and the only step
+that had to be repeated exactly: the merge commit, once its `CI Passed` was green. The release pull
+request itself has already been validated, so the tag adds an approval, not a check. It is now
+created by `.github/workflows/release-tag.yaml`, which runs on `pull_request: closed` for a merged
+`release/<version>` branch **of this repository** (a fork's branch of that name is ignored) and
+never publishes. A tag created with the repository token starts no workflow run, so the workflow
+does not stop at the tag: it dispatches `release.yaml` at the tag ref, where the existing guard,
+`verify` and `release` approvals apply unchanged. Creating the tag by hand remains a supported
+fallback and takes the direct path (a human's tag push starts the run itself).
+
+Two jobs, the privilege split of `release-pr.yaml`. `wait` is read-only (`contents: read`,
+`checks: read`): it reads the version from the merged branch name, checks out the merge commit, and
+runs what `release.yaml` would — `guard` and `verify-tag` on `v<version>`, `git merge-base
+--is-ancestor` against `main`, and `ci-wait`, which polls the check runs until `CI Passed` completes
+(a failed run stops at once; a timeout fails the job). Nothing is tagged until all of that passes,
+so a merge whose CI is red, or still running after the timeout, leaves no tag. A re-run repeats the
+check on the same merge commit (the event's `merge_commit_sha`), so it recovers a transient failure
+but cannot follow a later fix on `main`; that needs a new release pull request. `tag` (`contents: write`, `actions: write`) runs no repository code,
+declares the `release-tag` environment (the maintainer as required reviewer, Prevent self-review
+off, a deployment branch policy limited to `main` — GitHub sets a merged pull request run's ref to
+the base branch, `refs/heads/main`, not the pull request's merge ref), re-checks the version and
+commit shapes in
+shell, creates the tag through the Git refs API **create-only** — a tag that already points at the
+merge commit is reused, a tag that points anywhere else fails — and dispatches `release.yaml` at
+`v<version>`. Re-running the job after a failed dispatch therefore cannot move a tag.
+
+The tag stays the only identifier of a release. `release.yaml` accepts nothing but a `v<semver>`
+ref, repeats the guard, the manifest comparison and the `CI Passed` check on the tag it receives,
+and every publishing job still waits for the `release` environment; a dispatch at a branch is
+refused by the guard before any job reads the repository, so the added `workflow_dispatch` trigger
+opens no publishing path. `tooling/release-tag.spec.ts` runs the job conditions, the post-approval
+validation and the create-only tag against a fake `gh`, and `tooling/release.spec.ts` asserts the
+new trigger.
+
+**The tag ruleset changed with it.** The Tag Protection ruleset restricted _creations_ too, with
+the maintainer's repository role as the only bypass actor. The built-in GitHub Actions app cannot
+be a ruleset bypass actor (the API refuses it: it must be an integration installed on the
+repository or its organization), so no workflow could create a tag while that rule stood. The
+`creation` rule was removed; updates, deletions and force pushes stay restricted to the
+maintainer's bypass. What the removed rule guarded is re-checked where it matters: `release.yaml`
+refuses a tag whose commit is not on `main` or whose `CI Passed` is not green, and npm publishing
+still needs the `release` environment's approval, which trusted publishing binds. The residual risk
+is a collaborator with write access. They can create a release tag — a fake release, or a version
+high enough to refuse the next real one — and, because a tag push starts the workflow file at the
+tagged commit, a tag on a commit whose `release.yaml` is edited. That run can drop `environment:
+release`: it still cannot publish npm packages, because trusted publishing binds the environment,
+but it can push to GHCR, exactly as a workflow on a branch with `packages: write` already can. The
+difference a tag makes is a durable, official-looking claim about a commit; a run at a tag whose
+commit is not on `main` is visible in Actions and should be treated as a security event. Restoring
+the creation rule needs a bypassable installed app (a GitHub App with `contents: write`), which is
+a follow-up, not a reason to keep the tag manual.
+
+Unverified: that a `workflow_dispatch` at a tag ref reports `github.ref_name` as the tag and
+`github.sha` as the tag's commit on the runner; that a `release-tag` environment approval is offered
+for a `pull_request` event (the run's ref is the base branch, `refs/heads/main`, per the docs, and
+the environment's branch policy matches it); and the first live run.
+
 ### Approval and tag integrity
 
 - **Who may create tags.** GitHub runs the workflow file from the tagged commit, so the gates in
   this record (commit on `main`, green `CI Passed`) are only as trustworthy as who may create a
   tag: anyone who can push a tag could push one on a commit with an edited workflow. The tag
-  ruleset on `refs/tags/v*` (a ruleset, not legacy tag protection) therefore enables **Restrict
-  creations**, **Restrict updates**, **Restrict deletions** and **Block force pushes** [S4], with
-  one bypass actor: the maintainer (the repository admin role), who is the only person who pushes
-  release tags. That bypass actors may create tags under "Restrict creations" is stated in the
-  ruleset docs [S4]; the exact role selector in the UI is **unverified**.
+  ruleset on `refs/tags/v*` (a ruleset, not legacy tag protection) enables **Restrict updates**,
+  **Restrict deletions** and **Block force pushes** [S4], with the organization admin and the
+  repository admin role as bypass actors (both the maintainer; the exact role selector for the
+  second is **unverified**). **Restrict creations** was removed when `release-tag.yaml` took
+  over creating the tag: the built-in GitHub Actions app cannot be a ruleset bypass actor (the API
+  refuses it: it must be an integration installed on the repository or its organization), so no
+  workflow could create a tag while that rule stood. The checks it stood for are repeated by
+  `release.yaml` on the tag it receives and by the `release-tag` environment's approval; the
+  residual risk is stated in the amendment below.
 - **Every publish job declares `environment: release`**: the npm publish job and the image publish
-  job (and the staging-tag push, which writes to GHCR). No edited workflow can push to GHCR or npm
-  without the environment's approval. The environment restricts **Deployment branches and tags**
+  job (and the staging-tag push, which writes to GHCR). No run of _this_ workflow can publish
+  without the environment's approval, and npm trusted publishing binds that environment, so a
+  workflow that dropped it could not publish packages. It is not a control over images: any
+  workflow on any branch that requests `packages: write` can push to GHCR, and that was already
+  true before tag creation was opened. The environment restricts **Deployment branches and tags**
   to the tag pattern `v*` and turns off "Allow administrators to bypass" [S3]. This is the second
-  control after tag creation.
+  control after tag creation, and now the first.
 - **Required reviewers and self-review.** The repository has one maintainer. Decision: the
   required reviewer is the maintainer and **Prevent self-review is OFF** for now. The approval is
   then a deliberate manual gate and a typo guard, not a second-person control; the risk is that a
-  compromised maintainer account approves its own release. Compensating controls: tag creation
-  restricted to the maintainer, the deployment-tag restriction, SHA-pinned actions and minimal
+  compromised maintainer account approves its own release. Compensating controls: the
+  `release-tag` environment's approval before a tag is created, the tag ruleset's restriction of
+  updates and deletions, the deployment-tag restriction, SHA-pinned actions and minimal
   permissions. Turn Prevent self-review ON when a second maintainer exists. Alternative: a second
   reviewer account (rejected for now: a shared or throwaway account is not a real second person).
-- A branch protection or ruleset on `main` (pull request required, `CI Passed` required) is a
-  dependency: "the tagged commit is on `main`" is only as strong as `main`.
+- A branch protection or ruleset on `main` is a dependency: "the tagged commit is on `main`" is
+  only as strong as `main`. It is configured: the `CI Check` ruleset requires a pull request (no
+  approvals required, for the single maintainer) and the `CI Passed` check, and blocks deletion and
+  force pushes. The organization admin and the repository admin role bypass it, so the maintainer
+  can still push to `main` directly; that bypass is the documented exception, not a guarantee.
 
 ### Verify before publishing (`verify` job)
 
@@ -528,8 +610,10 @@ them back to SHAs inside that one file.
 
 ## What stays forbidden
 
-Publish, push, login or tag commands in any other workflow, except the one carve-out of the release PR
-workflow (a push of its `release/<version>` branch, in its `push` job; see the amendment above). The Release dry run workflow stays
+Publish, push, login or tag commands in any other workflow, except two carve-outs: the release PR
+workflow (a push of its `release/<version>` branch, in its `push` job) and the release-tag workflow
+(one create-only tag through the Git refs API and one dispatch of `release.yaml`; see the
+amendments above). The Release dry run workflow stays
 manual, read-only and secret-free. When the release workflow lands, `tooling/ci.spec.ts` is
 extended to enforce this for every workflow except the single named release workflow, which gets
 its own spec asserting: the tag glob and the guard job with its `needs:` edges, the `release`
@@ -543,12 +627,17 @@ spec (both landed with the workflow).
 
 Preconditions, before any release workflow lands:
 
-1. Create the tag ruleset for `refs/tags/v*`: restrict creations, updates and deletions, block
-   force pushes, one bypass actor (the maintainer, repository admin role).
+1. Create the tag ruleset for `refs/tags/v*`: restrict updates and deletions, block force pushes,
+   one bypass actor (the maintainer, repository admin role). Do not restrict creations:
+   `release-tag.yaml` creates the release tag, and the built-in Actions app cannot be a bypass
+   actor (amendment above).
 2. Protect `main` (pull request required, `CI Passed` required) if it is not already.
 3. Create the `release` environment in `launchpad-kit/launchpad` settings: the maintainer as
    required reviewer, Prevent self-review off for now, deployment tags restricted to `v*`,
-   administrator bypass off.
+   administrator bypass off. Create the `release-tag` environment with the same required reviewer
+   and a deployment branch policy limited to `main` (a merged pull request run's ref is the base
+   branch): it gates creating the tag for a merged release pull request. Both environments are
+   configured.
 
 Around the first publish:
 
@@ -585,6 +674,10 @@ My own list, because the review's list was not available to me. Each item is mar
 - Whether the reviewer approves multiple `release` jobs together.
 - The exact ruleset UI selector for the maintainer bypass actor.
 - GitHub runs the workflow file from the tagged commit (stated by the review; not re-fetched here).
+- That a `workflow_dispatch` at a tag ref reports `github.ref_name` as the tag and `github.sha` as
+  the tag's commit on the runner.
+- That the `release-tag` environment's approval is offered for a `pull_request` event on the
+  default branch.
 
 ## Implementation notes
 
@@ -758,11 +851,12 @@ Where `release.yaml` is more specific than, or differs from, the text above:
 
 ## Consequences
 
-- A compromised workflow can publish. Mitigations: tag creation restricted to the maintainer, the
-  environment approval and deployment-tag restriction, tag ruleset, minimal per-job permissions,
-  no stored tokens, no cache, pinned actions, provenance. With one maintainer, approval is not a
-  second-person control (see Approval).
-- The repository gains a global `v<semver>` tag (the only **release** tag; package tags are off), created by `cog bump --version X.Y.Z --include-packages` locally and pushed by hand from `main`. The release-PR sync may write transient internal `release-sync-retry/` markers outside that namespace.
+- A compromised workflow can publish. Mitigations: tag creation gated by the `release-tag`
+  approval, the environment approval and deployment-tag restriction, a tag ruleset that keeps
+  updates and deletions to the maintainer, minimal per-job permissions, no stored tokens, no
+  cache, pinned actions, provenance. With one maintainer, approval is not a second-person control
+  (see Approval).
+- The repository gains a global `v<semver>` tag (the only **release** tag; package tags are off), created by `release-tag.yaml` on the merge commit after its `CI Passed` and the `release-tag` approval; the local `cog bump --version X.Y.Z --include-packages` tag is never pushed, and creating the tag by hand on the merge commit is the fallback. The release-PR sync may write transient internal `release-sync-retry/` markers outside that namespace.
 - Rollback: npm versions cannot be freely unpublished; deprecate the bad version
   (`npm deprecate`) and fix forward with a new version. `X.Y.Z` image tags are never rewritten;
   move `X.Y` and `latest` back to the last good image.
@@ -788,15 +882,24 @@ Where `release.yaml` is more specific than, or differs from, the text above:
       `release.yaml` (and the setup action) for publish, login, tag and registry-push commands,
       publishing actions and credentials. `README.md`, `CONTRIBUTING.md` and `docs/releasing.md`
       no longer say nothing is published from CI. `AGENTS.md` was re-checked: no such statement.
-- [ ] Tag creation procedure (release PR, merge, hand-made `v<semver>` tag on `main`, local
-      Cocogitto tags removed) and the tag ruleset change with the single bypass actor.
+- [x] Tag creation procedure: the release PR merges, `release-tag.yaml` waits for the merge
+      commit's `CI Passed`, takes the `release-tag` approval, creates `v<semver>` create-only and
+      dispatches `release.yaml` at it; a hand-made tag on the merge commit is the fallback, and the
+      local Cocogitto tag is never pushed. The tag ruleset keeps updates, deletions and force
+      pushes restricted, and does not restrict creations.
 - [x] Artifact checksum handoff: upload, job-output SHA-256, re-verify in every publish job.
 - [x] Post-publish verification job (`gh attestation verify`, `npm audit signatures`).
+- [ ] Restore the tag ruleset's **Restrict creations** once a GitHub App with `contents: write` is
+      installed on the organization and added as its one bypass actor, then remove the
+      integration's write access to anything else. Until then the creation of a `v*` tag is not
+      restricted by the ruleset; the `release-tag` environment's approval does not cover a tag a
+      human pushes by hand.
 - [ ] Bootstrap procedure for the five packages (placeholder version, `bootstrap` tag, token
       revoked), then trusted publishers and disallow-tokens.
 - [x] Bump CI: `skip_ci = ""`, so the bump commit has no `[skip ci]` and CI runs on it.
 - [x] `cog.toml`: one global `v<semver>` tag, no package tags; bump only with
-      `cog bump --version X.Y.Z --include-packages`; the tag is pushed by hand from `main`.
+      `cog bump --version X.Y.Z --include-packages`; the local tag is never pushed, and
+      `release-tag.yaml` creates it on the merge commit in `main`.
 - [ ] Package metadata: `publishConfig.access` and, in the **packed** manifests, `repository`
       (type `git`, url `git+https://github.com/launchpad-kit/launchpad.git`, `directory` per
       package), `homepage` and `bugs`. `tooling/package-clients.ts` builds new manifests and does

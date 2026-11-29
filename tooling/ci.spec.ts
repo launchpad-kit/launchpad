@@ -213,6 +213,41 @@ const RELEASE_PR_SYNC_WRITES = [
     "regenerate: contents",
     "regenerate: actions",
 ];
+// The release-tag workflow creates the release tag for a merged release pull request and
+// dispatches release.yaml at it; it never publishes (tooling/release-tag.spec.ts). Its carve-out is
+// exact: these two job-scoped write permissions, and exactly these `gh` calls — one lookup, one
+// annotated-tag dereference, one create-only POST and one dispatch of release.yaml. A move
+// (PATCH), a delete, another workflow or a second dispatch is not in the forbidden-command regex,
+// so this list is what catches it.
+const RELEASE_TAG_WORKFLOW = "release-tag.yaml";
+const RELEASE_TAG_WRITES = ["tag: contents", "tag: actions"];
+// Every non-empty line of the privileged `tag` job scripts, exactly, in order. A quoted or
+// constructed command, an extra API call, a moved tag or a second dispatch is a new line, so
+// it fails here even though the forbidden-command regex does not know it.
+const RELEASE_TAG_LINES = [
+    'fail() { echo "::error::$1"; exit 1; }',
+    "semver='^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.((0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'",
+    '[[ "v$VERSION" =~ $semver ]] || fail "the version is not a release version"',
+    '(( ${#VERSION} <= 128 )) || fail "the version is longer than 128 characters"',
+    '[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "the commit is not a commit id"',
+    'fail() { echo "::error::$1"; exit 1; }',
+    'tag="v$VERSION"',
+    'error="$RUNNER_TEMP/tag-lookup-error"',
+    'if found=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq \'.object.type + " " + .object.sha\' 2>"$error"); then',
+    'type="${found%% *}"',
+    'existing="${found#* }"',
+    'if [ "$type" = tag ]; then',
+    "existing=$(gh api \"repos/$GITHUB_REPOSITORY/git/tags/$existing\" --jq '.object.sha')",
+    "fi",
+    '[ "$existing" = "$COMMIT" ] || fail "$tag exists and points at $existing, not $COMMIT"',
+    'echo "$tag already points at the merge commit"',
+    "else",
+    'grep -qE \'\\(HTTP 404\\)$\' "$error" || { cat "$error" >&2; fail "cannot tell whether $tag exists"; }',
+    'gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \\',
+    '-f "ref=refs/tags/$tag" -f "sha=$COMMIT" > /dev/null',
+    "fi",
+    'gh workflow run release.yaml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"',
+];
 const actionFile = path.join(root, ".github", "actions", "setup-workspace", "action.yaml");
 const others = [
     ...readdirSync(workflows)
@@ -297,15 +332,14 @@ const triggerProblems = (on: unknown): string[] => {
     return problems;
 };
 
-// What is left of a workflow's commands once the release-PR carve-out's exact lines are removed.
-const afterCarveOut = (commands: string) =>
+// What is left of a workflow's commands once a carve-out's exact lines are removed.
+const afterCarveOut = (commands: string, allowed = RELEASE_PR_ALLOWED_COMMANDS) =>
     commands
         .split("\n")
-        .filter((line) => !RELEASE_PR_ALLOWED_COMMANDS.includes(line.trim()))
+        .filter((line) => !allowed.includes(line.trim()))
         .join("\n");
-const strict = others.filter(
-    (file) => ![RELEASE_PR_WORKFLOW, RELEASE_PR_SYNC_WORKFLOW].includes(path.basename(file)!),
-);
+const carveOuts = [RELEASE_PR_WORKFLOW, RELEASE_PR_SYNC_WORKFLOW, RELEASE_TAG_WORKFLOW];
+const strict = others.filter((file) => !carveOuts.includes(path.basename(file)!));
 
 describe("every workflow except the release workflow", () => {
     it("is checked, and the release workflow is the only one exempt", () => {
@@ -314,9 +348,10 @@ describe("every workflow except the release workflow", () => {
             "release-dry-run.yaml",
             RELEASE_PR_SYNC_WORKFLOW,
             RELEASE_PR_WORKFLOW,
+            RELEASE_TAG_WORKFLOW,
             RELEASE_WORKFLOW,
         ]);
-        expect(others).toHaveLength(5);
+        expect(others).toHaveLength(6);
         expect(strict).toHaveLength(3);
     });
 
@@ -341,6 +376,27 @@ describe("every workflow except the release workflow", () => {
         // It runs no repository code and no action, so there is nothing to pin or run untrusted.
         expect(actionsOf(doc)).toEqual([]);
         expect(commandsOf(text)).not.toMatch(FORBIDDEN_COMMAND);
+    });
+
+    it("keeps one narrow carve-out for the release-tag workflow", () => {
+        const text = readFileSync(path.join(workflows, RELEASE_TAG_WORKFLOW), "utf8");
+        const doc = parse(text);
+        expect(doc.permissions).toEqual({});
+        expect(permissionProblems(doc)).toEqual(RELEASE_TAG_WRITES);
+        // Its read-only job names the permissions it needs; the writing job runs no repository code.
+        expect(doc.jobs!.wait!.permissions).toEqual({ contents: "read", checks: "read" });
+        expect(actionsOf(doc)).toEqual([
+            "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "./.github/actions/setup-workspace",
+        ]);
+        // Exactly these lines: no other command, ref write, workflow or dispatch.
+        const lines = doc.jobs!.tag!.steps!.flatMap((step) =>
+            (step.run ?? "")
+                .split("\n")
+                .map((line) => line.trim())
+                .filter(Boolean),
+        );
+        expect(lines).toEqual(RELEASE_TAG_LINES);
     });
 
     it("refuses anything beyond the carve-out", () => {

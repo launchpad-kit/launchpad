@@ -178,10 +178,9 @@ export interface CheckRun {
     completed_at?: string | null;
 }
 
-// The latest completed `CI Passed` run created by GitHub Actions must have succeeded. The `app`
-// field and its `slug` are the check-runs JSON as documented (unverified against a live response).
-export function ciPassedProblem(runs: CheckRun[]): string | null {
-    const found = runs
+// The completed `CI Passed` runs created by GitHub Actions, oldest first.
+const completedCiRuns = (runs: CheckRun[]) =>
+    runs
         .filter(
             (run) =>
                 run.name === "CI Passed" &&
@@ -189,11 +188,31 @@ export function ciPassedProblem(runs: CheckRun[]): string | null {
                 run.status === "completed",
         )
         .toSorted((a, b) => (a.completed_at ?? "").localeCompare(b.completed_at ?? ""));
-    const latest = found.at(-1);
+
+// The latest completed `CI Passed` run created by GitHub Actions must have succeeded. The `app`
+// field and its `slug` are the check-runs JSON as documented (unverified against a live response).
+export function ciPassedProblem(runs: CheckRun[]): string | null {
+    const latest = completedCiRuns(runs).at(-1);
     if (!latest) return "no completed `CI Passed` check from GitHub Actions on this commit";
     return latest.conclusion === "success"
         ? null
         : `the latest \`CI Passed\` run concluded ${latest.conclusion}`;
+}
+
+// How a poll for the commit's `CI Passed` check stands. `pending` is the only state worth waiting
+// on: a failed run is final, and a check that never appears is caught by the caller's timeout.
+// Like `ci-passed`, the latest *completed* run decides: a re-run still in progress neither
+// invalidates a green run nor holds the tag, and `release.yaml` applies the same rule when it runs,
+// so waiting on a newer attempt could only disagree with it.
+export type CiWait =
+    | { state: "passed" }
+    | { state: "pending" }
+    | { state: "failed"; problem: string };
+
+export function ciWaitOutcome(runs: CheckRun[]): CiWait {
+    if (completedCiRuns(runs).length === 0) return { state: "pending" };
+    const problem = ciPassedProblem(runs);
+    return problem ? { state: "failed", problem } : { state: "passed" };
 }
 
 // `docker buildx imagetools inspect` of a missing tag. Only the registry's own signals count as
