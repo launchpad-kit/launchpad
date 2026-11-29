@@ -291,9 +291,10 @@ so a merge whose CI is red, or still running after the timeout, leaves no tag. A
 check on the same merge commit (the event's `merge_commit_sha`), so it recovers a transient failure
 but cannot follow a later fix on `main`; that needs a new release pull request. `tag` (`contents: write`, `actions: write`) runs no repository code,
 declares the `release-tag` environment (the maintainer as required reviewer, Prevent self-review
-off, a deployment branch policy limited to `main` — GitHub sets a merged pull request run's ref to
-the base branch, `refs/heads/main`, not the pull request's merge ref), re-checks the version and
-commit shapes in
+off, a deployment branch policy that allows `main` **and** `refs/pull/*/merge` — a `pull_request`
+run is checked against the pull request's merge ref, `refs/pull/<number>/merge`, even when the pull
+request is merged, so a `main`-only policy refuses the job before its first step), re-checks the
+version and commit shapes in
 shell, creates the tag through the Git refs API **create-only** — a tag that already points at the
 merge commit is reused, a tag that points anywhere else fails — and dispatches `release.yaml` at
 `v<version>`. Re-running the job after a failed dispatch therefore cannot move a tag.
@@ -324,10 +325,14 @@ commit is not on `main` is visible in Actions and should be treated as a securit
 the creation rule needs a bypassable installed app (a GitHub App with `contents: write`), which is
 a follow-up, not a reason to keep the tag manual.
 
-Unverified: that a `workflow_dispatch` at a tag ref reports `github.ref_name` as the tag and
-`github.sha` as the tag's commit on the runner; that a `release-tag` environment approval is offered
-for a `pull_request` event (the run's ref is the base branch, `refs/heads/main`, per the docs, and
-the environment's branch policy matches it); and the first live run.
+Verified on the first live release (`v0.1.0-rc.1`): a `workflow_dispatch` at a tag ref reports the
+tag as `github.ref_name` and the tag's commit as `github.sha`, so `release.yaml`'s guard and
+`verify` accept it. The `release-tag` approval is offered for a merged `pull_request` run **only**
+once the environment's policy allows the pull request's merge ref: the first run was refused with
+`Branch "refs/pull/<number>/merge" is not allowed to deploy`, before any step, although the pull
+request was merged. The docs' claim that a merged close runs at the base branch's ref does not hold
+for the environment check, so this record configures and documents both refs instead of relying on
+it.
 
 ### Approval and tag integrity
 
@@ -642,9 +647,9 @@ Preconditions, before any release workflow lands:
 3. Create the `release` environment in `launchpad-kit/launchpad` settings: the maintainer as
    required reviewer, Prevent self-review off for now, deployment tags restricted to `v*`,
    administrator bypass off. Create the `release-tag` environment with the same required reviewer
-   and a deployment branch policy limited to `main` (a merged pull request run's ref is the base
-   branch): it gates creating the tag for a merged release pull request. Both environments are
-   configured.
+   and a deployment branch policy that allows `main` and `refs/pull/*/merge` (the run's ref is the
+   merged pull request's merge ref): it gates creating the tag for a merged release pull request.
+   Both environments are configured.
 
 Around the first publish:
 
