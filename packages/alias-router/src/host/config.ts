@@ -1,6 +1,8 @@
 import { hostnameSchema } from "../protocol";
 import {
     DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
+    DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE,
+    matchDeploymentHostnames,
     parseDeploymentHostnameTemplate,
     type DeploymentHostnameMatcher,
 } from "./deployment-template";
@@ -82,10 +84,27 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
     }
     let deploymentHostname: DeploymentHostnameMatcher;
     try {
-        deploymentHostname = parseDeploymentHostnameTemplate(
-            env.LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE || DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
-            appsDomain,
-        );
+        const configured = env.LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE;
+        if (configured) {
+            deploymentHostname = parseDeploymentHostnameTemplate(configured, appsDomain);
+        } else {
+            const current = parseDeploymentHostnameTemplate(
+                DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
+                appsDomain,
+            );
+            try {
+                const legacy = parseDeploymentHostnameTemplate(
+                    DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE,
+                    appsDomain,
+                );
+                deploymentHostname = matchDeploymentHostnames([current, legacy]);
+            } catch {
+                // The legacy label is one character longer than the current default. On a domain
+                // at the length limit only the current shape fits, and no legacy hostname can
+                // exist because the previous default rejected that domain too.
+                deploymentHostname = current;
+            }
+        }
     } catch (error) {
         throw new Error(`LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE: ${(error as Error).message}`);
     }

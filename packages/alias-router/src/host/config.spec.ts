@@ -54,10 +54,21 @@ describe("parseRouterHostConfig", () => {
             upstreamCaFile: null,
         });
         expect(config.upstreamOrigin.origin).toBe("http://dokku");
-        expect(config.deploymentHostname.source).toBe("{slug}-{id}-preview");
-        expect(config.deploymentHostname.test("demo-abc1234567-preview.sites.example.net")).toBe(
-            true,
-        );
+        expect(config.deploymentHostname.source).toBe("{slug}-{id}-deploy,{slug}-{id}-preview");
+        for (const suffix of ["deploy", "preview"]) {
+            expect(
+                config.deploymentHostname.test(`demo-abc1234567-${suffix}.sites.example.net`),
+            ).toBe(true);
+        }
+    });
+
+    it("skips the legacy shape when only the current default fits the apps domain", () => {
+        const domain = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.de`;
+        expect(domain).toHaveLength(194);
+        const config = parseRouterHostConfig({ ...valid, LAUNCHPAD_APPS_DOMAIN: domain });
+        expect(config.deploymentHostname.source).toBe("{slug}-{id}-deploy");
+        expect(config.deploymentHostname.test(`demo-abc1234567-deploy.${domain}`)).toBe(true);
+        expect(config.deploymentHostname.test(`demo-abc1234567-preview.${domain}`)).toBe(false);
     });
 
     it("accepts the shared deployment template and refuses an invalid one", () => {
@@ -66,6 +77,9 @@ describe("parseRouterHostConfig", () => {
             LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE: "lp-{id}-{slug}",
         });
         expect(custom.deploymentHostname.test("lp-abc1234567-demo.sites.example.net")).toBe(true);
+        expect(custom.deploymentHostname.test("demo-abc1234567-deploy.sites.example.net")).toBe(
+            false,
+        );
         expect(() =>
             parseRouterHostConfig({
                 ...valid,

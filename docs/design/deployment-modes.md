@@ -373,7 +373,7 @@ reads and the CLI follow in Slices 2 and 3, after Slice 1 fixes the router contr
 
 ```env
 LAUNCHPAD_APPS_DOMAIN=sites.example.net
-LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE={slug}-{id}-preview
+LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE={slug}-{id}-deploy
 LAUNCHPAD_ALIAS_HOSTNAME_TEMPLATE=view-{slug}-{id}
 ```
 
@@ -381,7 +381,7 @@ LAUNCHPAD_ALIAS_HOSTNAME_TEMPLATE=view-{slug}-{id}
 - Alias template tokens refer to the alias slug and alias's stable unique ID.
 - Thus each alias keeps the same hostname when its target deployment changes.
 - `{slug}-{id}-view` is an alternative alias template. Promoting does not
-  rename the unique deployment hostname or turn its `-preview` suffix into `-view`.
+  rename the unique deployment hostname or turn its `-deploy` suffix into `-view`.
 - Only `{slug}` and `{id}` are supported, each required exactly once. Generate
   one DNS label, require a random ID, validate DNS syntax and worst-case label/
   hostname lengths, and retry collisions within a bound.
@@ -413,7 +413,7 @@ LAUNCHPAD_ALIAS_HOSTNAME_TEMPLATE=view-{slug}-{id}
 | `LAUNCHPAD_ALIAS_CONTROL_TOKEN_FILE`                      | Required read-only mounted private token file; never log it or accept it in a URL, command argument or public API. Rotate with bounded credential overlap, then revoke the old token. |
 | `LAUNCHPAD_ALIAS_ROUTER_EPOCH_FILE`                       | Persisted non-secret epoch UUID; normal restart preserves it. Offline recovery establishes a new epoch and credentials together.                                                      |
 | `LAUNCHPAD_ALIAS_PROBE_URL`                               | Internal router data-plane URL; worker sends the alias Host header.                                                                                                                   |
-| `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE`                  | `{slug}-{id}-preview`                                                                                                                                                                 |
+| `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE`                  | `{slug}-{id}-deploy`                                                                                                                                                                  |
 | `LAUNCHPAD_ALIAS_HOSTNAME_TEMPLATE`                       | `view-{slug}-{id}`                                                                                                                                                                    |
 | `LAUNCHPAD_DEFAULT_TTL` / `LAUNCHPAD_MAX_TTL`             | Preview retention defaults remain 7d / 30d.                                                                                                                                           |
 | `LAUNCHPAD_ROLLBACK_RETENTION`                            | 7d; positive duration, at most 30d initially.                                                                                                                                         |

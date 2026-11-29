@@ -2,7 +2,11 @@
 // worker template rules so the router can recognise a fixed deployment pointer without importing
 // the controller's service layer (and its database dependencies) into the router image.
 
-export const DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE = "{slug}-{id}-preview";
+export const DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE = "{slug}-{id}-deploy";
+// Existing deployments keep the hostname they were allocated under the previous default. The
+// router matches both shapes while LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE is unset; an explicit
+// template narrows matching to that one shape.
+export const DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE = "{slug}-{id}-preview";
 
 const SLUG_PATTERN = "[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?";
 const ID_PATTERN = "[a-z0-9]{10}";
@@ -119,5 +123,28 @@ export function parseDeploymentHostnameTemplate(
         source,
         pattern,
         test: (hostname) => pattern.test(hostname),
+    };
+}
+
+/**
+ * Combines one or more deployment templates into a single matcher. Used for the router's default
+ * set (current template plus the legacy `-preview` shape); an explicit operator template is not
+ * combined with it.
+ */
+export function matchDeploymentHostnames(
+    matchers: readonly DeploymentHostnameMatcher[],
+): DeploymentHostnameMatcher {
+    if (matchers.length === 0) {
+        throw new DeploymentTemplateError("At least one deployment template is required.");
+    }
+    if (matchers.length === 1) return matchers[0]!;
+    const body = matchers
+        .map((matcher) => matcher.pattern.source.replace(/^\^|\$$/g, ""))
+        .join("|");
+    const pattern = new RegExp(`^(?:${body})$`);
+    return {
+        source: matchers.map((matcher) => matcher.source).join(","),
+        pattern,
+        test: (hostname) => matchers.some((matcher) => matcher.test(hostname)),
     };
 }

@@ -48,7 +48,7 @@ describe("parseAppRoutingConfig", () => {
             10, 100, 20,
         ]);
         expect([config.maxAliases, config.maxAliasesPerApp]).toEqual([50, 5]);
-        expect(config.deploymentTemplate.source).toBe("{slug}-{id}-preview");
+        expect(config.deploymentTemplate.source).toBe("{slug}-{id}-deploy");
         expect(config.aliasTemplate.source).toBe("view-{slug}-{id}");
         expect(config.aliasControlTokenFile).toBe("/run/secrets/alias_token");
     });
