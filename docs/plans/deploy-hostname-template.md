@@ -12,8 +12,10 @@
 - **Undo:** restore the previous default for new allocations; no schema or data migration. Keep the
   router's two-shape matcher (template unset) so recorded `-deploy` hostnames stay reachable. If
   the router is fully reverted to the old single-shape matcher, existing `-deploy` URLs stop
-  routing: set `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE={slug}-{id}-deploy` on the router, or use an
-  alias to each retained deployment, until those deployments are replaced.
+  routing. Setting `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE={slug}-{id}-deploy` restores those, but
+  it then stops routing both newly allocated and recorded `-preview` hostnames. For those
+  deployments, use an alias or a direct Dokku ingress until they are replaced; otherwise keep the
+  two-shape router.
 
 ## Goal
 
@@ -27,6 +29,9 @@ New deployments allocate `<slug>-<id>-deploy.<apps-domain>` by default instead o
   `-deploy` shape and the legacy `-preview` shape. Existing preview URLs therefore stay reachable
   after the default change; aliases keep working because their stored route targets the recorded
   deployment hostname.
+- If the apps domain is too long for the legacy template, the router omits the legacy matcher and
+  matches only the `-deploy` shape on that domain. No legacy hostnames exist there because the
+  previous default rejected that domain too.
 - Setting the variable explicitly narrows the router to that one shape. An installation with a
   custom template must set it on controller, worker and router together.
 - Document the default change and the unset-variable compatibility window in the release notes.
