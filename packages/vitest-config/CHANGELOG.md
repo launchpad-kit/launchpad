@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file. See [conven
 - - -
 
 
+## @launchpad-kit/vitest-config-v0.1.0-rc.2 - 2026-11-29
+
+### Global changes
+#### Features
+- (**cli**) deploy, previews and deployments through the SDK (#21) - (cec43ac) - Clarence Delmacio Manuel
+- (**routing**) production preparation, package rename and the alias router (#53) - (ed56697) - Clarence Delmacio Manuel
+#### Miscellaneous Chores
+- (**version**) v0.1.0-rc.1 (#144) - (93ed91b) - github-actions[bot], github-actions[bot]
+- initial commit - (0bb5d20) - Clarence Manuel
+
+- - -
+
+
+
 ## @launchpad-kit/vitest-config-v0.1.0-rc.1 - 2026-11-19
 
 ### Global changes
