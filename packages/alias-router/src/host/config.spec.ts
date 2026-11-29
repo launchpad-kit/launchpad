@@ -54,6 +54,24 @@ describe("parseRouterHostConfig", () => {
             upstreamCaFile: null,
         });
         expect(config.upstreamOrigin.origin).toBe("http://dokku");
+        expect(config.deploymentHostname.source).toBe("{slug}-{id}-preview");
+        expect(config.deploymentHostname.test("demo-abc1234567-preview.sites.example.net")).toBe(
+            true,
+        );
+    });
+
+    it("accepts the shared deployment template and refuses an invalid one", () => {
+        const custom = parseRouterHostConfig({
+            ...valid,
+            LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE: "lp-{id}-{slug}",
+        });
+        expect(custom.deploymentHostname.test("lp-abc1234567-demo.sites.example.net")).toBe(true);
+        expect(() =>
+            parseRouterHostConfig({
+                ...valid,
+                LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE: "-{slug}-{id}",
+            }),
+        ).toThrow("LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE");
     });
 
     it.each(Object.keys(valid))("requires %s", (name) => {

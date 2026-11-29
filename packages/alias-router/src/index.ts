@@ -26,6 +26,12 @@ export {
     type RouterControlFailure,
 } from "./control-client";
 export { canonicalHost, createDataHandler, type DataHandlerOptions } from "./host/data";
+export {
+    DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
+    DeploymentTemplateError,
+    parseDeploymentHostnameTemplate,
+    type DeploymentHostnameMatcher,
+} from "./host/deployment-template";
 export { parseRouterHostConfig, type Listen, type RouterHostConfig } from "./host/config";
 export {
     createHttpUpstream,

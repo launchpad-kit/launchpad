@@ -19,14 +19,21 @@ developer convenience with generated throwaway credentials and is not the produc
 
 ## What it defines
 
-| Service      | Role                                                                                                         | Published (loopback by default)              |
-| ------------ | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| `postgres`   | PostgreSQL 17 on the private `database` network (`internal: true`)                                           | nothing                                      |
-| `controller` | Management UI and API                                                                                        | 32180 → 3000                                 |
-| `worker`     | Deployment worker; holds the Docker socket and the Dokku SSH key                                             | nothing                                      |
-| `dokku`      | `containers/dokku` image; holds the Docker socket; state bind-mounted from the host; on `backend` and `apps` | SSH 32222 → 22, HTTP 32181 → 80, 32443 → 443 |
-| `router`     | The alias router (`apps/router`); control plane (3081) is never published                                    | data plane 32182 → 3080                      |
-| `admin`      | One-off operator commands; profile `admin`, no restart policy                                                | nothing                                      |
+| Service      | Role                                                                                                                                               | Published (loopback by default)              |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `postgres`   | PostgreSQL 17 on the private `database` network (`internal: true`)                                                                                 | nothing                                      |
+| `controller` | Management UI and API                                                                                                                              | 32180 → 3000                                 |
+| `worker`     | Deployment worker; holds the Docker socket and the Dokku SSH key                                                                                   | nothing                                      |
+| `dokku`      | `containers/dokku` image; holds the Docker socket; state bind-mounted from the host; on `backend` and `apps`                                       | SSH 32222 → 22, HTTP 32181 → 80, 32443 → 443 |
+| `router`     | The data-plane router (`apps/router`): alias routes plus generated deployment/preview forwarding to Dokku; control plane (3081) is never published | data plane 32182 → 3080                      |
+| `admin`      | One-off operator commands; profile `admin`, no restart policy                                                                                      | nothing                                      |
+
+The router is the single public apps data plane. Alias hostnames are its stored routes. A hostname
+matching `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` (under `LAUNCHPAD_APPS_DOMAIN`) is a fixed
+deployment pointer: the router forwards it to `LAUNCHPAD_APPS_PROXY_URL` with the original `Host`,
+and Dokku serves it. The router keeps no per-preview state, so deleting the Dokku app removes the
+preview. Unknown, unbound and withdrawn hostnames still get the fixed router 404. Keep the template
+identical on controller, worker and router; Compose passes one value to all three.
 
 Properties the file keeps (asserted by `tooling/compose-production.ts`): explicit
 project name `launchpad-production`; no `env_file` and no fixed `container_name`;

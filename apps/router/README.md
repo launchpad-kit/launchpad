@@ -1,6 +1,9 @@
 # @launchpad-kit/router
 
 The alias router: the private **control plane**, the public **data plane** and the operator commands.
+The data plane serves two shapes: stored alias routes (refs) and generated deployment hostnames
+(fixed pointers) that it forwards to Dokku with the original `Host`. A deployment host has no
+router state, so Dokku remains authoritative for whether the app still exists.
 For operators and contributors. The alias-enabled worker and operator recovery commands
 use its private control API. It has an image and a prepared Compose service in
 [`docker-compose.yaml`](../../docker-compose.yaml); see
@@ -42,7 +45,8 @@ The router can terminate private control TLS natively (below).
 `init` and `rotate` read the **same settings as `serve`**, including the listen and upstream
 variables (they are validated but unused there), so one environment serves all three commands.
 Settings are `LAUNCHPAD_ROUTER_STATE_FILE`, `LAUNCHPAD_ROUTER_INSTANCE_ID`, `LAUNCHPAD_APPS_DOMAIN`,
-`LAUNCHPAD_ROUTER_CONTROL_LISTEN`, `LAUNCHPAD_ROUTER_DATA_LISTEN`, `LAUNCHPAD_APPS_PROXY_URL` and
+`LAUNCHPAD_ROUTER_CONTROL_LISTEN`, `LAUNCHPAD_ROUTER_DATA_LISTEN`, `LAUNCHPAD_APPS_PROXY_URL`,
+`LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` (default `{slug}-{id}-preview`) and
 optionally `LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE` and `LAUNCHPAD_ROUTER_CONTROL_PRIVATE_NETWORK=1`
 (validated by `parseRouterHostConfig`). The control address must be loopback unless that last flag
 confirms a private network, even with TLS. Without TLS the bearer token travels

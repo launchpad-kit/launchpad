@@ -1,4 +1,9 @@
 import { hostnameSchema } from "../protocol";
+import {
+    DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
+    parseDeploymentHostnameTemplate,
+    type DeploymentHostnameMatcher,
+} from "./deployment-template";
 
 // Pure: reads only the object it is given. No secret is ever a setting value.
 
@@ -20,6 +25,8 @@ export interface RouterHostConfig {
     stateFile: string;
     instanceId: string;
     appsDomain: string;
+    // Matches the generated deployment hostnames forwarded to the Dokku upstream.
+    deploymentHostname: DeploymentHostnameMatcher;
     control: Listen;
     data: Listen;
     controlPrivateNetwork: boolean;
@@ -72,6 +79,15 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
     const appsDomain = required(env, "LAUNCHPAD_APPS_DOMAIN");
     if (!hostnameSchema.safeParse(appsDomain).success) {
         throw new Error("LAUNCHPAD_APPS_DOMAIN is not a valid lowercase domain name.");
+    }
+    let deploymentHostname: DeploymentHostnameMatcher;
+    try {
+        deploymentHostname = parseDeploymentHostnameTemplate(
+            env.LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE || DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
+            appsDomain,
+        );
+    } catch (error) {
+        throw new Error(`LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE: ${(error as Error).message}`);
     }
     const control = listen(env, "LAUNCHPAD_ROUTER_CONTROL_LISTEN");
     const data = listen(env, "LAUNCHPAD_ROUTER_DATA_LISTEN");
@@ -147,6 +163,7 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
         ),
         instanceId,
         appsDomain,
+        deploymentHostname,
         control,
         data,
         controlPrivateNetwork,
