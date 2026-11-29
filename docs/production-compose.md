@@ -29,11 +29,13 @@ developer convenience with generated throwaway credentials and is not the produc
 | `admin`      | One-off operator commands; profile `admin`, no restart policy                                                                                      | nothing                                      |
 
 The router is the single public apps data plane. Alias hostnames are its stored routes. A hostname
-matching `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` (under `LAUNCHPAD_APPS_DOMAIN`) is a fixed
-deployment pointer: the router forwards it to `LAUNCHPAD_APPS_PROXY_URL` with the original `Host`,
-and Dokku serves it. The router keeps no per-preview state, so deleting the Dokku app removes the
-preview. Unknown, unbound and withdrawn hostnames still get the fixed router 404. Keep the template
-identical on controller, worker and router; Compose passes one value to all three.
+with no stored route record that matches `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` (under
+`LAUNCHPAD_APPS_DOMAIN`) is a fixed deployment pointer: the router forwards it to
+`LAUNCHPAD_APPS_PROXY_URL` with the original `Host`, and Dokku serves it. A bound alias route on a
+matching hostname takes precedence; an unbound or withdrawn tombstone still gets the fixed router
+404 and never falls through to preview forwarding. The router keeps no per-preview state, so
+deleting the Dokku app removes the preview. Keep the template identical on controller, worker and
+router; Compose passes one value to all three.
 
 Properties the file keeps (asserted by `tooling/compose-production.ts`): explicit
 project name `launchpad-production`; no `env_file` and no fixed `container_name`;
