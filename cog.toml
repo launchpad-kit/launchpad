@@ -39,7 +39,26 @@ fi
 
 [changelog]
 path = "CHANGELOG.md"
-authors = []
+# The release workflow has no platform token to look a username up, so the mappings below turn the
+# git author name into an @handle. The file template is a custom one: it keeps the `simple` layout
+# (the built-in `remote` templates compare against package tags such as `core-vX.Y.Z`, which are
+# never created while `generate_mono_repository_package_tags = false`) and adds linkable commits
+# and authors.
+template = "tooling/changelog/changelog.tera"
+package_template = "tooling/changelog/changelog.tera"
+remote = "github.com"
+owner = "launchpad-kit"
+repository = "launchpad"
+
+# Cog matches the git author *name*, not the email (settings::commit_username compares against
+# `commit.author().name()`), so one entry per name that appears in the history.
+[[changelog.authors]]
+signature = "Clarence Delmacio Manuel"
+username = "cs-clarence"
+
+[[changelog.authors]]
+signature = "Clarence Manuel"
+username = "cs-clarence"
 
 [bump_profiles]
 

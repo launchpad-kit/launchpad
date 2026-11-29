@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Channel, CHANNELS } from "./release-channels";
@@ -26,6 +26,13 @@ function monorepo(version: string, tags: string[], commits: string[]): string {
     const dir = mkdtempSync(path.join(tmpdir(), "cog-mono-"));
     dirs.push(dir);
     cpSync(path.join(root, "cog.toml"), path.join(dir, "cog.toml"));
+    mkdirSync(path.join(dir, "tooling/changelog"), { recursive: true });
+    cpSync(
+        path.join(root, "tooling/changelog/changelog.tera"),
+        path.join(dir, "tooling/changelog/changelog.tera"),
+    );
+    // The bump hook is the repository's version sync; a no-op stub is enough here.
+    writeFileSync(path.join(dir, "tooling/versions.ts"), "process.exit(0);\n");
     writeFileSync(
         path.join(dir, "package.json"),
         `{"name":"root","private":true,"version":"${version}","workspaces":["apps/*","packages/*"]}\n`,
@@ -49,8 +56,8 @@ function monorepo(version: string, tags: string[], commits: string[]): string {
         if (done.status !== 0) throw new Error(`git ${args.join(" ")}: ${done.stderr}`);
     };
     git("init", "-q", "-b", "main");
-    git("config", "user.email", "t@e.x");
-    git("config", "user.name", "t");
+    git("config", "user.email", "71768661+cs-clarence@users.noreply.github.com");
+    git("config", "user.name", "Clarence Delmacio Manuel");
     git("add", "-A");
     git("commit", "-qm", "chore: seed");
     for (const tag of tags) git("tag", `v${tag}`);
@@ -96,6 +103,33 @@ describe.skipIf(!installed)("Cog with this repository's monorepo config", () => 
     it("prints no global line when nothing requires a bump", () => {
         const dir = monorepo("0.1.0", ["0.1.0"], ["docs: only"]);
         expect(() => autoBase(stable, ["v0.1.0"], runIn(dir))).toThrow(/nothing to release/);
+    });
+
+    it("writes the changelog with live links, the package list and co-authors", () => {
+        const dir = monorepo("0.0.0", ["0.0.0"], ["feat(api): a change"]);
+        const git = (...args: string[]) => {
+            const done = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+            if (done.status !== 0) throw new Error(`git ${args.join(" ")}: ${done.stderr}`);
+        };
+        git(
+            "commit",
+            "--amend",
+            "-m",
+            "feat(api): a change",
+            "-m",
+            "Co-authored-by: Jane Doe <jane@example.com>",
+        );
+        const bump = spawnSync("cog", ["bump", "--version", "0.1.0", "--include-packages"], {
+            cwd: dir,
+            encoding: "utf8",
+        });
+        expect(bump.status).toBe(0);
+        const file = readFileSync(path.join(dir, "CHANGELOG.md"), "utf8");
+        // The package tags are never created, so no compare link may point at one.
+        expect(file).not.toContain("/compare/");
+        expect(file).toContain("[@cs-clarence](https://github.com/cs-clarence), Jane Doe");
+        expect(file).toContain("### Package updates");
+        expect(file).toContain("/commit/");
     });
 
     it("promotes an rc to its stable base when a change lands", () => {
