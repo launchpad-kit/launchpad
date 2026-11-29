@@ -162,7 +162,8 @@ describe("the PR body", () => {
         const body = prBody("0.1.0-rc.1", "rc", "\n## v0.1.0-rc.1\n- a change\n");
         expect(body).toContain("**v0.1.0-rc.1** (rc channel)");
         expect(body).toContain("does **not** publish");
-        expect(body).toContain("`v0.1.0-rc.1`");
+        expect(body).toContain("`release-tag.yaml` creates the single tag `v0.1.0-rc.1`");
+        expect(body).toContain("creating the tag by hand is the fallback");
         expect(body.endsWith("- a change\n")).toBe(true);
     });
 });
