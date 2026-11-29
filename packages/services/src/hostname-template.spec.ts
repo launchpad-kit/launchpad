@@ -13,8 +13,8 @@ const parse = (source: string) => parseHostnameTemplate(source, DOMAIN);
 describe("parseHostnameTemplate", () => {
     it("renders the examples from the design, with segments rearranged", () => {
         const input = { slug: "my-site", id: "a1b2c3d4e5" };
-        expect(renderHostname(parse("{slug}-{id}-preview"), input)).toBe(
-            "my-site-a1b2c3d4e5-preview.sites.example.net",
+        expect(renderHostname(parse("{slug}-{id}-deploy"), input)).toBe(
+            "my-site-a1b2c3d4e5-deploy.sites.example.net",
         );
         expect(renderHostname(parse("{slug}-{id}-view"), input)).toBe(
             "my-site-a1b2c3d4e5-view.sites.example.net",
@@ -79,7 +79,7 @@ describe("parseHostnameTemplate", () => {
             "x",
         );
         expect(long201.length).toBe(201);
-        const template = "{slug}-{id}-preview";
+        const template = "{slug}-{id}-deploy";
         expect(() => parseHostnameTemplate(template, long201)).toThrow("253");
         expect(() => parseHostnameTemplate(template, long201)).not.toThrow("valid lowercase");
     });
@@ -99,10 +99,10 @@ describe("renderHostname", () => {
     it("refuses a slug that would make a reserved or malformed label, on either side of the template", () => {
         const id = "abcdefghij";
         // The contract allows "--" inside a slug; the finished label must not.
-        expect(() => renderHostname(parse("{slug}-{id}-preview"), { slug: "xn--foo", id })).toThrow(
+        expect(() => renderHostname(parse("{slug}-{id}-deploy"), { slug: "xn--foo", id })).toThrow(
             "cannot be used",
         );
-        expect(() => renderHostname(parse("{slug}-{id}-preview"), { slug: "ab--cd", id })).toThrow(
+        expect(() => renderHostname(parse("{slug}-{id}-deploy"), { slug: "ab--cd", id })).toThrow(
             "cannot be used",
         );
         // Consecutive hyphens elsewhere in a label are ordinary DNS and must keep working.
@@ -112,11 +112,11 @@ describe("renderHostname", () => {
         expect(renderHostname(parse("{id}-{slug}"), { slug: "a--b", id })).toBe(
             "abcdefghij-a--b.sites.example.net",
         );
-        expect(renderHostname(parse("{slug}-{id}-preview"), { slug: "team--blue", id })).toBe(
-            "team--blue-abcdefghij-preview.sites.example.net",
+        expect(renderHostname(parse("{slug}-{id}-deploy"), { slug: "team--blue", id })).toBe(
+            "team--blue-abcdefghij-deploy.sites.example.net",
         );
-        expect(renderHostname(parse("{slug}-{id}-preview"), { slug: "xnoise", id })).toBe(
-            "xnoise-abcdefghij-preview.sites.example.net",
+        expect(renderHostname(parse("{slug}-{id}-deploy"), { slug: "xnoise", id })).toBe(
+            "xnoise-abcdefghij-deploy.sites.example.net",
         );
     });
 
@@ -133,7 +133,7 @@ describe("renderHostname", () => {
 });
 
 describe("allocateHostname", () => {
-    const template = parse("{slug}-{id}-preview");
+    const template = parse("{slug}-{id}-deploy");
     const ids = (...values: string[]) => {
         let n = 0;
         return () => values[n++] ?? "zzzzzzzzzz";
@@ -148,12 +148,12 @@ describe("allocateHostname", () => {
         });
         expect(result).toEqual({
             id: "aaaaaaaaaa",
-            hostname: "site-aaaaaaaaaa-preview.sites.example.net",
+            hostname: "site-aaaaaaaaaa-deploy.sites.example.net",
         });
     });
 
     it("retries a taken hostname with a fresh id, then gives up with a conflict", async () => {
-        const taken = new Set(["site-aaaaaaaaaa-preview.sites.example.net"]);
+        const taken = new Set(["site-aaaaaaaaaa-deploy.sites.example.net"]);
         const second = await allocateHostname({
             template,
             slug: "site",

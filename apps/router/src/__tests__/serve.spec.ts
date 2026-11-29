@@ -50,7 +50,7 @@ async function boot() {
     const config = () => ({
         ...state.config,
         deploymentHostname: parseDeploymentHostnameTemplate(
-            "{slug}-{id}-preview",
+            "{slug}-{id}-deploy",
             "sites.example.net",
         ),
         control: { host: "127.0.0.1", port: 0 },
@@ -114,7 +114,7 @@ describe("router over real listeners", () => {
 
     it("forwards a generated deployment hostname to Dokku without a router route", async () => {
         await boot();
-        const preview = "demo-abc1234567-preview.sites.example.net";
+        const preview = "demo-abc1234567-deploy.sites.example.net";
         const response = await get(router!.data.port, preview);
         expect(response.status).toBe(200);
         expect(response.body).toBe(`served:${preview}`);

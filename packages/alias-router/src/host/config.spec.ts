@@ -54,8 +54,8 @@ describe("parseRouterHostConfig", () => {
             upstreamCaFile: null,
         });
         expect(config.upstreamOrigin.origin).toBe("http://dokku");
-        expect(config.deploymentHostname.source).toBe("{slug}-{id}-preview");
-        expect(config.deploymentHostname.test("demo-abc1234567-preview.sites.example.net")).toBe(
+        expect(config.deploymentHostname.source).toBe("{slug}-{id}-deploy");
+        expect(config.deploymentHostname.test("demo-abc1234567-deploy.sites.example.net")).toBe(
             true,
         );
     });

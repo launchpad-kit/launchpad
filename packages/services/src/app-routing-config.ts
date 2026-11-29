@@ -10,7 +10,7 @@ import { APPS_DOMAIN_PATTERN } from "./ids";
 const DAY = 86_400;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export const DEFAULT_DEPLOYMENT_TEMPLATE = "{slug}-{id}-preview";
+export const DEFAULT_DEPLOYMENT_TEMPLATE = "{slug}-{id}-deploy";
 export const DEFAULT_ALIAS_TEMPLATE = "view-{slug}-{id}";
 
 export interface AppRoutingConfig {

@@ -46,7 +46,7 @@ The router can terminate private control TLS natively (below).
 variables (they are validated but unused there), so one environment serves all three commands.
 Settings are `LAUNCHPAD_ROUTER_STATE_FILE`, `LAUNCHPAD_ROUTER_INSTANCE_ID`, `LAUNCHPAD_APPS_DOMAIN`,
 `LAUNCHPAD_ROUTER_CONTROL_LISTEN`, `LAUNCHPAD_ROUTER_DATA_LISTEN`, `LAUNCHPAD_APPS_PROXY_URL`,
-`LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` (default `{slug}-{id}-preview`) and
+`LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` (default `{slug}-{id}-deploy`) and
 optionally `LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE` and `LAUNCHPAD_ROUTER_CONTROL_PRIVATE_NETWORK=1`
 (validated by `parseRouterHostConfig`). The control address must be loopback unless that last flag
 confirms a private network, even with TLS. Without TLS the bearer token travels

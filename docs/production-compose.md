@@ -38,7 +38,10 @@ deleting the Dokku app removes the preview. The router follows Dokku's vhost, no
 verification status: a deployment that leaves a Dokku app and domain behind after a failed
 verification is reachable, as it was when previews were routed directly to Dokku. Verification-gated
 exposure and failed-app cleanup are a separate lifecycle change. Keep the template identical on
-controller, worker and router; Compose passes one value to all three.
+controller, worker and router; Compose passes one value to all three. Changing the template affects
+only new allocations: existing deployment hostnames are immutable. The router matches the
+configured template, so an installation holding both the old and new shapes needs a deliberate
+choice for the other shape (an alias, a direct Dokku ingress, or a legacy-template extension).
 
 Properties the file keeps (asserted by `tooling/compose-production.ts`): explicit
 project name `launchpad-production`; no `env_file` and no fixed `container_name`;

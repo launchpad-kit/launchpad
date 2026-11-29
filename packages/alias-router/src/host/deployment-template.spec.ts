@@ -4,7 +4,7 @@ import {
     parseDeploymentHostnameTemplate,
 } from "./deployment-template";
 
-const DOMAIN = "launchpad.dpdns.org";
+const DOMAIN = "sites.example.net";
 
 describe("parseDeploymentHostnameTemplate", () => {
     it("matches the default deployment hostname shape and nothing else", () => {
@@ -12,12 +12,12 @@ describe("parseDeploymentHostnameTemplate", () => {
             DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
             DOMAIN,
         );
-        expect(matcher.test("example-fumh321vdn-preview.launchpad.dpdns.org")).toBe(true);
-        expect(matcher.test("example-fumh321vdn-preview.launchpad.dpdns.org.evil")).toBe(false);
-        expect(matcher.test("example-fumh321vdn.launchpad.dpdns.org")).toBe(false);
-        expect(matcher.test("example-fumh321vd-preview.launchpad.dpdns.org")).toBe(false);
-        expect(matcher.test("EXAMPLE-fumh321vdn-preview.launchpad.dpdns.org")).toBe(false);
-        expect(matcher.test("view-hello-5k9nok6xg3.launchpad.dpdns.org")).toBe(false);
+        expect(matcher.test("example-fumh321vdn-deploy.sites.example.net")).toBe(true);
+        expect(matcher.test("example-fumh321vdn-deploy.sites.example.net.evil")).toBe(false);
+        expect(matcher.test("example-fumh321vdn.sites.example.net")).toBe(false);
+        expect(matcher.test("example-fumh321vd-deploy.sites.example.net")).toBe(false);
+        expect(matcher.test("EXAMPLE-fumh321vdn-deploy.sites.example.net")).toBe(false);
+        expect(matcher.test("view-demo-abc1234567.sites.example.net")).toBe(false);
     });
 
     it("supports a custom literal layout and anchors the apps domain", () => {
@@ -48,7 +48,7 @@ describe("parseDeploymentHostnameTemplate", () => {
         ["-{slug}-{id}", "start"],
         ["{slug}-{id}-", "end"],
         ["ab--{slug}-{id}", "third and fourth"],
-        ["{slug}-{id}-preview-preview-preview-preview-preview", "DNS allows"],
+        ["{slug}-{id}-deploy-deploy-deploy-deploy-deploy", "DNS allows"],
     ])("refuses %s", (template, message) => {
         expect(() => parseDeploymentHostnameTemplate(template, DOMAIN)).toThrow(message);
     });

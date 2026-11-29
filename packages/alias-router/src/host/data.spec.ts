@@ -13,7 +13,7 @@ const B = randomUUID();
 const ALIAS = randomUUID();
 const OTHER = randomUUID();
 
-function setup(upstream?: Upstream, deploymentTemplate = "{slug}-{id}-preview") {
+function setup(upstream?: Upstream, deploymentTemplate = "{slug}-{id}-deploy") {
     fixture = hostFixture();
     const writer = fixture.store.authenticate(fixture.credentials);
     fixture.store.registerDeployment(writer, { deploymentId: A, hostname: "a.sites.example.net" });
@@ -90,7 +90,7 @@ describe("data plane routing", () => {
 
     it("serves a generated deployment hostname as a fixed pointer to Dokku without a route", async () => {
         const { call, seen } = setup();
-        const preview = "demo-abc1234567-preview.sites.example.net";
+        const preview = "demo-abc1234567-deploy.sites.example.net";
         expect(await body(await call(preview))).toBe(`served:${preview}`);
         expect(seen.at(-1)).toMatchObject({
             method: "GET",
@@ -101,7 +101,7 @@ describe("data plane routing", () => {
 
     it("lets a route tombstone win over the deployment pattern", async () => {
         const { call, bind, seen } = setup();
-        const preview = "demo-abc1234567-preview.sites.example.net";
+        const preview = "demo-abc1234567-deploy.sites.example.net";
         bind(OTHER, preview, "1", A);
         bind(OTHER, preview, "2", null);
         const response = await call(preview);
@@ -115,7 +115,7 @@ describe("data plane routing", () => {
         expect(await body(await call("lp-abc1234567-demo.sites.example.net"))).toBe(
             "served:lp-abc1234567-demo.sites.example.net",
         );
-        expect((await call("demo-abc1234567-preview.sites.example.net")).status).toBe(404);
+        expect((await call("demo-abc1234567-deploy.sites.example.net")).status).toBe(404);
         expect(seen).toHaveLength(1);
     });
 
@@ -129,8 +129,8 @@ describe("data plane routing", () => {
             },
         });
         const response = await handle(
-            new Request("http://demo-abc1234567-preview.sites.example.net/", {
-                headers: { host: "demo-abc1234567-preview.sites.example.net" },
+            new Request("http://demo-abc1234567-deploy.sites.example.net/", {
+                headers: { host: "demo-abc1234567-deploy.sites.example.net" },
             }),
         );
         expect(response.status).toBe(404);

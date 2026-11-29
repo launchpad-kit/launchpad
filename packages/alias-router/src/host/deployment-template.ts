@@ -2,7 +2,7 @@
 // worker template rules so the router can recognise a fixed deployment pointer without importing
 // the controller's service layer (and its database dependencies) into the router image.
 
-export const DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE = "{slug}-{id}-preview";
+export const DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE = "{slug}-{id}-deploy";
 
 const SLUG_PATTERN = "[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?";
 const ID_PATTERN = "[a-z0-9]{10}";

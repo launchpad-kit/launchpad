@@ -657,7 +657,7 @@ describe("creating a deployment", () => {
             LAUNCHPAD_APPS_DOMAIN: "new.example.net",
             LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE: "next-{slug}-{id}",
         });
-        expect(prior.hostname).toMatch(/-preview\.sites\.example\.net$/);
+        expect(prior.hostname).toMatch(/-deploy\.sites\.example\.net$/);
         expect(next.hostname).toMatch(/^next-.*-[a-z0-9]{10}\.new\.example\.net$/);
         expect(await getDeployment(testDb.db, people.vic!, org, prior.id)).toMatchObject({
             hostname: prior.hostname,
@@ -677,7 +677,7 @@ describe("creating a deployment", () => {
         );
         expect(deployment).toMatchObject({ status: "queued", desiredState: "active", spa: false });
         expect(deployment.hostname).toMatch(
-            new RegExp(`^${app.slug}-[a-z0-9]{10}-preview\\.sites\\.example\\.net$`),
+            new RegExp(`^${app.slug}-[a-z0-9]{10}-deploy\\.sites\\.example\\.net$`),
         );
         const row = await testDb.db
             .selectFrom("deployment")
