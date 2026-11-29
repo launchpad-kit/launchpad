@@ -33,10 +33,13 @@ number), except the shared tooling packages (`@launchpad-kit/tsconfig`, `vite-co
   bump and tag `v0.1.1` without `sync core`, leaving the manifests at the old version.
   Plain `--version X.Y.Z` does the same. `check:versions` fails when a `v` tag is newer than the
   manifests (full SemVer precedence; skipped when there is no git or repository, a failed tag query fails the check). The explicit form also sets the three tooling packages to `X.Y.Z`.
-- The changelogs the bump writes use the `remote` templates: each entry links its commit and
-  compare range, and the author is a GitHub handle from `[[changelog.authors]]` in `cog.toml`. Cog
-  matches that table on the git author **name** (`commit.author().name()`), not the email, so every
-  name that can author a merged commit needs an entry; an unmapped name stays plain text.
+- The changelogs the bump writes use `tooling/changelog/changelog.tera`: the simple layout, with
+  each entry linking its commit and its author. There is no compare link, because the built-in
+  `remote` templates compare against package tags (`core-vX.Y.Z`) that are never created while
+  `generate_mono_repository_package_tags = false`. The author is a GitHub handle from
+  `[[changelog.authors]]` in `cog.toml`; Cog matches that table on the git author **name**
+  (`commit.author().name()`), not the email, so every name that can author a merged commit needs an
+  entry, and an unmapped name stays plain text.
 - The hook was proven in a throwaway clone: `cog bump --version 0.2.0 --include-packages` produced one
   commit with every manifest, `bun.lock` and `CHANGELOG.md`, and the global tag `v<version>`
   (`cog.toml` sets `generate_mono_repository_global_tag = true`, package tags off; in the clone the only tag was `v0.1.0`).

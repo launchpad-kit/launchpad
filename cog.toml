@@ -39,11 +39,13 @@ fi
 
 [changelog]
 path = "CHANGELOG.md"
-# The release workflow has no platform token to look a username up from an email, so the mappings
-# below are what turn the git signature into an @handle: the `remote` templates link the author
-# (and the commit and compare range), while the `simple` ones print the signature as text.
-template = "remote"
-package_template = "remote"
+# The release workflow has no platform token to look a username up, so the mappings below turn the
+# git author name into an @handle. The file template is a custom one: it keeps the `simple` layout
+# (the built-in `remote` templates compare against package tags such as `core-vX.Y.Z`, which are
+# never created while `generate_mono_repository_package_tags = false`) and adds linkable commits
+# and authors.
+template = "tooling/changelog/changelog.tera"
+package_template = "tooling/changelog/changelog.tera"
 remote = "github.com"
 owner = "launchpad-kit"
 repository = "launchpad"

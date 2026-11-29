@@ -1,0 +1,25 @@
+{# The changelog file template. It is the `simple` layout (no compare link) with the `remote`
+   entry links, because `generate_mono_repository_package_tags = false` means the package tags the
+   built-in remote templates compare against (`core-vX.Y.Z`) never exist; only the global `vX.Y.Z`
+   tag does. Commit and author links are always valid, and the author is the handle from
+   `[[changelog.authors]]` in cog.toml. Keep the entry format in step with `macros::simple`. #}
+{% macro entry(commit) -%}
+- {% if commit.breaking_change %}**BREAKING** {% endif %}{% if commit.scope %}(**{{ commit.scope }}**) {% endif %}{{ commit.summary }} - ([{{ commit.id | truncate(length=7, end="") }}]({{ repository_url }}/commit/{{ commit.id }})) - {% if commit.author %}[@{{ commit.author }}]({{ platform }}/{{ commit.author }}){% else %}{{ commit.signature }}{% endif %}
+{%- endmacro entry %}
+{% if version.tag -%}
+## {{ version.tag }} - {{ date | date(format="%Y-%m-%d") }}
+{% else -%}
+## Unreleased
+{% endif -%}
+
+{% for value in commits | group_by_type -%}
+#### {{ value.0 | upper_first }}
+{% for scope, scoped_commits in value.1 | group_by(attribute="scope") -%}
+{% for commit in scoped_commits | sort(attribute="scope") -%}
+{{ self::entry(commit=commit) }}
+{% endfor -%}
+{% endfor -%}
+{% for commit in value.1 | unscoped -%}
+{{ self::entry(commit=commit) }}
+{% endfor -%}
+{% endfor -%}
