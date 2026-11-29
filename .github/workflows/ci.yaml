@@ -92,6 +92,10 @@ jobs:
           cache-restore-key-prefixes: |
             build
             check
+          # `tooling/release-pr-cog.spec.ts` runs the real binary: the release PR's auto mode
+          # depends on its output, so the test verifies the pinned version, not a mock.
+          cocogitto-version: "7.0.0"
+          cocogitto-sha256: "e03938ff2c4c86d71c00c0f3284dbbe95c5ca76fe34a51f33e945c23010d59bb"
 
       # Unit tests only: no database, server or Docker.
       - name: Test

@@ -285,14 +285,24 @@ procedure requires first.
 ## Opening the release PR
 
 `.github/workflows/release-pr.yaml` does the mechanical part of the checklist's step 7. In
-Actions, run **Release PR** from `main` (it fails on any other ref) with the base version `X.Y.Z`
-and a channel (`stable` or `rc`, the rows of the registry below). It never tags and never
-publishes. Three jobs:
+Actions, run **Release PR** from `main` (it fails on any other ref) with a mode and a channel
+(`stable` or `rc`, the rows of the registry below). It never tags and never publishes.
 
-1. `prepare` (read-only; runs `bun install`, Cocogitto and its hooks): validates the inputs with the
-   registry (the kind of release comes from the base and the channel must support it), computes the
-   pre-release number from the existing `v<base>-<channel>.*` tags, refuses a stable `X.Y.Z` that
-   exists or a version that would go backwards across channels, cuts `release/<version>`, runs
+- **`auto`** (the default) takes no base: `prepare` asks Cog for the next version from the
+  conventional commits (`cog bump --dry-run --auto`, plus `--pre '<channel>.*'` for a pre-release),
+  reads the single global `v<version>` line among the package lines, and uses its `X.Y.Z` base.
+  Cog never bumps `0.y.z` to `1.0.0`, so `1.0.0` needs explicit mode. With no bump-worthy commits
+  (only `docs:`/`chore:`), it prints no version and the run fails with “nothing to release”.
+- **`explicit`** takes a base `X.Y.Z`; a base given in auto mode is refused before anything runs.
+
+Three jobs:
+
+1. `prepare` (read-only; runs `bun install`, Cocogitto and its hooks): resolves the base (auto, as
+   above, or the explicit one), validates it and the channel with the registry (the kind of release
+   comes from the base and the channel must support it), computes the pre-release number from the
+   existing `v<base>-<channel>.*` tags, refuses a stable `X.Y.Z` that exists, a version that would
+   go backwards across channels, and a version equal to the current manifest, cuts
+   `release/<version>`, runs
    `cog bump --version <version> --include-packages` and `check:versions`, checks the commit message
    and the title with `cog verify`, and writes the PR body from `cog changelog` (a stable release
    since the last stable tag, a pre-release since the previous tag of any kind). It hands over only
@@ -331,7 +341,11 @@ and generated changelog text, nothing else).
 and version lines were generated from the old tip. `.github/workflows/release-pr-sync.yaml` watches
 pushes to `main` and runs every five minutes; for an open `release/<version>` PR
 whose bump commit no longer sits directly on the live tip, it closes the PR with a note, deletes the
-branch and dispatches Release PR again for the same base and channel. Closing first matters: deleting
+branch and dispatches Release PR again **explicitly** for the same base and channel — with
+`mode=explicit`, so the version it regenerates is the one that was dispatched, never a re-plan from
+the new tip. A release whose version, or a newer one, is already tagged is superseded: the sync
+closes it with a note and dispatches nothing (no replacement could reuse that version). Closing
+first matters: deleting
 the head branch would close the PR itself. That regenerates everything
 from the new tip, so expect a new PR number and merge that one. The five-minute run also catches a
 push that lands while Release PR is preparing a replacement (GitHub can delay a scheduled run, so

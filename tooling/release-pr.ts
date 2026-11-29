@@ -3,7 +3,8 @@
 // counter is computed here, never typed), the changelog range and the PR body. The workflow runs
 // `plan` and `body`; nothing here pushes, tags, publishes or talks to GitHub.
 //
-//   bun tooling/release-pr.ts plan --base <X.Y.Z> --channel <name>   (prints key=value lines)
+//   bun tooling/release-pr.ts plan [--mode auto|explicit] [--base <X.Y.Z>] --channel <name>
+//                                  (prints key=value lines; auto reads Cog's global version)
 //   bun tooling/release-pr.ts body --version <v> --changelog <file> --out <file>
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -89,6 +90,93 @@ export function planRelease(
     return { version, channel: channel.name, range: changelogRange(version, tags) };
 }
 
+// How Cog is called by `plan`: the default runs the binary in the repository root; the tests pass
+// a fake, so the tooling suite needs no Cog installation.
+export interface CogResult {
+    status: number;
+    stdout: string;
+    stderr: string;
+}
+export type CogRun = (args: string[]) => CogResult;
+
+export const cogRun: CogRun = (args) => {
+    const done = spawnSync("cog", args, { cwd: root, encoding: "utf8" });
+    return { status: done.status ?? 1, stdout: done.stdout ?? "", stderr: done.stderr ?? "" };
+};
+
+// The base the auto mode starts from: the single global `v<version>` line Cog prints from
+// `cog bump --dry-run --auto [--pre '<channel>.*']`. Cog also prints one line per bumped package
+// (`core-vX.Y.Z`, `@launchpad-kit/tsconfig-vX.Y.Z`), which is why the line must match exactly.
+// Cog's own counter is checked against the registry's; the plan then recomputes the version from
+// the base, so the bump stays the explicit `cog bump --version ... --include-packages`.
+export function autoBase(channel: Channel, tags: string[], run: CogRun = cogRun): string {
+    const args = ["bump", "--dry-run", "--auto"];
+    if (channel.preRelease !== null) args.push("--pre", `${channel.name}.*`);
+    const done = run(args);
+    if (done.status !== 0) {
+        throw new Error(
+            `cog bump --dry-run --auto failed: ${done.stderr.trim() || done.stdout.trim()}`,
+        );
+    }
+    const lines = done.stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => TAG_PATTERN.test(line));
+    if (lines.length === 0) {
+        throw new Error(
+            "nothing to release: no conventional commits that require a bump (use explicit mode to release anyway)",
+        );
+    }
+    if (lines.length > 1) throw new Error(`cog printed more than one version: ${lines.join(", ")}`);
+    const version = lines[0]!.slice(1);
+    const found = channelOf(version);
+    if (!found || found.name !== channel.name) {
+        throw new Error(`${version} is not a ${channel.name} version`);
+    }
+    const core = version.split("-")[0]!;
+    if (channel.preRelease !== null) {
+        const counter = version.slice(core.length + channel.name.length + 2);
+        const expected = nextCounter(core, channel, tags);
+        if (BigInt(counter) !== expected) {
+            throw new Error(
+                `cog's counter ${counter} is not the next ${channel.name} counter (${expected}) for ${core}`,
+            );
+        }
+    }
+    return core;
+}
+
+// The whole decision: the mode and its inputs, the base (auto from Cog, explicit from the
+// dispatch), the channel's version and the up-front refusals. Pure but for the injected Cog run.
+export interface Planned {
+    mode: string;
+    base: string;
+    plan: Plan;
+}
+
+export function planWith(
+    mode: string,
+    channelName: string,
+    base: string | undefined,
+    tags: string[],
+    manifest: string,
+    run: CogRun = cogRun,
+): Planned {
+    if (mode !== "auto" && mode !== "explicit") throw new Error(`${mode} is not auto or explicit`);
+    if (mode === "auto" && base !== undefined) throw new Error("--base is for explicit mode only");
+    if (mode === "explicit" && base === undefined) throw new Error("explicit mode needs --base");
+    const channel = CHANNELS.find((c) => c.name === channelName);
+    if (!channel) throw new Error(`${JSON.stringify(channelName)} is not a registered channel`);
+    const chosen = mode === "auto" ? autoBase(channel, tags, run) : base!;
+    const plan = planRelease(chosen, channelName, tags);
+    // A target equal to the manifest is the no-op case (cog exits 0 and writes no commit). A lower
+    // base is the documented backport case, out of scope here; cog refuses it as it does today.
+    if (plan.version === manifest) {
+        throw new Error(`${plan.version} is already the manifest version; nothing to bump`);
+    }
+    return { mode, base: chosen, plan };
+}
+
 // GitHub refuses a PR body of more than 65536 characters; the changelog of a first release can be
 // long, so it is cut, with a note, well below that.
 export const BODY_LIMIT = 60000;
@@ -110,9 +198,21 @@ function truncateUtf8(text: string, maxBytes: number): string {
     return text.slice(0, end);
 }
 
-export function prBody(version: string, channel: string, changelog: string): string {
+export function prBody(
+    version: string,
+    channel: string,
+    changelog: string,
+    mode = "auto",
+    base = "",
+): string {
+    const source =
+        mode === "auto"
+            ? `chosen automatically from the conventional commits (base \`${base}\`).`
+            : `the explicit base \`${base}\`.`;
     const head = [
         `Release **v${version}** (${channel} channel), opened by the release PR workflow.`,
+        "",
+        `Version source: ${source}`,
         "",
         "Merging this pull request does **not** publish anything. After it is merged and `CI Passed` is",
         `green on the merge commit, \`release-tag.yaml\` creates the single tag \`v${version}\` on that`,
@@ -211,17 +311,33 @@ function main(argv: string[]) {
         .configureOutput({ writeOut: () => {}, writeErr: () => {}, outputError: () => {} });
     program
         .command("plan")
-        .requiredOption("--base <base>")
+        .option("--mode <mode>", "auto or explicit", "auto")
         .requiredOption("--channel <channel>")
+        .option("--base <base>")
         .action((options) => {
-            const plan = planRelease(options.base, options.channel, tagsInGit());
-            console.log(`version=${plan.version}`);
-            console.log(`channel=${plan.channel}`);
-            console.log(`range=${plan.range}`);
+            const manifest = (
+                JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as {
+                    version: string;
+                }
+            ).version;
+            const planned = planWith(
+                options.mode,
+                options.channel,
+                options.base,
+                tagsInGit(),
+                manifest,
+            );
+            console.log(`mode=${planned.mode}`);
+            console.log(`base=${planned.base}`);
+            console.log(`version=${planned.plan.version}`);
+            console.log(`channel=${planned.plan.channel}`);
+            console.log(`range=${planned.plan.range}`);
         });
     program
         .command("body")
         .requiredOption("--version <version>")
+        .option("--mode <mode>", "auto or explicit", "auto")
+        .option("--base <base>", "the base the version came from", "")
         .requiredOption("--changelog <file>")
         .requiredOption("--out <file>")
         .action((options) => {
@@ -234,6 +350,8 @@ function main(argv: string[]) {
                     version,
                     channelOf(version)?.name ?? "unknown",
                     readFileSync(options.changelog, "utf8"),
+                    options.mode,
+                    options.base,
                 ),
             );
         });
@@ -242,7 +360,7 @@ function main(argv: string[]) {
     } catch (error) {
         if (error instanceof CommanderError) {
             console.error(
-                "usage: bun tooling/release-pr.ts plan --base <X.Y.Z> --channel <name> | body ...",
+                "usage: bun tooling/release-pr.ts plan [--mode auto|explicit] [--base <X.Y.Z>] --channel <name> | body ...",
             );
             process.exit(2);
         }

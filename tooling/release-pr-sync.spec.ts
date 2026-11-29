@@ -46,6 +46,9 @@ case "\${1:-} \${2:-}" in
       exit 1
     fi
     case "\${3:-}" in
+      *"/tags?per_page=100"*)
+        cat "$dir/tags" 2>/dev/null || true
+        ;;
       *matching-refs*)
         if [ -f "$dir/markers-fail" ]; then
           echo "HTTP 500: Internal Server Error" >&2
@@ -241,6 +244,7 @@ interface Fixture {
     closeFails?: number[];
     deleteFails?: Record<string, string>;
     listFails?: boolean;
+    tags?: string[];
     dispatchFails?: boolean;
     alreadyClosed?: number[];
     paginateFails?: boolean;
@@ -298,6 +302,7 @@ function runSync(fixture: Fixture, existing?: string) {
         writeFileSync(path.join(dir, "state", number), `${state}\n`);
     }
     if (fixture.listFails) writeFileSync(path.join(dir, "list-fails"), "");
+    if (fixture.tags) writeFileSync(path.join(dir, "tags"), `${fixture.tags.join("\n")}\n`);
     if (fixture.dispatchFails) writeFileSync(path.join(dir, "dispatch-fails"), "");
     if (fixture.paginateFails) writeFileSync(path.join(dir, "paginate-fails"), "");
     if (fixture.createRefFails) writeFileSync(path.join(dir, "create-ref-fails"), "");
@@ -415,6 +420,63 @@ describe("the regenerating step", () => {
             "dispatch 0.1.0 rc",
             "delete-tag 0.1.0-rc.1",
         ]);
+    });
+
+    it("closes a superseded release instead of regenerating it", () => {
+        for (const [branch, tags] of [
+            ["release/0.1.0-rc.1", ["v0.1.0-rc.1"]],
+            ["release/0.1.0-rc.1", ["v0.1.0-rc.2"]],
+            ["release/0.1.0-rc.1", ["v0.1.0"]],
+            ["release/0.1.0", ["v0.1.0"]],
+            ["release/0.1.0", ["v0.2.0"]],
+        ] as const) {
+            const run = runSync({
+                prs: [`14 ${branch} cccc launchpad-kit/launchpad`],
+                main: "new",
+                parents: { cccc: "old" },
+                tags: [...tags],
+            });
+            expect(run.result.status, branch).toBe(0);
+            expect(run.actions, `${branch} ${tags}`).toEqual([`close 14`, `delete ${branch}`]);
+            expect(
+                run.calls.some((call) => call.includes("workflow run release-pr.yaml")),
+                `${branch} ${tags}`,
+            ).toBe(false);
+        }
+    });
+
+    it("regenerates a release that is still ahead of every tag", () => {
+        const run = runSync({
+            prs: ["15 release/0.2.0 dddd launchpad-kit/launchpad"],
+            main: "new",
+            parents: { dddd: "old" },
+            tags: ["v0.1.0", "v0.1.0-rc.1"],
+        });
+        expect(run.result.status).toBe(0);
+        expect(run.actions).toEqual([
+            "create-ref refs/tags/release-sync-retry/0.2.0 dddd",
+            "close 15",
+            "delete release/0.2.0",
+            "dispatch 0.2.0 stable",
+            "delete-tag 0.2.0",
+        ]);
+        const dispatch = run.calls.filter((call) =>
+            call.startsWith("workflow run release-pr.yaml"),
+        );
+        expect(dispatch).toHaveLength(1);
+        expect(dispatch[0]).toContain("-f mode=explicit");
+    });
+
+    it("drops a superseded retry marker without dispatching", () => {
+        const run = runSync({
+            prs: [],
+            retryRefs: ["refs/tags/release-sync-retry/0.1.0-rc.1 aaaa"],
+            main: "new",
+            tags: ["v0.1.0-rc.1"],
+        });
+        expect(run.result.status).toBe(0);
+        expect(run.actions).toEqual(["delete-tag 0.1.0-rc.1"]);
+        expect(run.calls.some((call) => call.includes("workflow run release-pr.yaml"))).toBe(false);
     });
 
     it("leaves a release PR that is already based on the live tip alone", () => {
