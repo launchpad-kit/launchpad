@@ -109,7 +109,7 @@ inputs:
     message: Do you want to add component tests (real components in a browser)?
     default: true
 
-  - if: "{{ inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'script' }}"
+  - if: "{{ inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'app' or inputs.package_type == 'script' }}"
     name: release_group
     type: string
     message: How is this package versioned?
@@ -135,7 +135,7 @@ inputs:
     default: Apache-2.0
 
 targets:
-  cog_config: "@workspace/cog.toml"
+  hatsu_config: "@workspace/hatsu.config.ts"
 
 vars:
   scope_name: "{{ inputs.scope_name }}"
@@ -204,23 +204,36 @@ actions:
 
   - if: "{{ inputs.release_group | default(value='none') == 'core' }}"
     type: prepend-content
-    target: cog_config
+    target: hatsu_config
     entries:
       - content: |2-
-              "{{ vars.generated_dir }}/**",
-        pattern: "@anchor:new-core-package"
+                        "{{ vars.generated_dir }}/**",
+        pattern: "@anchor:new-core-trigger"
+      - content: |2-
+                    { path: "{{ vars.generated_dir }}/package.json", kind: "manifest" },
+        pattern: "@anchor:new-core-manifest"
+
+  - if: "{{ inputs.release_group | default(value='none') == 'core' and inputs.published }}"
+    type: prepend-content
+    target: hatsu_config
+    entries:
+      - content: |2-
+                    { name: "{{ vars.full_package_name }}", dir: "{{ vars.generated_dir }}" },
+        pattern: "@anchor:new-core-npm-package"
 
   - if: "{{ inputs.release_group | default(value='none') == 'binding' or inputs.release_group | default(value='none') == 'tooling' }}"
     type: prepend-content
-    target: cog_config
+    target: hatsu_config
     entries:
-      - content: |
-          [monorepo.packages."{{ vars.full_package_name }}"]
-          path = "{{ vars.generated_dir }}"
-          include = [
-              "{{ vars.generated_dir }}/**",
-          ]
-        pattern: "@anchor:new-typescript-package"
+      - content: |2-
+                "{{ vars.full_package_name }}": {
+                    role: "driver",
+                    versionSource: "{{ vars.generated_dir }}/package.json",
+                    trigger: { from: "paths", include: ["{{ vars.generated_dir }}/**"] },
+                    tag: "{% raw %}{{groupBaseName}}-v{{version}}{% endraw %}",
+                    files: [{ path: "{{ vars.generated_dir }}/package.json", kind: "manifest" }],
+                },
+        pattern: "@anchor:new-tooling-package"
 
   - type: transform-many
     command: bun x oxfmt --stdin-filepath=$FILEPATH

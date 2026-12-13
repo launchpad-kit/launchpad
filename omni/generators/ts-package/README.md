@@ -7,13 +7,13 @@ derived scaffold, while generated packages default to `Apache-2.0` (`package_lic
 not an automatically updated vendor snapshot.
 
 Launchpad changes: default scope/version/runtime, private workspace manifests,
-explicit package scripts, source type exports, and an adapted root Cocogitto
-configuration. `release_group=core` appends the package glob to the shared core;
-`binding` and `tooling` register independent packages in `cog.toml`. The default
-`none` leaves release configuration unchanged.
-The root config deliberately omits Pureform's version-update script and
-automatic tag pushes. Version/lockfile synchronization must be added before
-using it to release packages.
+explicit package scripts, source type exports, and Hatsu release configuration
+(`hatsu.config.ts`). `release_group=core` appends the package's trigger glob and
+manifest to the shared `core` group (and registers it in the npm publisher when
+`published` is set); `binding` and `tooling` register independent driver groups
+in `hatsu.config.ts`. The default `none` leaves release configuration unchanged.
+Run `hatsu config resolve && hatsu config sync` after generating a versioned
+package.
 A published CLI never bundles its dependencies: a `script` with `published` set (or one that can
 be used as a library) externalizes every declared dependency, and is built as `dist/cli.mjs`,
 named by `bin_name`, else the package name (an object `bin`, so the command is not forced to be the package name). A published script always gets the `node` shebang: `published` is asked first, and `shebang_executor` is only asked for a script that is not published (a validator cannot see other inputs; the templates default it to `node`). A plain

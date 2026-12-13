@@ -119,8 +119,16 @@ tasks:
     exec: sh -c 'cd "$(git rev-parse --show-toplevel)" && bun tooling/experiments/compose/run.ts'
 
   check:versions:
-    description: Every shipped package has the same version and is watched by cog.toml
+    description: Every shipped package has the same version and is watched by hatsu.config.lock.json
     exec: sh -c 'cd "$(git rev-parse --show-toplevel)" && bun tooling/versions.ts check'
+
+  check:hatsu:
+    description: Hatsu config lock, cliff.toml managed blocks and generated CI workflows are current
+    exec: sh -c 'cd "$(git rev-parse --show-toplevel)" && bun node_modules/.bin/hatsu config check && bun node_modules/.bin/hatsu ci check'
+
+  hooks:install:
+    description: Install the Hatsu-managed commit-msg git hook in this checkout
+    exec: sh -c 'cd "$(git rev-parse --show-toplevel)" && bun node_modules/.bin/hatsu hooks install --command "bun node_modules/.bin/hatsu"'
 
   check:notices:
     description: THIRD_PARTY_NOTICES.md matches the installed runtime dependencies (needs bun install)
@@ -135,7 +143,7 @@ tasks:
     exec: sh -c 'cd "$(git rev-parse --show-toplevel)" && bun tooling/commander-imports.ts'
 
   check:
-    description: Types, lint, format, dependency, version, runtime and import consistency
+    description: Types, lint, format, dependency, version, Hatsu, runtime and import consistency
     exec: ""
     dependencies:
       - check:types
@@ -143,6 +151,7 @@ tasks:
       - check:format
       - check:deps
       - check:versions
+      - check:hatsu
       - check:notices
       - check:runtime
       - check:imports

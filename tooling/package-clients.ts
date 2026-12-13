@@ -14,12 +14,14 @@ import {
     cpSync,
     existsSync,
     mkdirSync,
+    mkdtempSync,
     readFileSync,
     readdirSync,
     rmSync,
     symlinkSync,
     writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "@typescript/typescript6";
 import { scriptKind, syntaxProblems } from "./ts-scan";
@@ -713,4 +715,50 @@ export function findNpm(
         if (existsSync(beside)) return beside;
     }
     return Bun.which("npm", { PATH: searchPath });
+}
+
+// Builds, stages, checks and packs every published client package into `outDir`.
+// Used by Hatsu's npm publisher `build` command (`bun tooling/package-clients.ts pack {{outDir}}`).
+export async function packAll(outDir: string): Promise<string[]> {
+    const dest = path.resolve(outDir);
+    mkdirSync(dest, { recursive: true });
+    const scratch = mkdtempSync(path.join(tmpdir(), "launchpad-pack-"));
+    try {
+        const tarballs: string[] = [];
+        const manifests: Record<string, unknown>[] = [];
+        for (const target of TARGETS) {
+            await build(target);
+            const staged = await stage(target, scratch);
+            const tarball = await pack(staged, dest);
+            const manifest = JSON.parse(readFileSync(path.join(staged, "package.json"), "utf8"));
+            const { listing, text } = await readPacked(tarball);
+            const found = [
+                ...checkListing(listing),
+                ...checkLibrary(manifest, listing),
+                ...checkManifest(manifest, target.dir),
+                ...checkBin(manifest, listing),
+                ...checkUnbundled(manifest, text),
+            ];
+            if (found.length > 0) throw new Error(`${manifest.name}:\n${found.join("\n")}`);
+            tarballs.push(tarball);
+            manifests.push(manifest);
+        }
+        const closure = checkClosure(manifests);
+        if (closure.length > 0) throw new Error(`The published set:\n${closure.join("\n")}`);
+        return tarballs;
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+}
+
+if (import.meta.main) {
+    const [command, outDir] = process.argv.slice(2);
+    if (command !== "pack" || !outDir || process.argv.length !== 4) {
+        console.error("usage: bun tooling/package-clients.ts pack <outDir>");
+        process.exit(2);
+    }
+    packAll(outDir).catch((error) => {
+        console.error(error instanceof Error ? error.message : error);
+        process.exit(1);
+    });
 }
