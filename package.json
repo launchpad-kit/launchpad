@@ -26,11 +26,15 @@
         "check:format": "omni -i run check:format",
         "check:deps": "omni -i run check:deps",
         "format": "omni -i run format",
+        "hooks:install": "omni -i run hooks:install -p @launchpad-kit/tooling",
         "test": "omni -i run test",
         "test:integration": "omni -i run test:integration"
     },
     "devDependencies": {
         "@commander-js/extra-typings": "catalog:",
+        "@hatsu-js/cli": "catalog:",
+        "@hatsu-js/config": "catalog:",
+        "@hatsu-js/presets": "catalog:",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
         "@typescript/typescript6": "catalog:",
@@ -43,6 +47,9 @@
     },
     "packageManager": "bun@1.4.4",
     "catalog": {
+        "@hatsu-js/cli": "0.2.0",
+        "@hatsu-js/config": "0.2.0",
+        "@hatsu-js/presets": "0.2.0",
         "@modelcontextprotocol/sdk": "1.32.2",
         "@types/bun": "1.4.4",
         "@types/node": "26.6.6",

@@ -180,38 +180,40 @@ jobs on pushes to `main`, pull requests and the merge queue:
 
 | Job           | Runs                                                                                                             |
 | ------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `commits`     | Conventional Commits check of the pull request's commits (pull requests and dispatched runs)                     |
-| `check`       | `omni -i run check check:compose`: types, lint, format, dependency consistency                                   |
+| `check`       | `omni -i run check check:compose`, `hatsu config check`, `hatsu ci check`: types, lint, format, deps and Hatsu   |
 | `build`       | `omni -i run build`                                                                                              |
 | `test`        | `omni -i run test` (unit tests)                                                                                  |
 | `integration` | Disposable database, `test:integration` (host-built variant), `test:images`, `test:upgrade` (built image; Linux) |
 | `packages`    | `test:packages`: install packed clients outside the workspace                                                    |
 | `CI Passed`   | The gatekeeper: runs last and always, and fails unless every job passed                                          |
 
-**Require only `CI Passed`** in the `main` branch protection or ruleset. GitHub cannot
+**Require only `CI Passed`** in the `main` branch protection or ruleset (plus `Commits / verify`
+from `.github/workflows/commits.yaml` if you want PR titles and commit messages gated at merge). GitHub cannot
 match job names that change, and a required job that is skipped never reports, so the
-single stable gate stands for all of them. It is deliberately strict: the four core
-jobs must each be exactly `success` (a skipped job fails the gate, as happens when an
-earlier job failed), and `commits` must be `success` on pull requests and `skipped`
-otherwise. Branch protection is not configured by this repository; set it in the
+single stable gate stands for all of them. It is deliberately strict: all five jobs (`check`, `build`, `test`, `integration`, `packages`) must each be exactly `success` (a skipped job fails the gate, as happens when an
+earlier job failed). Branch protection is not configured by this repository; set it in the
 repository settings.
 
 Jobs restore the Omni cache (`.omni`) so unchanged projects are skipped; this is only
 safe because every task's cache key names its inputs (see [tooling](docs/tooling.md)).
 The Omni version is pinned in `.github/actions/setup-workspace/action.yaml`: raise it
 together with the version you use locally. Bun comes from `packageManager` in
-`package.json`. The only workflow that publishes is `.github/workflows/release.yaml` (the
-[release publishing decision](docs/decisions/release-publishing.md)): it starts only on a pushed
-`v<semver>` tag, never on a pull request, and each publishing job waits for approval of the
-`release` environment. It has not run yet. Every other workflow is checked by `tooling/ci.spec.ts`
-for publish, push, tag and login commands and for credentials; the release workflow has its own
-`tooling/release.spec.ts`, and its decisions are in `tooling/release-plan.ts`. The manual **Release PR** workflow (`.github/workflows/release-pr.yaml`, `workflow_dispatch` from `main` only) opens the release pull request: it pushes a `release/<version>` branch and opens a PR, and never tags or publishes (`tooling/release-pr.spec.ts`; `ci.spec.ts` carves out exactly its one branch push); `ci.yaml` accepts `workflow_dispatch` so CI can run on that branch. A push to `main`, or the five-minute schedule, regenerates a stale release pull request through `.github/workflows/release-pr-sync.yaml`, whose step `tooling/release-pr-sync.spec.ts` executes against a fake `gh`. The manual **Release dry run** workflow
+`package.json`. Release automation and commit-message verification are managed by
+[Hatsu](https://github.com/cs-clarence/hatsu) from `hatsu.config.ts` (`hatsu.config.lock.json`
+and `cliff.toml`), which generates `.github/workflows/commits.yaml`, `release-pr.yaml`,
+`release-pr-sync.yaml`, `release-tag.yaml`, and `release.yaml` (plus `.github/actions/hatsu-fetch`
+and `hatsu-setup`). The only workflow that publishes is `.github/workflows/release.yaml` (the
+[release publishing decision](docs/decisions/release-publishing.md)): it is dispatched at a
+`v<semver>` tag, never on a pull request, and its publishing job waits for approval of the
+`release` environment. `tooling/ci.spec.ts` asserts the CI gatekeeper and verifies that non-release
+workflows remain read-only and secret-free. The manual **Release dry run** workflow
 (`omni -i run release:dry-run -p @launchpad-kit/tooling`) rehearses a release without publishing; see
 [releasing](docs/releasing.md) for versioning, compatibility rules and the release checklist.
 
-No CI-only checks exist: anything CI runs you can run locally with the commands above. Install the Cocogitto commit-msg hook
-locally with `cog install-hook --all`; it validates Conventional Commit messages
-and checks this branch's commits (`origin/main..HEAD`), the range CI checks. Browser tests, live
+No CI-only checks exist: anything CI runs you can run locally with the commands above. Install the
+Hatsu commit-msg hook locally with `bun run hooks:install` (or
+`omni -i run hooks:install -p @launchpad-kit/tooling`), which runs `hatsu hooks install` to
+validate Conventional Commit messages against `hatsu.config.lock.json`. Browser tests, live
 SSH tests and deployment tests are not part of the default checks; image builds run in
 the integration job.
 See [tooling](docs/tooling.md) and [patterns](docs/patterns/README.md).
@@ -228,16 +230,16 @@ paths and reasons are in [risk overrides](docs/risk-overrides.md).
 This repository was initialized on `main` with no commits, so no established
 commit or merge convention was detected. The approved starting convention is:
 short-lived `<type>/<short-slug>` branches, focused Conventional Commit messages
-(for example `feat: add a preview`), as configured in `cog.toml`,
+(for example `feat: add a preview`), as configured in `hatsu.config.ts`,
 PRs and squash merges, and no force-pushes to shared branches or committed
 secrets.
 
 Titles must be Conventional Commit (semantic) messages: `<type>[(scope)]: <summary>`, for
 example `feat(worker): add an optional worker id` or `fix: check only the branch's commits`.
 This applies to every commit message **and to the PR title**, because a squash merge uses the
-PR title as the commit on `main`, so a title like `Add an optional LAUNCHPAD_WORKER_ID (#86)`
-fails `cog check`. Allowed types are the Conventional Commit set (`feat`, `fix`, `docs`,
-`chore`, `refactor`, `test`, `perf`, `build`, `ci`, `style`, `revert`). The `Check Commits`
-job and the commit-msg hook enforce it on the commits of a PR, not on the PR title, so
-check the title yourself before merging. Check a message with `cog verify "<title>"`. Passing checks and one review are recommended before merging, but
-branch protections and remote settings have not been configured.
+PR title as the commit on `main`. Allowed types are the Conventional Commit set (`feat`, `fix`, `docs`,
+`chore`, `refactor`, `test`, `perf`, `build`, `ci`, `style`, `revert`). `.github/workflows/commits.yaml`
+verifies both the PR title and the PR's commits in CI, and the local commit-msg hook validates
+commits as you write them. Check a message locally with
+`bun node_modules/.bin/hatsu commit verify --message "<title>"`. Passing checks and one review are
+recommended before merging, but branch protections and remote settings have not been configured.

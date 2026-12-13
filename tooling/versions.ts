@@ -1,11 +1,11 @@
-// One version for everything that ships together, kept in step by Cocogitto's bump hook.
+// One version for everything that ships together, kept in step by Hatsu's manifest sync.
 //
-// `core` (see cog.toml) is every workspace package and the root manifest except the shared
-// tooling packages, which cog.toml registers one by one and which are versioned on their own.
-// Nothing here tags, commits, pushes or publishes: `sync` rewrites manifests and refreshes the
-// lockfile for the commit `cog bump` is already making, and `check` reports disagreement.
+// `core` (see hatsu.config.ts / hatsu.config.lock.json) is every workspace package and the root
+// manifest except the shared tooling packages, which hatsu.config.ts registers one by one and
+// which are versioned on their own. Nothing here tags, commits, pushes or publishes: `sync`
+// rewrites manifests and refreshes the lockfile, and `check` reports disagreement.
 //
-//   bun tooling/versions.ts sync <package|core> <version>   (the cog hook)
+//   bun tooling/versions.ts sync <package|core> <version>
 //   bun tooling/versions.ts check                           (omni run check:versions)
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -25,8 +25,13 @@ const SEMVER = new RegExp(
 // Matches the first top-level "version" line without reformatting the file.
 const VERSION_LINE = /^(\s*"version":\s*)"[^"]*"/m;
 
-interface CogConfig {
-    monorepo?: { packages?: Record<string, { path: string; include?: string[] }> };
+interface LockGroup {
+    versionSource?: string;
+    trigger?: { from?: string; include?: string[] };
+}
+
+interface HatsuLock {
+    config?: { versioning?: { groups?: Record<string, LockGroup> } };
 }
 
 export interface Workspace {
@@ -38,21 +43,24 @@ export interface Workspace {
 
 const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8")) as Record<string, any>;
 
-function cogConfig(root: string): CogConfig {
-    return Bun.TOML.parse(readFileSync(path.join(root, "cog.toml"), "utf8")) as CogConfig;
+function hatsuGroups(root: string): Record<string, LockGroup> {
+    const lock = readJson(path.join(root, "hatsu.config.lock.json")) as HatsuLock;
+    return lock.config?.versioning?.groups ?? {};
 }
 
-// Packages cog.toml versions on their own: every registered package except `core`.
+// Packages hatsu.config.ts versions on their own: every registered group except `core`.
 export function independentPackages(root: string): Map<string, string> {
     const found = new Map<string, string>();
-    for (const [name, entry] of Object.entries(cogConfig(root).monorepo?.packages ?? {})) {
-        if (name !== CORE) found.set(name, path.posix.normalize(entry.path));
+    for (const [name, entry] of Object.entries(hatsuGroups(root))) {
+        if (name !== CORE && entry.versionSource) {
+            found.set(name, path.posix.normalize(path.posix.dirname(entry.versionSource)));
+        }
     }
     return found;
 }
 
 export function coreIncludes(root: string): string[] {
-    return cogConfig(root).monorepo?.packages?.[CORE]?.include ?? [];
+    return hatsuGroups(root)[CORE]?.trigger?.include ?? [];
 }
 
 // The root manifest and every workspace the root manifest's globs name (`dir/*` form).
@@ -87,7 +95,7 @@ export function sharedWorkspaces(root: string): Workspace[] {
     return workspaces(root).filter((w) => !own.has(w.dir));
 }
 
-// Whether a `dir/**` include of cog.toml covers a workspace directory.
+// Whether a `dir/**` include of hatsu.config.lock.json covers a workspace directory.
 export function covered(includes: string[], dir: string): boolean {
     return includes.some((include) => {
         const prefix = include.replace(/\/\*\*$/, "");
@@ -106,9 +114,9 @@ export function checkVersions(root: string): string[] {
         } else if (w.version !== expected) {
             problems.push(`${w.name} (${w.dir}) is ${w.version}; the root is ${expected}`);
         }
-        // A package whose changes cog.toml does not watch would never cause a bump.
+        // A package whose changes hatsu.config.ts does not watch would never cause a bump.
         if (w.dir !== "." && !covered(includes, w.dir)) {
-            problems.push(`${w.dir} is not in the core include list of cog.toml`);
+            problems.push(`${w.dir} is not in the core include list of hatsu.config.lock.json`);
         }
     }
     // The lockfile records each workspace's version; a stale one passes `--frozen-lockfile`.
@@ -132,8 +140,8 @@ export function checkVersions(root: string): string[] {
     return problems;
 }
 
-// A `v<semver>` tag newer than the manifests means a bump moved the tag without running
-// `sync core` (a tooling-only `cog bump --auto`). A bump commit not yet tagged is fine.
+// A `v<semver>` tag newer than the manifests means a tag moved ahead without syncing the
+// core manifests. A bump commit not yet tagged is fine.
 export function checkTags(root: string, tags: string[]): string[] {
     const current = sharedWorkspaces(root)[0]?.version;
     if (!current || !SEMVER.test(current)) return [];
@@ -142,7 +150,7 @@ export function checkTags(root: string, tags: string[]): string[] {
         .filter((tag) => compareSemver(tag.slice(1), current) > 0)
         .map(
             (tag) =>
-                `${tag} is newer than the manifests (${current}); bump with \`cog bump --version <X.Y.Z> --include-packages\``,
+                `${tag} is newer than the manifests (${current}); bump through Hatsu or sync core manifests`,
         );
 }
 
@@ -174,7 +182,7 @@ function setVersion(file: string, version: string) {
     writeFileSync(file, next);
 }
 
-// Rewrites the manifests of one cog package: all of `core`, or a single independent one.
+// Rewrites the manifests of one version group: all of `core`, or a single independent one.
 // Returns the directories it changed.
 export function syncVersions(root: string, pkg: string, version: string): string[] {
     if (!SEMVER.test(version)) throw new Error(`"${version}" is not a version`);
@@ -183,7 +191,7 @@ export function syncVersions(root: string, pkg: string, version: string): string
         dirs = sharedWorkspaces(root).map((w) => w.dir);
     } else {
         const dir = independentPackages(root).get(pkg);
-        if (!dir) throw new Error(`${pkg} is not a package registered in cog.toml`);
+        if (!dir) throw new Error(`${pkg} is not a package registered in hatsu.config.lock.json`);
         dirs = [dir];
     }
     for (const dir of dirs) setVersion(path.join(root, dir, "package.json"), version);

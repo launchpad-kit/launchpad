@@ -5,7 +5,7 @@
 # which installs Omni from its pinned release asset (digest checked) instead of the setup
 # action, and restores nothing. `ci.yaml` keeps the defaults.
 name: "Setup Workspace"
-description: "Install Omni, Bun, Node and dependencies; optionally cache, and install Cocogitto"
+description: "Install Omni, Bun, Node and dependencies; optionally cache"
 
 inputs:
   cache-key-prefix:
@@ -35,14 +35,6 @@ inputs:
     description: "Node version to install (actions/setup-node syntax)"
     required: false
     default: "lts/*"
-  cocogitto-version:
-    description: "Cocogitto version to install (for example 7.0.0); empty installs nothing"
-    required: false
-    default: ""
-  cocogitto-sha256:
-    description: "SHA-256 of cocogitto-<version>-x86_64-unknown-linux-musl.tar.gz"
-    required: false
-    default: ""
   github-token:
     description: "GitHub token for higher rate limit"
     required: false
@@ -86,20 +78,6 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
         package-manager-cache: ${{ inputs.cache == 'true' }}
-
-    - name: Install Cocogitto
-      if: inputs.cocogitto-version != ''
-      shell: bash
-      env:
-        COG_VERSION: ${{ inputs.cocogitto-version }}
-        COG_SHA256: ${{ inputs.cocogitto-sha256 }}
-      run: |
-        [ -n "$COG_SHA256" ] || { echo "::error::cocogitto-sha256 is required"; exit 1; }
-        curl -fsSL -o "$RUNNER_TEMP/cog.tar.gz" "https://github.com/cocogitto/cocogitto/releases/download/${COG_VERSION}/cocogitto-${COG_VERSION}-x86_64-unknown-linux-musl.tar.gz"
-        echo "$COG_SHA256  $RUNNER_TEMP/cog.tar.gz" | sha256sum -c -
-        mkdir -p "$RUNNER_TEMP/cog-bin"
-        tar -xzf "$RUNNER_TEMP/cog.tar.gz" -C "$RUNNER_TEMP/cog-bin" --strip-components=1 x86_64-unknown-linux-musl/cog
-        echo "$RUNNER_TEMP/cog-bin" >> "$GITHUB_PATH"
 
     - name: Cache Bun install
       if: inputs.cache == 'true'

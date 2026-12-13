@@ -13,6 +13,7 @@ export default defineConfig({
         "**/.tanstack/**",
         "**/routeTree.gen.ts",
         "bun.lock",
+        "hatsu.config.lock.json",
         "CHANGELOG.md",
         "**/CHANGELOG.md",
         "THIRD_PARTY_NOTICES.md",

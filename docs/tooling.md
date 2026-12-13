@@ -201,21 +201,22 @@ survives `omni -i run build`, and the cache is shared across checkouts. Run
 `.github/workflows/ci.yaml` and `.github/actions/setup-workspace` are adapted from
 Pureform and Omni (provenance, commits and MIT notices: `.github/NOTICE.md`). Jobs only
 call `omni -i run ...` (`-i` passes the runner's environment to tasks, `-f=failed`
-re-runs previously failed tasks even when cached) and finish with
-`omni -i cache prune -sy -o="7d"` to keep the restored cache small. `tooling/ci.spec.ts`
-guards the workflow: the gatekeeper must need every other job and always run, its real
-script is executed against every pass and fail scenario, and no job may bypass Omni with
-a package script. Every workflow except `release.yaml` (and the setup action) is also checked there
-for publish, push, tag and login commands, publishing actions and credentials.
-`.github/workflows/release.yaml` is the single publishing workflow: `tooling/release.spec.ts`
-asserts its trigger, job graph, per-job permissions, `release` environment, absence of caches and
-secrets, SHA-pinned actions and the tag guard (it runs the guard step in bash). The release
-workflows set up through `.github/actions/setup-workspace`, which owns the Omni and Cocogitto
-versions and digests; the release jobs call it with `cache: "false"`. The specs allow that one
-local action and still pin every remote action by SHA.
-`tooling/release-pr.ts` (the release PR workflow's decisions: input validation, pre-release counter, changelog range, PR body; specs `release-pr-plan.spec.ts` and `release-pr.spec.ts`; `release-pr-sync.spec.ts` runs the sync workflow's step against a fake `gh`), `tooling/release-channels.ts` (the release channel registry, as data, and the channel rules; spec: `release-channels.spec.ts`, which also checks the channels table of `docs/releasing.md`), `tooling/release-core.ts` (pure, dependency-free; spec: `release-plan.spec.ts`), `release-publish.ts` (what the credentialed jobs run: node built-ins only) and `release-plan.ts` hold its decisions: tag guard, npm
-dist-tag, floating image tags, partial-release check, `CI Passed` lookup. Run its commands by hand
-with `bun tooling/release-plan.ts <command>`; `release:dry-run` takes `-a options=--skip-images`.
+re-runs previously failed tasks even when cached) plus `hatsu config check` / `hatsu ci check`,
+and finish with `omni -i cache prune -sy -o="7d"` to keep the restored cache small.
+`tooling/ci.spec.ts` guards `ci.yaml` and the non-release workflows: the gatekeeper must need
+every other job and always run, its real script is executed against every pass and fail scenario,
+no non-Hatsu workflow may bypass Omni with a package script, and non-release workflows (`ci.yaml`,
+`commits.yaml`, `release-dry-run.yaml`, and `setup-workspace`) must remain read-only, secret-free,
+and free of publish, push, tag, and login commands.
+
+Hatsu generates and owns `.github/workflows/commits.yaml`, `release-pr.yaml`,
+`release-pr-sync.yaml`, `release-tag.yaml`, `release.yaml`, `.github/actions/hatsu-fetch`, and
+`.github/actions/hatsu-setup` from `hatsu.config.ts`. After changing `hatsu.config.ts`, run
+`hatsu config resolve`, `hatsu config sync`, and `hatsu ci generate --write`. `omni -i run check:hatsu`
+(part of `check`, and also run with the pinned bundle in `ci.yaml`) fails if `hatsu.config.lock.json`,
+`cliff.toml`, or any generated workflow drifts.
+`release:dry-run` (`tooling/release-dry-run.ts`, `-a options=--skip-images`) remains a local
+rehearsal tool that packs clients and builds images without publishing.
 Lint the workflow files with
 `docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:latest` after editing them.
 **CI installs the released Omni** (pinned in the setup action), which can be older than
@@ -270,9 +271,11 @@ and `project.omni.yaml`; `check:deps` reports a mismatch.
 Use interactive mode (omit `--use-defaults`) to choose library, UI library,
 application, Bun script, service tests, or end-to-end tests. Generated files are
 committed as editable scaffolding; there is no regeneration step for an existing
-package. `release_group=core` registers its glob in the shared core in `cog.toml`;
-`binding` or `tooling` registers an independent package; the default `none`
-leaves `cog.toml` unchanged. UI/browser
+package. `release_group=core` registers its trigger glob and manifest in the shared `core` group
+of `hatsu.config.ts` (and adds it to the npm publisher when `published=true`);
+`binding` or `tooling` registers an independent driver group; the default `none`
+leaves `hatsu.config.ts` unchanged. Run `hatsu config resolve && hatsu config sync` after
+generating a versioned package. UI/browser
 scaffolds require framework-specific setup and Playwright browsers before use.
 
 Shared `tsconfig`, `vite-config`, and `vitest-config` packages support the
@@ -283,25 +286,24 @@ ready-to-publish distributions.
 
 ## Commit and release configuration
 
-`cog.toml` is adapted from Pureform at the same commit as the generator. It groups
-the existing services/database/Dokku libraries into `core` and registers shared
-tooling packages independently. Apps and test projects are not registered.
+[Hatsu](https://github.com/cs-clarence/hatsu) + `git-cliff` manage commit verification,
+versioning, changelogs, release PRs, tagging, and publishing:
 
-Cocogitto (`cog`) is available locally. `cog verify "feat: add a preview"` checks
-a Conventional Commit message. Install the configured commit-msg hook in each
-checkout with `cog install-hook --all`. It validates every commit message and,
-when `HEAD` and `origin/main` exist, runs `cog check origin/main..HEAD`, the same range CI
-checks, so old history does not block new commits and the first commit on an unborn branch
-is supported. Installation does not change Git configuration.
-
-`cog bump` is wired to version synchronization: the `core` group in `cog.toml` lists everything
-that ships together (libraries, apps, images and the root manifest), and its
-`pre_package_bump_hooks` run `bun tooling/versions.ts sync <package> <version>`, which rewrites the
-manifests and refreshes `bun.lock` so the bump commit holds both. `omni -i run check:versions`
-(part of `check`) fails when versions disagree or a workspace package is missing from the list.
-No hook pushes, and nothing tags or publishes unless you run `cog bump` yourself. See
-[releasing](releasing.md) for the rules, the checklist and `omni -i run release:dry-run`, which
-rehearses a release into `.release-dry-run/` (also a manual, read-only GitHub workflow).
+- `hatsu.config.ts` is the single source of truth for the repository, `git-cliff` engine, release
+  channels (`rc` and `stable`), version groups (`core` plus independent tooling groups), release
+  PR settings, required checks, publishers (`npm`, `oci`, `github-release`), and CI workflow
+  generation.
+- `hatsu.config.lock.json` is the resolved lock generated by `hatsu config resolve`, and
+  `cliff.toml` holds managed `# @@hatsu-managed` blocks synced by `hatsu config sync`.
+- `omni -i run check:hatsu` (part of `check`) runs `hatsu config check` and `hatsu ci check`,
+  and `omni -i run check:versions` verifies that every workspace manifest and `bun.lock` agree
+  with `hatsu.config.lock.json`.
+- Install the local `commit-msg` hook in each checkout with `bun run hooks:install` (or
+  `omni -i run hooks:install -p @launchpad-kit/tooling`), which runs `hatsu hooks install`.
+  Verify any message locally with `bun node_modules/.bin/hatsu commit verify --message "feat: add a preview"`.
+- See [releasing](releasing.md) for the release channels, workflow lifecycle, compatibility rules,
+  and `omni -i run release:dry-run`, which rehearses a release into `.release-dry-run/` (also a
+  manual, read-only GitHub workflow).
 
 ## Configuration and containers
 

@@ -58,14 +58,35 @@ function repository(overrides: { appVersion?: string; include?: string[] } = {})
     );
     const include = overrides.include ?? ["packages/lib/**", "apps/**"];
     writeFileSync(
-        path.join(root, "cog.toml"),
-        `[monorepo.packages.core]\npath = "."\ninclude = [${include.map((i) => `"${i}"`).join(", ")}]\n\n[monorepo.packages."@t/tool"]\npath = "packages/tool"\ninclude = ["packages/tool/**"]\n`,
+        path.join(root, "hatsu.config.lock.json"),
+        JSON.stringify(
+            {
+                config: {
+                    versioning: {
+                        groups: {
+                            core: {
+                                role: "driver",
+                                versionSource: "package.json",
+                                trigger: { from: "paths", include },
+                            },
+                            "@t/tool": {
+                                role: "driver",
+                                versionSource: "packages/tool/package.json",
+                                trigger: { from: "paths", include: ["packages/tool/**"] },
+                            },
+                        },
+                    },
+                },
+            },
+            null,
+            4,
+        ),
     );
     return root;
 }
 
 describe("shared version set", () => {
-    it("is every workspace and the root except the packages cog.toml versions on their own", () => {
+    it("is every workspace and the root except the packages hatsu.config.lock.json versions on their own", () => {
         const root = repository();
         expect([...independentPackages(root).keys()]).toEqual(["@t/tool"]);
         expect(
@@ -93,7 +114,7 @@ describe("checkVersions", () => {
         );
     });
 
-    it("finds a package cog.toml would never bump for", () => {
+    it("finds a package hatsu.config.lock.json would never bump for", () => {
         expect(checkVersions(repository({ include: ["apps/**"] })).join("\n")).toContain(
             "packages/lib is not in the core include list",
         );
@@ -136,10 +157,10 @@ describe("lockfile and strictness", () => {
     it("normalizes a registered package path the same way", () => {
         const root = repository();
         writeFileSync(
-            path.join(root, "cog.toml"),
-            readFileSync(path.join(root, "cog.toml"), "utf8").replace(
-                'path = "packages/tool"',
-                'path = "packages/./tool"',
+            path.join(root, "hatsu.config.lock.json"),
+            readFileSync(path.join(root, "hatsu.config.lock.json"), "utf8").replace(
+                '"packages/tool/package.json"',
+                '"packages/./tool/package.json"',
             ),
         );
         expect(independentPackages(root).get("@t/tool")).toBe("packages/tool");

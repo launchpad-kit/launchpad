@@ -72,7 +72,7 @@ describe("versions.ts", () => {
             copies.push(copy);
             const files = [
                 "package.json",
-                "cog.toml",
+                "hatsu.config.lock.json",
                 "bun.lock",
                 ...workspaces(root)
                     .filter((w) => w.dir !== ".")

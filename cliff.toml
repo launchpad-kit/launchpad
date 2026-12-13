@@ -1,0 +1,55 @@
+# git-cliff configuration for this repository.
+# Managed sections are synced from hatsu.config.lock.json by `hatsu config sync`.
+
+[bump]
+initial_tag = "v0.1.0"
+
+# @@hatsu-managed:begin bump (managed by `hatsu config sync`; do not edit by hand)
+features_always_bump_minor = true
+breaking_always_bump_major = true
+# @@hatsu-managed:end bump 03e7109b
+
+[remote.github]
+# @@hatsu-managed:begin remote-github (managed by `hatsu config sync`; do not edit by hand)
+owner = "launchpad-kit"
+repo = "launchpad"
+# @@hatsu-managed:end remote-github 0a458355
+
+[changelog]
+# @@hatsu-managed:begin changelog (managed by `hatsu config sync`; do not edit by hand)
+trim = true
+body = """
+{% if version %}\
+## [{{ version }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## [unreleased]
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+#### {{ group }}
+{% for commit in commits %}\
+- {% if commit.scope %}(**{{ commit.scope }}**) {% endif %}{% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message }} - ({{ commit.id | truncate(length=7, end="") }}) - {{ commit.author.name }}
+{% endfor %}\
+{% endfor %}
+"""
+# @@hatsu-managed:end changelog c7961f5d
+
+[git]
+# @@hatsu-managed:begin git (managed by `hatsu config sync`; do not edit by hand)
+tag_pattern = "^v(?P<version>[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)$"
+sort_commits = "oldest"
+conventional_commits = true
+protect_breaking_commits = true
+commit_parsers = [
+    { message = "^feat", group = "Features" },
+    { message = "^fix", group = "Bug Fixes" },
+    { message = "^perf", group = "Performance" },
+    { message = "^revert", group = "Revert" },
+    { message = "^refactor", skip = true },
+    { message = "^docs", skip = true },
+    { message = "^style", skip = true },
+    { message = "^test", skip = true },
+    { message = "^build", skip = true },
+    { message = "^ci", skip = true },
+    { message = "^chore", skip = true },
+]
+# @@hatsu-managed:end git 2a99b11e

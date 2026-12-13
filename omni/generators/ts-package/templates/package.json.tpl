@@ -9,6 +9,13 @@
     "license": "{{ inputs.package_license }}",
     {% if inputs.published %}
     {% set repository_url = "https://github.com/launchpad-kit/launchpad" %}
+    "files": [
+        {% if inputs.package_type == 'script' and not inputs.script_can_be_used_as_lib %}
+        "dist/cli.mjs"
+        {% else %}
+        "dist"
+        {% endif %}
+    ],
     "repository": {
         "type": "git",
         "url": "git+{{ repository_url }}.git",

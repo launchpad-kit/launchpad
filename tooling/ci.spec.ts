@@ -65,7 +65,7 @@ describe("CI workflow", () => {
     });
 
     it("runs project work through Omni, not by calling package scripts", () => {
-        for (const file of readdirSync(workflows)) {
+        for (const file of ["ci.yaml", "release-dry-run.yaml"]) {
             for (const [id, job] of Object.entries(load(file).jobs)) {
                 for (const step of job.steps ?? []) {
                     expect(step.run ?? "", `${file}/${id}: ${step.name}`).not.toMatch(
@@ -93,6 +93,8 @@ describe("CI workflow", () => {
         ]) {
             expect(runs(all, task), task).toBe(true);
         }
+        expect(all).toContain("config check");
+        expect(all).toContain("ci check");
         // `test` must not be satisfied by `test:integration`, nor `check` by `check:compose`.
         expect(runs("omni -i run test:integration", "test")).toBe(false);
         expect(runs("omni -i run check:compose", "check")).toBe(false);
@@ -129,20 +131,19 @@ describe("CI workflow", () => {
 describe("CI gatekeeper script", () => {
     const script = gate.steps![0]!.with!.script as string;
 
-    function evaluate(event: string, results: Record<string, string>) {
+    function evaluate(results: Record<string, string>) {
         const log: string[] = [];
         let failure: string | undefined;
         const core = {
             info: (m: string) => log.push(m),
             setFailed: (m: string) => (failure = m),
         };
-        const env = { EVENT_NAME: event, RESULTS_JSON: JSON.stringify(results) };
+        const env = { RESULTS_JSON: JSON.stringify(results) };
         new Function("core", "process", script)(core, { env });
         return failure;
     }
 
     const allGreen = {
-        commits: "success",
         check: "success",
         build: "success",
         test: "success",
@@ -150,109 +151,40 @@ describe("CI gatekeeper script", () => {
         packages: "success",
     };
 
-    it("passes a pull request where every job succeeded", () => {
-        expect(evaluate("pull_request", allGreen)).toBeUndefined();
-    });
-
-    it("passes a push or merge-queue run where only commits was skipped", () => {
-        for (const event of ["push", "merge_group"]) {
-            expect(evaluate(event, { ...allGreen, commits: "skipped" })).toBeUndefined();
-        }
+    it("passes when every job succeeded", () => {
+        expect(evaluate(allGreen)).toBeUndefined();
     });
 
     it("fails when any job failed or was cancelled", () => {
-        for (const job of ["commits", "check", "build", "test", "integration", "packages"]) {
+        for (const job of ["check", "build", "test", "integration", "packages"]) {
             for (const result of ["failure", "cancelled"]) {
-                expect(
-                    evaluate("pull_request", { ...allGreen, [job]: result }),
-                    `${job} ${result}`,
-                ).toContain(job);
+                expect(evaluate({ ...allGreen, [job]: result }), `${job} ${result}`).toContain(job);
             }
         }
     });
 
     it("fails when a required job was skipped, as happens when an earlier job failed", () => {
         for (const job of ["check", "build", "test", "integration", "packages"]) {
-            expect(
-                evaluate("push", { ...allGreen, commits: "skipped", [job]: "skipped" }),
-                job,
-            ).toContain(job);
+            expect(evaluate({ ...allGreen, [job]: "skipped" }), job).toContain(job);
         }
-    });
-
-    it("fails a pull request whose commit check was skipped", () => {
-        expect(evaluate("pull_request", { ...allGreen, commits: "skipped" })).toContain("commits");
-    });
-
-    it("fails a push where the commit check unexpectedly ran and failed", () => {
-        expect(evaluate("push", { ...allGreen, commits: "failure" })).toContain("commits");
     });
 });
 
-// Only .github/workflows/release.yaml may publish (docs/decisions/release-publishing.md), and
-// tooling/release.spec.ts asserts that file. Every other workflow, and the composite action they
-// use, must not publish, push, tag, log in to a registry or hold a credential.
-const RELEASE_WORKFLOW = "release.yaml";
-// The one other workflow that may write: three jobs that prepare a `release/<version>` commit with
-// read-only access, push that branch, and open a PR; it never tags or publishes
-// (tooling/release-pr.spec.ts asserts it). Its carve-out below is exact: the one push command line
-// and these three job-scoped write permissions, nothing else.
-const RELEASE_PR_WORKFLOW = "release-pr.yaml";
-const RELEASE_PR_ALLOWED_COMMANDS = [
-    'git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \\',
-    'push --force-with-lease="refs/heads/release/$VERSION:" origin \\',
-    '"$COMMIT:refs/heads/release/$VERSION"',
-];
-const RELEASE_PR_WRITES = ["push: contents", "open-pr: pull-requests"];
-// The release-PR sync workflow closes a stale release PR, deletes its branch and dispatches Release
-// PR again; it runs no repository code and checks nothing out (tooling/release-pr-sync.spec.ts). Its
-// only refs named like tags are internal `release-sync-retry/` markers, never release tags.
-const RELEASE_PR_SYNC_WORKFLOW = "release-pr-sync.yaml";
-const RELEASE_PR_SYNC_WRITES = [
-    "regenerate: pull-requests",
-    "regenerate: contents",
-    "regenerate: actions",
-];
-// The release-tag workflow creates the release tag for a merged release pull request and
-// dispatches release.yaml at it; it never publishes (tooling/release-tag.spec.ts). Its carve-out is
-// exact: these two job-scoped write permissions, and exactly these `gh` calls — one lookup, one
-// annotated-tag dereference, one create-only POST and one dispatch of release.yaml. A move
-// (PATCH), a delete, another workflow or a second dispatch is not in the forbidden-command regex,
-// so this list is what catches it.
-const RELEASE_TAG_WORKFLOW = "release-tag.yaml";
-const RELEASE_TAG_WRITES = ["tag: contents", "tag: actions"];
-// Every non-empty line of the privileged `tag` job scripts, exactly, in order. A quoted or
-// constructed command, an extra API call, a moved tag or a second dispatch is a new line, so
-// it fails here even though the forbidden-command regex does not know it.
-const RELEASE_TAG_LINES = [
-    'fail() { echo "::error::$1"; exit 1; }',
-    "semver='^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.((0|[1-9][0-9]*)|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'",
-    '[[ "v$VERSION" =~ $semver ]] || fail "the version is not a release version"',
-    '(( ${#VERSION} <= 128 )) || fail "the version is longer than 128 characters"',
-    '[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "the commit is not a commit id"',
-    'fail() { echo "::error::$1"; exit 1; }',
-    'tag="v$VERSION"',
-    'error="$RUNNER_TEMP/tag-lookup-error"',
-    'if found=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq \'.object.type + " " + .object.sha\' 2>"$error"); then',
-    'type="${found%% *}"',
-    'existing="${found#* }"',
-    'if [ "$type" = tag ]; then',
-    "existing=$(gh api \"repos/$GITHUB_REPOSITORY/git/tags/$existing\" --jq '.object.sha')",
-    "fi",
-    '[ "$existing" = "$COMMIT" ] || fail "$tag exists and points at $existing, not $COMMIT"',
-    'echo "$tag already points at the merge commit"',
-    "else",
-    'grep -qE \'\\(HTTP 404\\)$\' "$error" || { cat "$error" >&2; fail "cannot tell whether $tag exists"; }',
-    'gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \\',
-    '-f "ref=refs/tags/$tag" -f "sha=$COMMIT" > /dev/null',
-    "fi",
-    'gh workflow run release.yaml --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"',
+// Hatsu owns the generated release & commit-check workflows (`hatsu ci check` verifies them).
+// Every non-release workflow and the setup action must remain read-only, secret-free and free
+// of publishing, pushing, tagging or login commands.
+const HATSU_WORKFLOWS = [
+    "commits.yaml",
+    "release-pr-sync.yaml",
+    "release-pr.yaml",
+    "release-tag.yaml",
+    "release.yaml",
 ];
 const actionFile = path.join(root, ".github", "actions", "setup-workspace", "action.yaml");
-const others = [
-    ...readdirSync(workflows)
-        .filter((name) => name !== RELEASE_WORKFLOW)
-        .map((name) => path.join(workflows, name)),
+const strict = [
+    path.join(workflows, "ci.yaml"),
+    path.join(workflows, "commits.yaml"),
+    path.join(workflows, "release-dry-run.yaml"),
     actionFile,
 ];
 
@@ -332,95 +264,26 @@ const triggerProblems = (on: unknown): string[] => {
     return problems;
 };
 
-// What is left of a workflow's commands once a carve-out's exact lines are removed.
-const afterCarveOut = (commands: string, allowed = RELEASE_PR_ALLOWED_COMMANDS) =>
-    commands
-        .split("\n")
-        .filter((line) => !allowed.includes(line.trim()))
-        .join("\n");
-const carveOuts = [RELEASE_PR_WORKFLOW, RELEASE_PR_SYNC_WORKFLOW, RELEASE_TAG_WORKFLOW];
-const strict = others.filter((file) => !carveOuts.includes(path.basename(file)!));
-
-describe("every workflow except the release workflow", () => {
-    it("is checked, and the release workflow is the only one exempt", () => {
+describe("workflow inventory and non-release workflows", () => {
+    it("matches the expected workflow set and marks Hatsu-generated files", () => {
         expect(readdirSync(workflows).toSorted()).toEqual([
             "ci.yaml",
+            "commits.yaml",
             "release-dry-run.yaml",
-            RELEASE_PR_SYNC_WORKFLOW,
-            RELEASE_PR_WORKFLOW,
-            RELEASE_TAG_WORKFLOW,
-            RELEASE_WORKFLOW,
+            "release-pr-sync.yaml",
+            "release-pr.yaml",
+            "release-tag.yaml",
+            "release.yaml",
         ]);
-        expect(others).toHaveLength(6);
-        expect(strict).toHaveLength(3);
-    });
-
-    it("keeps one narrow carve-out for the release-PR workflow", () => {
-        const text = readFileSync(path.join(workflows, RELEASE_PR_WORKFLOW), "utf8");
-        const doc = parse(text);
-        expect(permissionProblems(doc)).toEqual(RELEASE_PR_WRITES);
-        expect(doc.permissions).toEqual({});
-        // Its commands are clean once the two exact lines are set aside.
-        expect(afterCarveOut(commandsOf(text))).not.toMatch(FORBIDDEN_COMMAND);
-        // No job but `push` writes contents, and the read-only job holds no write scope at all.
-        expect(doc.jobs!.prepare!.permissions).toEqual({ contents: "read" });
-        expect(commandsOf(text)).not.toMatch(/git tag/);
-        for (const used of actionsOf(doc)) expect(used).not.toMatch(FORBIDDEN_ACTION);
-    });
-
-    it("keeps one narrow carve-out for the release-PR sync workflow", () => {
-        const text = readFileSync(path.join(workflows, RELEASE_PR_SYNC_WORKFLOW), "utf8");
-        const doc = parse(text);
-        expect(doc.permissions).toEqual({});
-        expect(permissionProblems(doc)).toEqual(RELEASE_PR_SYNC_WRITES);
-        // It runs no repository code and no action, so there is nothing to pin or run untrusted.
-        expect(actionsOf(doc)).toEqual([]);
-        expect(commandsOf(text)).not.toMatch(FORBIDDEN_COMMAND);
-    });
-
-    it("keeps one narrow carve-out for the release-tag workflow", () => {
-        const text = readFileSync(path.join(workflows, RELEASE_TAG_WORKFLOW), "utf8");
-        const doc = parse(text);
-        expect(doc.permissions).toEqual({});
-        expect(permissionProblems(doc)).toEqual(RELEASE_TAG_WRITES);
-        // Its read-only job names the permissions it needs; the writing job runs no repository code.
-        expect(doc.jobs!.wait!.permissions).toEqual({ contents: "read", checks: "read" });
-        expect(actionsOf(doc)).toEqual([
-            "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-            "./.github/actions/setup-workspace",
-        ]);
-        // Exactly these lines: no other command, ref write, workflow or dispatch.
-        const lines = doc.jobs!.tag!.steps!.flatMap((step) =>
-            (step.run ?? "")
-                .split("\n")
-                .map((line) => line.trim())
-                .filter(Boolean),
-        );
-        expect(lines).toEqual(RELEASE_TAG_LINES);
-    });
-
-    it("refuses anything beyond the carve-out", () => {
-        for (const command of [
-            "git push origin v1.0.0",
-            "git push --tags",
-            'git push origin "HEAD:refs/tags/v$VERSION"',
-            'push --force-with-lease="refs/heads/release/$VERSION:" origin "$COMMIT:refs/heads/release/$VERSION" --force',
-            'push --force-with-lease="refs/heads/release/$VERSION:" origin main',
-            "git tag v1.0.0",
-            'git tag -d "v$VERSION"',
-            'git tag -d "v$VERSION" && git push origin v1',
-            "npm publish",
-            "gh release create v1",
-        ]) {
-            expect(afterCarveOut(command), command).toMatch(FORBIDDEN_COMMAND);
-        }
-        for (const command of RELEASE_PR_ALLOWED_COMMANDS) {
-            expect(afterCarveOut(`  ${command}`)).not.toMatch(FORBIDDEN_COMMAND);
+        for (const file of HATSU_WORKFLOWS) {
+            expect(readFileSync(path.join(workflows, file), "utf8"), file).toContain(
+                "# Generated by `hatsu ci generate`",
+            );
         }
     });
 
-    it("uses no secret and no publishing credential", () => {
-        for (const file of others) {
+    it("uses no secret and no publishing credential in non-release workflows", () => {
+        for (const file of strict) {
             const text = readFileSync(file, "utf8").replace(/^\s*#.*$/gm, "");
             expect(text, file).not.toMatch(/secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN|_authToken/);
         }
@@ -472,8 +335,8 @@ describe("every workflow except the release workflow", () => {
         ).not.toMatch(FORBIDDEN_ACTION);
     });
 
-    it("lets none of them start on a tag push", () => {
-        for (const file of others.filter((f) => f.startsWith(workflows))) {
+    it("lets none of the non-release workflows start on a tag push", () => {
+        for (const file of strict.filter((f) => f.startsWith(workflows))) {
             expect(triggerProblems(parse(readFileSync(file, "utf8")).on), file).toEqual([]);
         }
     });
