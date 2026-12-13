@@ -156,10 +156,10 @@ jobs:
           else
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Check out the base commit
+      - name: Check out the workflow commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.base || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch Hatsu
@@ -200,10 +200,10 @@ jobs:
           else
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Check out the base commit
+      - name: Check out the workflow commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.base || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch Hatsu

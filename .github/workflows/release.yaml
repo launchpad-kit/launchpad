@@ -21,7 +21,7 @@ on:
         required: true
 permissions: {}
 concurrency:
-  group: hatsu-publish-${{ inputs.tag }}
+  group: hatsu-publish-${{ inputs.line }}
   cancel-in-progress: false
 jobs:
   guard:
