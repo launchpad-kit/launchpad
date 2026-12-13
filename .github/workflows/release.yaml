@@ -67,7 +67,7 @@ jobs:
       - name: Check out the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.guard.outputs.tag }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up the workspace
@@ -79,7 +79,7 @@ jobs:
       - name: Verify the tag
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node "$RUNNER_TEMP/hatsu.mjs" verify --tag "$TAG"
+        run: node "$RUNNER_TEMP/hatsu.mjs" verify --tag "$TAG" --version "$VERSION" --line "$LINE"
       - name: Build the release artifacts
         run: node "$RUNNER_TEMP/hatsu.mjs" build --version "$VERSION" --line "$LINE" --out "$RUNNER_TEMP/artifacts"
       - name: Hand over the artifacts
@@ -105,7 +105,7 @@ jobs:
       - name: Check out the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.guard.outputs.tag }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up the workspace

@@ -121,8 +121,8 @@ export default defineConfig(githubActions(), {
         adapter: "github-actions",
         node: "26",
         cli: {
-            version: "0.2.0",
-            integrity: "sha256-ihmKswZpSMzmO5s7w3j0lSFXVkhDcO3wKGGhxZoR8Ao=",
+            version: "0.2.1",
+            integrity: "sha256-3DElw8+9xrCWbgdNhW2XYuyC9t8i+h1LFy1/eBz3y4w=",
         },
     },
     publish: {
@@ -137,6 +137,7 @@ export default defineConfig(githubActions(), {
                 id: "npm",
                 adapter: "npm",
                 order: 1,
+                groups: ["core"],
                 build: ["bun", "tooling/package-clients.ts", "pack", "{{outDir}}"],
                 options: {
                     provenance: true,
@@ -154,6 +155,8 @@ export default defineConfig(githubActions(), {
                 id: "oci",
                 adapter: "oci",
                 order: 2,
+                groups: ["core"],
+                build: ["bun", "tooling/build-oci.ts", "{{outDir}}", "{{version}}", "{{tag}}"],
                 options: {
                     registry: "ghcr.io/launchpad-kit",
                     stagingTag: "sha-{{sha}}",

@@ -122,7 +122,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=(--version "$VERSION" --line "$LINE" --out-dir "$RUNNER_TEMP/hatsu")
-          if [ -n "${INPUT_CHANNEL:-}" ]; then args+=(--channel "$INPUT_CHANNEL"); fi
+          if [ "${INPUT_MODE:-auto}" != explicit ] && [ -n "${INPUT_CHANNEL:-}" ]; then args+=(--channel "$INPUT_CHANNEL"); fi
           node "$RUNNER_TEMP/hatsu.mjs" prepare "${args[@]}"
       - name: Hand over the release data
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

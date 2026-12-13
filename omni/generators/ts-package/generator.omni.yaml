@@ -109,7 +109,7 @@ inputs:
     message: Do you want to add component tests (real components in a browser)?
     default: true
 
-  - if: "{{ inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'script' }}"
+  - if: "{{ inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'app' or inputs.package_type == 'script' }}"
     name: release_group
     type: string
     message: How is this package versioned?

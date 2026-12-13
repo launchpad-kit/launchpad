@@ -315,9 +315,9 @@
     "@commander-js/extra-typings": "15.1.0",
     "@elastic/micro-jq": "2.0.2",
     "@elysia/openapi": "2.0.0-rc.1",
-    "@hatsu-js/cli": "0.2.0",
-    "@hatsu-js/config": "0.2.0",
-    "@hatsu-js/presets": "0.2.0",
+    "@hatsu-js/cli": "0.2.1",
+    "@hatsu-js/config": "0.2.1",
+    "@hatsu-js/presets": "0.2.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@scalar/api-reference": "1.78.1",
     "@skeletonlabs/skeleton": "5.0.4",
@@ -460,33 +460,33 @@
 
     "@floating-ui/vue": ["@floating-ui/vue@2.0.1", "", { "dependencies": { "@floating-ui/dom": "^1.8.0", "@floating-ui/utils": "^0.2.12" }, "peerDependencies": { "vue": ">=3.3.0" } }, "sha512-043dyEKD9TDSfz080YH2vobubgg+NIo/9Fw4RAl7sEMpD8Am1DNrrSTl/GpMBjyGHoD/FbJY2QLawY+HSQsEIA=="],
 
-    "@hatsu-js/adapters-git": ["@hatsu-js/adapters-git@0.2.0", "", { "dependencies": { "@hatsu-js/command-runner": "^0.2.0", "@hatsu-js/core": "^0.2.0", "@hatsu-js/plugin-api": "^0.2.0" } }, "sha512-KknsCEho7EclGoNA/SgZW+5IrUeTra91qge9VeIjerDmc5JIGc8e8o2Y4ljbzWbCqKFrx6D1cKe94LMmtJl3cw=="],
+    "@hatsu-js/adapters-git": ["@hatsu-js/adapters-git@0.2.1", "", { "dependencies": { "@hatsu-js/command-runner": "^0.2.1", "@hatsu-js/core": "^0.2.1", "@hatsu-js/plugin-api": "^0.2.1" } }, "sha512-uAlu+szXFeM6rsGynFvRTBGiRnAnNgY0qQet/dTugJC40LoVy/ccgSgmfiiCy7wQWCkp0UlQFTS0OVGRrDdaWA=="],
 
-    "@hatsu-js/adapters-git-cliff": ["@hatsu-js/adapters-git-cliff@0.2.0", "", { "dependencies": { "@hatsu-js/command-runner": "^0.2.0", "@hatsu-js/core": "^0.2.0", "@hatsu-js/plugin-api": "^0.2.0", "@hatsu-js/schema": "^0.2.0" } }, "sha512-AvWVY7ZZG+wzf72RKbjbL2Vl19zMFqQ8Ka+3b+eFQ5YT/UKfgKRjiQDwYY26gntrGuL2zDeFpx2WKfs8J15rBA=="],
+    "@hatsu-js/adapters-git-cliff": ["@hatsu-js/adapters-git-cliff@0.2.1", "", { "dependencies": { "@hatsu-js/command-runner": "^0.2.1", "@hatsu-js/core": "^0.2.1", "@hatsu-js/plugin-api": "^0.2.1", "@hatsu-js/schema": "^0.2.1" } }, "sha512-KXKHw9iiGZrgkKNIzQnIcr1YYPzEEDZ6kP7ICK+OhXT691X3L+88Z7QC/3pQRnFFmCe86ESOM6vu2TR/sk6Hrg=="],
 
-    "@hatsu-js/adapters-github": ["@hatsu-js/adapters-github@0.2.0", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.0", "@hatsu-js/schema": "^0.2.0" } }, "sha512-WIFsVjfdPlFga02ORG4/49GcI866tiJPsFZu2VUI7/P2UqRxeXPMIIbWGeaqlvGicWhz8EOLv5cENJhiKGnOrw=="],
+    "@hatsu-js/adapters-github": ["@hatsu-js/adapters-github@0.2.1", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.1", "@hatsu-js/schema": "^0.2.1" } }, "sha512-zoS7H2Nw9gFzi+sPcfJRARj+1mAqkG+3FYfWGrNUQVpan1S7rO/BVr5PZXMHDIG5x+Bu1ZuqstuUvR7pgxAqxw=="],
 
-    "@hatsu-js/artifact-store": ["@hatsu-js/artifact-store@0.2.0", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.0" } }, "sha512-aX7CbBomKc+rkdFOB3snxMxONq7sGCJeVt8myIMeMGHiSdQLkNxyuPzgkvM3aulmaioBiEqMcRU9DyERIszDsg=="],
+    "@hatsu-js/artifact-store": ["@hatsu-js/artifact-store@0.2.1", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.1" } }, "sha512-LrnX9HK1oB/V0HDzCXYCauJxY9HHAAbOOwUEOvPJoJhynsb4xrYITd5ikpsKg47BbcKMJT6VK+YwJNhL4KDS6g=="],
 
-    "@hatsu-js/cli": ["@hatsu-js/cli@0.2.0", "", { "dependencies": { "@commander-js/extra-typings": "15.1.0", "@hatsu-js/adapters-git": "^0.2.0", "@hatsu-js/adapters-git-cliff": "^0.2.0", "@hatsu-js/adapters-github": "^0.2.0", "@hatsu-js/artifact-store": "^0.2.0", "@hatsu-js/command-runner": "^0.2.0", "@hatsu-js/config": "^0.2.0", "@hatsu-js/core": "^0.2.0", "@hatsu-js/manifest-sync": "^0.2.0", "@hatsu-js/plugin-api": "^0.2.0", "@hatsu-js/publisher-npm": "^0.2.0", "@hatsu-js/publisher-oci": "^0.2.0", "@hatsu-js/schema": "^0.2.0", "@omni-oss/system-interface": "0.2.0", "commander": "15.1.0" }, "bin": { "hatsu": "dist/cli.mjs" } }, "sha512-OxheKb/MwjiftIhryIQTBN/5PV/lg2qUl8k5ANNjHkjH8cjtU5jKgyXfdo/TgRtrvzO76O6mE/EqIx2G0OMqIQ=="],
+    "@hatsu-js/cli": ["@hatsu-js/cli@0.2.1", "", { "dependencies": { "@commander-js/extra-typings": "15.1.0", "@hatsu-js/adapters-git": "^0.2.1", "@hatsu-js/adapters-git-cliff": "^0.2.1", "@hatsu-js/adapters-github": "^0.2.1", "@hatsu-js/artifact-store": "^0.2.1", "@hatsu-js/command-runner": "^0.2.1", "@hatsu-js/config": "^0.2.1", "@hatsu-js/core": "^0.2.1", "@hatsu-js/manifest-sync": "^0.2.1", "@hatsu-js/plugin-api": "^0.2.1", "@hatsu-js/publisher-npm": "^0.2.1", "@hatsu-js/publisher-oci": "^0.2.1", "@hatsu-js/schema": "^0.2.1", "@omni-oss/system-interface": "0.2.0", "commander": "15.1.0" }, "bin": { "hatsu": "dist/cli.mjs" } }, "sha512-UsTlBDhF3Hi6uxZyfqEO+c2UoYl8+iIrY6bYuSxnvaLgA91QGl3UMrI+n8YmnBpljPENPHTSqJ0kdMfjRAEEFw=="],
 
-    "@hatsu-js/command-runner": ["@hatsu-js/command-runner@0.2.0", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.0" } }, "sha512-gh2Sj4QwgqT5IcRoFdL1vxsBStgICtpPPM2xhXPEnfJjtW7RsCw8Cj0k0nWK8QwZ9uxalIYA1pFzDMDen3u8ZQ=="],
+    "@hatsu-js/command-runner": ["@hatsu-js/command-runner@0.2.1", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.1" } }, "sha512-xVBN19NtAJc0VWGZbnSxRtbr5mELPstom4p4of8y4BspsFQxHgVqU3hxxw/8YW/1wdaH3vu8L94AafnVt5PgBw=="],
 
-    "@hatsu-js/config": ["@hatsu-js/config@0.2.0", "", { "dependencies": { "@hatsu-js/core": "^0.2.0", "@hatsu-js/schema": "^0.2.0", "@omni-oss/system-interface": "0.2.0", "yaml": "2.9.1" } }, "sha512-8rHdhr2EcJYBcqnuNO1AXJgOCKLfs2uuS6SJE4WWZEEKv/cUXWmt3ogIG+vpDJ5iok1rQdTGtzGz0pdYPIiJvg=="],
+    "@hatsu-js/config": ["@hatsu-js/config@0.2.1", "", { "dependencies": { "@hatsu-js/core": "^0.2.1", "@hatsu-js/schema": "^0.2.1", "@omni-oss/system-interface": "0.2.0", "yaml": "2.9.1" } }, "sha512-BzEsbLk/XzbdgJK5FXb5LZ+kRCKOkr5t5NlcBhBeTkNbLjLkzfwyfKQ0rWhYnilZY2vTH1uGGYwqBettGAZrqg=="],
 
-    "@hatsu-js/core": ["@hatsu-js/core@0.2.0", "", { "dependencies": { "picomatch": "4.0.7" } }, "sha512-cFAyJNxgKB3JQIRNjdUVEwdt48Ndv6jtrySq/qJg+u1NMVpZSTZw6nmoeEvkvjc7x6A+ARFTtqhFzKhTAYuIUg=="],
+    "@hatsu-js/core": ["@hatsu-js/core@0.2.1", "", { "dependencies": { "picomatch": "4.0.7" } }, "sha512-bAP83KrxlWB/jHHW24rePvTKqBUfpD3UCYPKoa3FVDMubJSMp1ZTSO+fZRa6YsKQs7/n+2OwA+CCtblX66KzIw=="],
 
-    "@hatsu-js/manifest-sync": ["@hatsu-js/manifest-sync@0.2.0", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.0", "@hatsu-js/schema": "^0.2.0", "@omni-oss/system-interface": "0.2.0", "jsonc-parser": "3.3.1", "smol-toml": "1.9.1", "yaml": "2.9.1" } }, "sha512-Fk0eqA44mg5JP3ppGkygatDiKz1XU9gnFzPBasiuzQJgZkNbcZE4GI75wgDkJob0zlrngGFhOBCcL6QKPqZWrw=="],
+    "@hatsu-js/manifest-sync": ["@hatsu-js/manifest-sync@0.2.1", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.1", "@hatsu-js/schema": "^0.2.1", "@omni-oss/system-interface": "0.2.0", "jsonc-parser": "3.3.1", "smol-toml": "1.9.1", "yaml": "2.9.1" } }, "sha512-3IOthGktyNScW+6SVGpljKubP5WRr0rij4suC56C30Z/U3nFl4V6JycB9oq/M/r9jEl/w8EJdAkLQHAgjB0QhQ=="],
 
-    "@hatsu-js/plugin-api": ["@hatsu-js/plugin-api@0.2.0", "", { "dependencies": { "@hatsu-js/core": "^0.2.0", "@hatsu-js/schema": "^0.2.0" } }, "sha512-PqhWnfuYYLr/rHu1sKb9Tf3vhzINpsV7+kMDDXdEzjcv8WmjDd8J45jqrliOgCKXi+kyFRZNnFPvMjl4McXzSA=="],
+    "@hatsu-js/plugin-api": ["@hatsu-js/plugin-api@0.2.1", "", { "dependencies": { "@hatsu-js/core": "^0.2.1", "@hatsu-js/schema": "^0.2.1" } }, "sha512-kAKzxNt7c7b4V2e0d0Q/+OuGUAVtlvggWoxjjFF/Z+FSm6tdE1z5BWdgVpvA9kAW64vNmfm6HAdZ8jMH8uJ9Ng=="],
 
-    "@hatsu-js/presets": ["@hatsu-js/presets@0.2.0", "", { "dependencies": { "@hatsu-js/config": "^0.2.0", "@hatsu-js/schema": "^0.2.0" } }, "sha512-K+3LDyPxvCH6vQmuEf/H6RtsWxZh1cDiLBNdRtPUocK9k8ATbYzO1d045LasKt+x2d1uRMLng3m/VoHyvILoGg=="],
+    "@hatsu-js/presets": ["@hatsu-js/presets@0.2.1", "", { "dependencies": { "@hatsu-js/config": "^0.2.1", "@hatsu-js/schema": "^0.2.1" } }, "sha512-ceYAHYwwS0N0yXaPi+TGXNcuyYF+oy6MgApg3g4WD72djJ2jVJaFsLsF/YICmprOQKEHN053tyq06+CfNlpgZA=="],
 
-    "@hatsu-js/publisher-npm": ["@hatsu-js/publisher-npm@0.2.0", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.0" } }, "sha512-NBwtLOvQuu9BqjNFUyi1xxrk7RbEpn7BJl0tXqhfmJfXMu7t9VeA1Sd2Ao+6gYpPkBWA8CwCzs7XgzNKVglTfg=="],
+    "@hatsu-js/publisher-npm": ["@hatsu-js/publisher-npm@0.2.1", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.1" } }, "sha512-WtAD15N1XV8H9AQCxbwPrtagFxUrvmLDtaTivbDhae2y1Z2yAOagnWwaM+J6iSK5ZcAjRgB12j0rZFL0gHZPLg=="],
 
-    "@hatsu-js/publisher-oci": ["@hatsu-js/publisher-oci@0.2.0", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.0" } }, "sha512-wJBLAkuQWx/gv8IpFD37PpNzAiiPi6n8DTMw1GqyvkG8IikXhF3Aonya4Dgs3Mc9kgnaSQzjDglSlmcWAh9E/A=="],
+    "@hatsu-js/publisher-oci": ["@hatsu-js/publisher-oci@0.2.1", "", { "dependencies": { "@hatsu-js/plugin-api": "^0.2.1" } }, "sha512-uWneyoP+YR3Sr3pl10Y7wNdho8fomLio9ayNghnPH2FNLjsGsAHvbjolAt1fuHph9OxLpq+p9TP1ZOLZNcEeig=="],
 
-    "@hatsu-js/schema": ["@hatsu-js/schema@0.2.0", "", { "dependencies": { "zod": "4.6.7" } }, "sha512-Lzk6P8LviW/sXBfz2ejozG1TMzP36YB6pqsWWUmpKR11T2pLFAJKvNqBAmta7vgp2aIdxT5yOlMoHImkkNaCqw=="],
+    "@hatsu-js/schema": ["@hatsu-js/schema@0.2.1", "", { "dependencies": { "zod": "4.6.7" } }, "sha512-Cu4jc0wOYj2FSTJyBPmy1M/G0G032VxzTTk9v+/pFVrwMzb3p6iAzfP3BVbidqqmZx2pE+tVLYoA4q+ReCNTIw=="],
 
     "@headlessui/tailwindcss": ["@headlessui/tailwindcss@0.2.2", "", { "peerDependencies": { "tailwindcss": "^3.0 || ^4.0" } }, "sha512-xNe42KjdyA4kfUKLLPGzME9zkH7Q3rOZ5huFihWNWOQFxnItxPB3/67yBI8/qBfY8nwBRx5GHn4VprsoluVMGw=="],
 

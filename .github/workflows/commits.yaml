@@ -4,12 +4,13 @@
 # `hatsu.config.lock.json`. Runs with read-only permissions and installs no repository code.
 name: Commits
 on:
+  merge_group:
   pull_request:
     types: [opened, edited, synchronize, reopened]
 permissions: {}
 concurrency:
-  group: hatsu-commits-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: hatsu-commits-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -29,10 +30,12 @@ jobs:
       - name: Fetch Hatsu
         uses: ./.github/actions/hatsu-fetch
       - name: Verify pull request title
+        if: github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: node "$RUNNER_TEMP/hatsu.mjs" commit verify --message "$PR_TITLE"
       - name: Verify pull request commits
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

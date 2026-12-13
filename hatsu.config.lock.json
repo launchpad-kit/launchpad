@@ -2,7 +2,7 @@
     "schemaVersion": 1,
     "source": "hatsu.config.ts",
     "env": {},
-    "configHash": "sha256-e0d1c4afcbf065db790cfe8c28d274bef4c800e5025fb16f9557ed619cbeb6e4",
+    "configHash": "sha256-ec329661cac045dd03f3e25402debbbc6cca113784e69c6a0a6e1e6eed4856c1",
     "config": {
         "schemaVersion": 1,
         "repository": {
@@ -261,6 +261,9 @@
                     "id": "npm",
                     "adapter": "npm",
                     "order": 1,
+                    "groups": [
+                        "core"
+                    ],
                     "build": [
                         "bun",
                         "tooling/package-clients.ts",
@@ -297,6 +300,16 @@
                     "id": "oci",
                     "adapter": "oci",
                     "order": 2,
+                    "groups": [
+                        "core"
+                    ],
+                    "build": [
+                        "bun",
+                        "tooling/build-oci.ts",
+                        "{{outDir}}",
+                        "{{version}}",
+                        "{{tag}}"
+                    ],
                     "options": {
                         "registry": "ghcr.io/launchpad-kit",
                         "stagingTag": "sha-{{sha}}",
@@ -363,8 +376,8 @@
             "pin": "sha",
             "cli": {
                 "source": "github-release",
-                "version": "0.2.0",
-                "integrity": "sha256-ihmKswZpSMzmO5s7w3j0lSFXVkhDcO3wKGGhxZoR8Ao="
+                "version": "0.2.1",
+                "integrity": "sha256-3DElw8+9xrCWbgdNhW2XYuyC9t8i+h1LFy1/eBz3y4w="
             },
             "workflows": {
                 "releasePr": ".github/workflows/release-pr.yaml",
