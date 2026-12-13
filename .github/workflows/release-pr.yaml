@@ -166,7 +166,9 @@ jobs:
         uses: ./.github/actions/hatsu-fetch
       - name: Validate the release data
         if: steps.plan.outputs.skip == 'false'
-        run: node "$RUNNER_TEMP/hatsu.mjs" validate-bundle --bundle "$RUNNER_TEMP/hatsu/release.bundle" --envelope "$RUNNER_TEMP/hatsu/hatsu.bundle.json" --body "$RUNNER_TEMP/hatsu/pr-body.md"
+        env:
+          EXPECTED_BASE: ${{ inputs.base || github.sha }}
+        run: node "$RUNNER_TEMP/hatsu.mjs" validate-bundle --bundle "$RUNNER_TEMP/hatsu/release.bundle" --envelope "$RUNNER_TEMP/hatsu/hatsu.bundle.json" --body "$RUNNER_TEMP/hatsu/pr-body.md" --parent "$EXPECTED_BASE"
       - name: Push the release branch
         if: steps.plan.outputs.skip == 'false'
         env:
@@ -210,7 +212,9 @@ jobs:
         uses: ./.github/actions/hatsu-fetch
       - name: Validate the release data
         if: steps.plan.outputs.skip == 'false'
-        run: node "$RUNNER_TEMP/hatsu.mjs" validate-bundle --bundle "$RUNNER_TEMP/hatsu/release.bundle" --envelope "$RUNNER_TEMP/hatsu/hatsu.bundle.json" --body "$RUNNER_TEMP/hatsu/pr-body.md"
+        env:
+          EXPECTED_BASE: ${{ inputs.base || github.sha }}
+        run: node "$RUNNER_TEMP/hatsu.mjs" validate-bundle --bundle "$RUNNER_TEMP/hatsu/release.bundle" --envelope "$RUNNER_TEMP/hatsu/hatsu.bundle.json" --body "$RUNNER_TEMP/hatsu/pr-body.md" --parent "$EXPECTED_BASE"
       - name: Open the pull request
         if: steps.plan.outputs.skip == 'false'
         env:
