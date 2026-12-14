@@ -16,6 +16,8 @@ import { compareSemver } from "./semver-compare";
 export { compareSemver };
 
 export const CORE = "core";
+// Internal build/test config packages that are never published or versioned as release lines.
+const UNRELEASED = new Set(["packages/tsconfig", "packages/vite-config", "packages/vitest-config"]);
 // Strict SemVer 2.0.0: no leading zeros, no empty identifiers.
 const NUMERIC = "(?:0|[1-9]\\d*)";
 const PRERELEASE = `(?:${NUMERIC}|\\d*[A-Za-z-][0-9A-Za-z-]*)`;
@@ -92,7 +94,7 @@ export function workspaces(root: string): Workspace[] {
 
 export function sharedWorkspaces(root: string): Workspace[] {
     const own = new Set(independentPackages(root).values());
-    return workspaces(root).filter((w) => !own.has(w.dir));
+    return workspaces(root).filter((w) => !own.has(w.dir) && !UNRELEASED.has(w.dir));
 }
 
 // Whether a `dir/**` include of hatsu.config.lock.json covers a workspace directory.

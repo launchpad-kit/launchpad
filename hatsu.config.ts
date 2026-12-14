@@ -82,27 +82,6 @@ export default defineConfig(githubActions(), {
                 ],
                 changelog: { path: "CHANGELOG.md", rollup: true },
             },
-            "@launchpad-kit/tsconfig": {
-                role: "driver",
-                versionSource: "packages/tsconfig/package.json",
-                trigger: { from: "paths", include: ["packages/tsconfig/**"] },
-                tag: "{{groupBaseName}}-v{{version}}",
-                files: [{ path: "packages/tsconfig/package.json", kind: "manifest" }],
-            },
-            "@launchpad-kit/vite-config": {
-                role: "driver",
-                versionSource: "packages/vite-config/package.json",
-                trigger: { from: "paths", include: ["packages/vite-config/**"] },
-                tag: "{{groupBaseName}}-v{{version}}",
-                files: [{ path: "packages/vite-config/package.json", kind: "manifest" }],
-            },
-            "@launchpad-kit/vitest-config": {
-                role: "driver",
-                versionSource: "packages/vitest-config/package.json",
-                trigger: { from: "paths", include: ["packages/vitest-config/**"] },
-                tag: "{{groupBaseName}}-v{{version}}",
-                files: [{ path: "packages/vitest-config/package.json", kind: "manifest" }],
-            },
             // @anchor:new-tooling-package
         },
     },

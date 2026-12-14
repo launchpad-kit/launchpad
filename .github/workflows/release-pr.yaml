@@ -37,7 +37,7 @@ jobs:
     outputs:
       matrix: ${{ steps.filter.outputs.matrix }}
     env:
-      ALL_LINES: '[{"line":"core","key":"0"},{"line":"@launchpad-kit/tsconfig","key":"1"},{"line":"@launchpad-kit/vite-config","key":"2"},{"line":"@launchpad-kit/vitest-config","key":"3"}]'
+      ALL_LINES: '[{"line":"core","key":"0"}]'
       INPUT_LINE: ${{ inputs.line }}
     steps:
       - name: Select driver lines
