@@ -105,7 +105,7 @@ jobs:
             version="$INPUT_VERSION"
           else
             channel="${INPUT_CHANNEL:-$DEFAULT_CHANNEL}"
-            node "$RUNNER_TEMP/hatsu.mjs" plan --channel "$channel" > "$RUNNER_TEMP/plan.json"
+            node "$RUNNER_TEMP/hatsu.mjs" plan --channel "$channel" --line "$LINE" > "$RUNNER_TEMP/plan.json"
             version=$(PLAN="$RUNNER_TEMP/plan.json" LINE="$LINE" node -e '
               const fs = require("fs");
               const plans = JSON.parse(fs.readFileSync(process.env.PLAN, "utf8")).plans;
