@@ -203,9 +203,10 @@ describe("generated app settings against the real parsers", () => {
         });
     }
 
-    it("deploy mode: removing any routing setting makes parseAppRoutingConfig throw", () => {
+    it("deploy mode: removing any required routing setting makes parseAppRoutingConfig throw", () => {
         for (const owner of ["controller", "worker"] as const) {
             for (const name of ROUTING) {
+                if (name === "LAUNCHPAD_APPS_PROXY_URL") continue;
                 const env = { ...render("deploy", true)[owner]! };
                 if (!(name in env)) continue;
                 delete env[name];

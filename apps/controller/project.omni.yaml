@@ -13,7 +13,6 @@ dependencies:
     - "@launchpad-kit/alias-router"
     - "@launchpad-kit/auth"
     - "@launchpad-kit/database"
-    - "@launchpad-kit/dokku"
     - "@launchpad-kit/contracts"
     - "@launchpad-kit/client-core"
     - "@launchpad-kit/cli"

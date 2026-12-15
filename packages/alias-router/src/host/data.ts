@@ -1,11 +1,12 @@
-import { hostnameSchema } from "../protocol";
+import { hostnameSchema, type DeploymentRecord } from "../protocol";
 import type { RouterStore } from "../store";
 import type { DeploymentHostnameMatcher } from "./deployment-template";
 import { forwardableRequestHeaders } from "./headers";
 import { text } from "./http";
+import { matchDeploymentRoute, type RuntimeAdapterRegistry } from "./runtime-adapter";
 import { UpstreamError, type Upstream } from "./upstream";
 
-const METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const LEGACY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const HOST = /^([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?$/;
 
 // The single raw Host header, lowercased with its port removed. Anything unusual is "not a host we
@@ -26,9 +27,11 @@ export function canonicalHost(request: Request): string | null {
 }
 
 export interface DataHandlerOptions {
-    upstream: Upstream;
-    // The generated deployment (preview) hostnames. They are forwarded to the same Dokku upstream
-    // with the original Host; no per-deployment route is stored in the router.
+    /** Pluggable runtime adapters for manifest-backed deployments (`static`, `workerd`, `container`). */
+    adapters?: RuntimeAdapterRegistry;
+    /** Optional legacy upstream for deployments registered without a manifest. */
+    upstream?: Upstream;
+    /** Optional legacy deployment hostname matcher (only used when `upstream` is provided). */
     deploymentHostname?: DeploymentHostnameMatcher;
 }
 
@@ -37,19 +40,16 @@ const NOT_FOUND = () => text(404, "Not found\n");
 /** The public data plane: a fetch-style handler over one open store. It binds nothing. */
 export function createDataHandler(
     store: RouterStore,
-    options: DataHandlerOptions,
+    options: DataHandlerOptions = {},
 ): (request: Request) => Promise<Response> {
     return async (request) => {
-        if (!METHODS.has(request.method)) {
-            return text(405, "Method not allowed\n", { allow: "GET, HEAD, OPTIONS" });
-        }
-        // No request body is ever forwarded.
-        const length = request.headers.get("content-length");
-        if (request.headers.has("transfer-encoding") || (length !== null && length !== "0")) {
-            return text(400, "Bad request\n");
-        }
         const host = canonicalHost(request);
-        if (host === null) return NOT_FOUND();
+        if (host === null) {
+            if (!options.adapters && !LEGACY_METHODS.has(request.method)) {
+                return text(405, "Method not allowed\n", { allow: "GET, HEAD, OPTIONS" });
+            }
+            return NOT_FOUND();
+        }
         let url: URL;
         try {
             url = new URL(request.url);
@@ -60,35 +60,80 @@ export function createDataHandler(
         if (!url.pathname.startsWith("/") || url.hostname.toLowerCase() !== host) {
             return text(400, "Bad request\n");
         }
+
         let route: ReturnType<RouterStore["readRoute"]>["route"];
+        let deployment: DeploymentRecord | null = null;
         try {
             route = store.readRoute(host).route;
+            if (route !== null) {
+                if (route.target !== null) {
+                    deployment = store.readDeploymentById(route.target.deploymentId);
+                }
+            } else {
+                deployment = store.readDeploymentByHostname(host);
+            }
         } catch {
             // Any failure to read the registry is "unavailable", never a guess or a fallback.
             return text(503, "Routing unavailable\n");
         }
-        // A route record is authoritative: a bound route has a target, and a tombstone (unbound or
-        // withdrawn) serves the fixed 404 even if its hostname happens to match the deployment
-        // template. Only a host with no route record can fall through to the preview path.
-        let target: string;
+
+        // Authoritative tombstone / missing target checks.
         if (route !== null) {
             if (route.target === null) return NOT_FOUND();
-            target = route.target.hostname;
-        } else if (options.deploymentHostname?.test(host)) {
-            // A deployment hostname is a fixed pointer served by Dokku itself. The router is only
-            // the single public data plane; Dokku decides whether that app still exists.
-            target = host;
-        } else {
-            // Unknown, unbound and withdrawn hosts are all this one response: there is no upstream
-            // choice to make, so nothing can fall back to Dokku or another app.
+            if (!deployment || deployment.state === "tombstoned") return NOT_FOUND();
+        } else if (deployment !== null) {
+            if (deployment.state === "tombstoned") return NOT_FOUND();
+        }
+
+        // Manifest-backed multi-runtime dispatch (Phase 1+ authoritative path).
+        if (deployment?.manifest && options.adapters) {
+            try {
+                const matched = await matchDeploymentRoute(
+                    deployment.manifest,
+                    url.pathname,
+                    options.adapters,
+                    request.signal,
+                );
+                if (!matched) return NOT_FOUND();
+                return await matched.adapter.handle(matched.target, request, {
+                    deploymentId: deployment.deploymentId,
+                    hostname: host,
+                    pathname: matched.pathname,
+                    search: url.search,
+                    unitName: matched.unitName,
+                });
+            } catch {
+                return text(502, "Bad gateway\n");
+            }
+        }
+
+        // Legacy upstream fallback for manifest-less deployments when an upstream is configured.
+        let legacyTarget: string | null = null;
+        if (deployment !== null) {
+            legacyTarget = deployment.hostname;
+        } else if (route === null && options.deploymentHostname?.test(host)) {
+            legacyTarget = host;
+        }
+        if (legacyTarget === null || !options.upstream) {
+            if (!options.adapters && !LEGACY_METHODS.has(request.method)) {
+                return text(405, "Method not allowed\n", { allow: "GET, HEAD, OPTIONS" });
+            }
             return NOT_FOUND();
+        }
+
+        if (!LEGACY_METHODS.has(request.method)) {
+            return text(405, "Method not allowed\n", { allow: "GET, HEAD, OPTIONS" });
+        }
+        const length = request.headers.get("content-length");
+        if (request.headers.has("transfer-encoding") || (length !== null && length !== "0")) {
+            return text(400, "Bad request\n");
         }
         try {
             return await options.upstream({
                 method: request.method as "GET" | "HEAD" | "OPTIONS",
                 path: `${url.pathname}${url.search}`,
                 headers: forwardableRequestHeaders(request.headers),
-                hostname: target,
+                hostname: legacyTarget,
                 signal: request.signal,
             });
         } catch (error) {

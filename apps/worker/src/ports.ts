@@ -1,82 +1,87 @@
-import type { ArchiveLimits } from "@launchpad-kit/services";
-import type { DokkuClient } from "@launchpad-kit/dokku";
-import { buildImage } from "./build";
+import { createRouterControlClient } from "@launchpad-kit/alias-router/control-client";
+import type { DeploymentManifest } from "@launchpad-kit/contracts";
+import {
+    assertPrivateControlUrl,
+    readRouterCredential,
+    type AppRoutingConfig,
+} from "@launchpad-kit/services";
 import { DeploymentEffectNotStarted } from "./deployment-errors";
 import type { DeploymentRunnerPorts } from "./deployment-runner";
-import type { Docker } from "./docker";
-import { imageTagFor } from "./template";
+import type { RuntimeDeployerRegistry } from "./runtime-deployer";
 import { probe, type ProbeConfig } from "./verify";
 
+export type RouterControlSettings = Pick<
+    AppRoutingConfig,
+    | "aliasControlUrl"
+    | "aliasControlCaFile"
+    | "aliasInstanceId"
+    | "aliasControlTokenFile"
+    | "aliasRouterEpochFile"
+>;
+
+export function openRouterControlClient(
+    settings: RouterControlSettings,
+    controlTimeoutMs?: number,
+) {
+    const base = assertPrivateControlUrl(settings.aliasControlUrl, "LAUNCHPAD_ALIAS_CONTROL_URL");
+    return createRouterControlClient({
+        baseUrl: base,
+        caFile: settings.aliasControlCaFile,
+        ...(controlTimeoutMs === undefined ? {} : { timeoutMs: controlTimeoutMs }),
+        credentials: {
+            instanceId: settings.aliasInstanceId,
+            epoch: readRouterCredential(settings.aliasRouterEpochFile, false),
+            token: readRouterCredential(settings.aliasControlTokenFile, true),
+        },
+    });
+}
+
 export interface PortsDeps {
-    dokku: DokkuClient;
-    docker: Docker;
-    dataDir: string;
-    limits: ArchiveLimits;
-    baseImage: string;
+    deployers: RuntimeDeployerRegistry;
+    router: RouterControlSettings;
+    controlTimeoutMs?: number;
     probe: ProbeConfig;
 }
 
-// The real ports the state machine runs against. The state machine decides when;
-// this decides how.
 export function createDeployPorts(deps: PortsDeps): DeploymentRunnerPorts {
-    const build: DeploymentRunnerPorts["build"] = async (context, signal) => {
-        const { imageTag } = await buildImage(
-            context,
-            {
-                dataDir: deps.dataDir,
-                limits: deps.limits,
-                docker: deps.docker,
-                baseImage: deps.baseImage,
-            },
-            signal,
-        );
-        return { imageTag, imageId: await deps.docker.imageId(imageTag, signal) };
-    };
-    const load: DeploymentRunnerPorts["load"] = async (context, { imageTag, imageId }, signal) => {
-        try {
-            if (
-                imageTag !== imageTagFor(context.deploymentId) ||
-                (await deps.docker.imageId(imageTag, signal)) !== imageId
-            ) {
-                throw new Error("Image identity did not match.");
-            }
-            signal.throwIfAborted();
-        } catch (cause) {
-            throw new DeploymentEffectNotStarted(
-                "The deployment's recorded image is not available.",
-                { cause },
-            );
-        }
-        // `docker save` gets its own stop: if Dokku refuses before reading the stream
-        // (trust, a refused argument, an already-cancelled call), nothing drains the pipe
-        // and the save would otherwise block until the deadline.
-        const stopSave = new AbortController();
-        const saved = deps.docker.save(imageTag, AbortSignal.any([signal, stopSave.signal]));
-        const loading = deps.dokku.git
-            .loadImage(context.appName, imageTag, saved.stream, signal)
-            .catch((error: unknown) => {
-                stopSave.abort();
-                throw error;
-            });
-        const [loaded, finished] = await Promise.allSettled([loading, saved.done]);
-        // Keep the image until guarded deletion. Never remove it as a side
-        // effect of a timed-out or unconfirmed load.
-        if (loaded.status === "rejected") throw loaded.reason;
-        if (finished.status === "rejected") throw finished.reason;
-    };
-    const verify: DeploymentRunnerPorts["verify"] = (context, signal) =>
-        probe(
-            { hostname: context.hostname, deploymentId: context.deploymentId },
-            deps.probe,
-            signal,
-        );
     return {
-        exists: deps.dokku.apps.exists,
-        create: deps.dokku.apps.create,
-        setDomain: deps.dokku.domains.set,
-        setPort: (app, signal) => deps.dokku.ports.set(app, "http:80:80", signal),
-        build,
-        load,
-        verify,
+        async prepare(context, signal): Promise<DeploymentManifest> {
+            const deployer = deps.deployers.get("static");
+            if (!deployer) {
+                throw new DeploymentEffectNotStarted("Static runtime deployer is not registered.");
+            }
+            const target = await deployer.prepare(
+                { name: "web", spec: { spa: context.spa }, storageKey: context.storageKey },
+                context,
+                signal,
+            );
+            return {
+                version: 1,
+                deploymentId: context.deploymentId,
+                hostname: context.hostname,
+                units: { web: target },
+                routes: [{ type: "fallback", unit: "web" }],
+            };
+        },
+
+        async publish(manifest, signal) {
+            const client = openRouterControlClient(deps.router, deps.controlTimeoutMs);
+            await client.registerDeployment(
+                {
+                    deploymentId: manifest.deploymentId,
+                    hostname: manifest.hostname,
+                    manifest,
+                },
+                signal,
+            );
+        },
+
+        verify(context, signal) {
+            return probe(
+                { hostname: context.hostname, deploymentId: context.deploymentId },
+                deps.probe,
+                signal,
+            );
+        },
     };
 }

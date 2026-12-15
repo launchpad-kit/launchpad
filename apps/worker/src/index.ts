@@ -1,7 +1,7 @@
+import { createBlobStore, parseBlobStoreConfig } from "@launchpad-kit/blob-store";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { createDatabase } from "@launchpad-kit/database";
-import { createDokkuClient } from "@launchpad-kit/dokku";
 import {
     artifactLimitsFromEnv,
     parseAliasConfig,
@@ -16,12 +16,11 @@ import {
 } from "@launchpad-kit/services";
 import { workDeployments } from "./deployment-worker";
 import { createHeartbeat } from "./heartbeat";
-import { createDocker } from "./docker";
 import { DEFAULT_HEALTH_TOUCH_MS, createHealthMarker, healthFileFromEnv } from "./health";
 import { createLifecyclePorts } from "./lifecycle-ports";
 import { createPromotionPorts } from "./promotion-ports";
 import { createDeployPorts } from "./ports";
-import { DEFAULT_BASE_IMAGE, checkBaseImage } from "./template";
+import { createStaticDeployer, RuntimeDeployerRegistry } from "./runtime-deployer";
 import { parseProxyUrl } from "./verify";
 import { workerNameFromEnv } from "./worker-id";
 
@@ -41,43 +40,36 @@ async function main() {
         process.on(name, () => shutdown.abort());
     }
     if (config.enabled) {
-        // The stable name is the lease owner and the heartbeat's key; the run id tells restarts apart.
         const { name: owner, deprecatedAlias } = workerNameFromEnv(process.env);
         const runId = randomUUID();
         const heartbeatConfig = parseHeartbeatConfig(process.env, "worker");
         const databaseUrl = required("DATABASE_URL");
         const dataDir = path.resolve(required("LAUNCHPAD_DATA_DIR"));
-        const baseImage = checkBaseImage(process.env.LAUNCHPAD_BASE_IMAGE || DEFAULT_BASE_IMAGE);
-        const dokku = createDokkuClient({
-            host: required("DOKKU_SSH_HOST"),
-            port: Number(process.env.DOKKU_SSH_PORT || 22),
-            username: process.env.DOKKU_SSH_USER || "dokku",
-            privateKeyPath: required("DOKKU_SSH_KEY_PATH"),
-            knownHostsPath: required("DOKKU_SSH_KNOWN_HOSTS_PATH"),
-        });
-        const docker = createDocker();
-        const deletionPorts = createLifecyclePorts({ dokku, docker });
+        const routing = parseAppRoutingConfig(process.env);
+        if (!routing.enabled) {
+            throw new Error("Router settings are required when deployments are on.");
+        }
+        const blobStore = createBlobStore(parseBlobStoreConfig(process.env, dataDir));
+        const deployers = new RuntimeDeployerRegistry().register(
+            createStaticDeployer({
+                dataDir,
+                limits: resolveLimits(artifactLimitsFromEnv(process.env)),
+                blobStore,
+            }),
+        );
+        const deletionPorts = createLifecyclePorts({ deployers, router: routing });
         const ports = createDeployPorts({
-            dokku,
-            docker,
-            dataDir,
-            limits: resolveLimits(artifactLimitsFromEnv(process.env)),
-            baseImage,
+            deployers,
+            router: routing,
             probe: {
-                proxyUrl: parseProxyUrl(required("LAUNCHPAD_APPS_PROXY_URL")),
+                proxyUrl: parseProxyUrl(routing.aliasProbeUrl.href, "LAUNCHPAD_ALIAS_PROBE_URL"),
                 timeoutMs: 120_000,
                 intervalMs: 2000,
             },
         });
-        // Aliases are switched separately. With them off the worker never reads router settings
-        // and never contacts the router; with them on every router setting must be valid.
-        let promotionPorts: ReturnType<typeof createPromotionPorts> | undefined;
-        if (parseAliasConfig(process.env).enabled) {
-            const routing = parseAppRoutingConfig(process.env);
-            if (!routing.enabled)
-                throw new Error("Router settings are required when aliases are on.");
-            promotionPorts = createPromotionPorts({ settings: routing });
-        }
+        const promotionPorts = parseAliasConfig(process.env).enabled
+            ? createPromotionPorts({ settings: routing })
+            : undefined;
         const db = createDatabase(databaseUrl, {
             max: 2,
             connectionTimeout: 5,
@@ -118,8 +110,6 @@ async function main() {
                 log,
             });
         } finally {
-            // After the work loop returns or throws, before the pool closes: a clean stop is
-            // marked, and a hung database costs at most the heartbeat's own short budget.
             await heartbeat.stop();
             await db.destroy();
         }
@@ -127,8 +117,6 @@ async function main() {
         return;
     }
     log({ event: "deployment-worker-idle" });
-    // A pending promise does not keep the process alive on its own (Bun exits): a timer does, and
-    // ends with the shutdown signal. Idle is a healthy state, not a stuck one.
     markHealthy();
     const keepAlive = setInterval(markHealthy, DEFAULT_HEALTH_TOUCH_MS);
     await new Promise<void>((resolve) =>

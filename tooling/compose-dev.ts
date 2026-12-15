@@ -25,12 +25,10 @@ export const DEV_EXAMPLE: Env = {
     POSTGRES_PASSWORD: "example-password",
     LAUNCHPAD_ALIAS_INSTANCE_ID: "11111111-2222-4333-8444-555555555555",
     LAUNCHPAD_APPS_DOMAIN: "apps.localhost",
-    LAUNCHPAD_APPS_NETWORK: "launchpad-dev-example-apps",
-    DOKKU_DATA_DIR: "/example/checkout/.dev-infra/dokku",
     DEV_PROJECT: "launchpad-dev-example",
 };
 
-export const DEV_SERVICES = ["adminer", "dokku", "mailpit", "postgres", "router"];
+export const DEV_SERVICES = ["adminer", "mailpit", "postgres", "router"];
 // Compose accepts `b`, `k`/`kb`, `m`/`mb`, `g`/`gb` (and the `ib` spellings); the rendered model
 // gives plain bytes. Anything else is unknown, not zero, so a wrong unit cannot pass as small.
 const COMPOSE_UNITS: Record<string, number> = {
@@ -55,7 +53,7 @@ const bytesOfMemory = (value: unknown): number | undefined => {
 };
 const LOOPBACK = "127.0.0.1";
 const DIGEST = /@sha256:[0-9a-f]{64}$/;
-const BUILT = ["dokku", "router"];
+const BUILT = ["router"];
 
 export function loadDevRaw(): Json {
     return Bun.YAML.parse(readFileSync(DEV_COMPOSE_FILE, "utf8"));
@@ -86,12 +84,10 @@ export function assertDev(model: Json, env: Env = DEV_EXAMPLE): string[] {
                 fail(`${name} publishes ${port.target} on ${port.ip || "all interfaces"}.`);
             }
         }
-        if (name !== "dokku") {
-            const socket = (service.volumes ?? [])
-                .map(mountOf)
-                .some((m: { source: string }) => m.source.includes("docker.sock"));
-            if (socket) fail(`${name} mounts the Docker socket; only dokku may.`);
-        }
+        const socket = (service.volumes ?? [])
+            .map(mountOf)
+            .some((m: { source: string }) => m.source.includes("docker.sock"));
+        if (socket) fail(`${name} mounts the Docker socket; no dev service may.`);
         if (!BUILT.includes(name)) {
             const image = String(service.image ?? "");
             if (!DIGEST.test(image)) fail(`${name}: ${image} is not pinned by digest.`);
@@ -125,10 +121,6 @@ export function assertDev(model: Json, env: Env = DEV_EXAMPLE): string[] {
         [at("DEV_SMTP_PORT", "31025"), 1025],
         [at("DEV_MAILPIT_UI_PORT", "38025"), 8025],
     ]);
-    expectPorts("dokku", [
-        [at("DEV_DOKKU_SSH_PORT", "33222"), 22],
-        [at("DEV_DOKKU_HTTP_PORT", "33181"), 80],
-    ]);
     expectPorts("router", [
         [at("DEV_ROUTER_DATA_PORT", "33182"), 3080],
         [at("DEV_ROUTER_CONTROL_PORT", "33183"), 3081],
@@ -148,13 +140,7 @@ export function assertDev(model: Json, env: Env = DEV_EXAMPLE): string[] {
             fail(`${name} is set: dev control is plain HTTP on loopback, with no certificates.`);
         }
     }
-    if (router.LAUNCHPAD_APPS_PROXY_URL !== "http://dokku:80") {
-        fail("The router must reach Dokku at http://dokku:80.");
-    }
-    if ((services.dokku?.volumes ?? []).map(mountOf).length !== 2) {
-        fail("dokku must mount exactly its state directory and the Docker socket.");
-    }
-    if (services.dokku?.restart || services.postgres?.restart || services.adminer?.restart) {
+    if (services.postgres?.restart || services.adminer?.restart) {
         fail("Dev services have no restart policy.");
     }
     if (!services.mailpit?.healthcheck) fail("mailpit needs a healthcheck.");
@@ -175,7 +161,7 @@ export function assertDev(model: Json, env: Env = DEV_EXAMPLE): string[] {
         : Object.hasOwn(adminerDepends, "postgres");
     if (!dependsOnPostgres) fail("adminer must start after postgres.");
     if ((services.adminer?.volumes ?? []).length > 0) fail("adminer keeps no data.");
-    for (const name of ["dokku", "postgres", "adminer"]) {
+    for (const name of ["postgres", "adminer"]) {
         if (!services[name]?.mem_limit) fail(`${name} needs a memory limit.`);
     }
     // Above PHP's own memory_limit = 1G, so a dump import hits PHP's guard rather than the cgroup.
@@ -190,16 +176,12 @@ export function assertDev(model: Json, env: Env = DEV_EXAMPLE): string[] {
     for (const name of Object.keys(model.networks ?? {})) {
         if (model.networks[name]?.internal) fail(`${name} is internal: the host must reach it.`);
     }
-    if (model.networks?.apps?.name !== env.LAUNCHPAD_APPS_NETWORK) {
-        fail("The apps network must have the fixed name from LAUNCHPAD_APPS_NETWORK.");
-    }
     return problems;
 }
 
 /**
  * The parts of the dev file that must stay equal to docker-compose.yaml: the PostgreSQL image and
- * healthcheck, the Dokku build, environment, mounts and healthcheck, and the router build and
- * healthcheck. Both models are interpolated with the same values for the shared variables.
+ * healthcheck, and the router build and healthcheck.
  */
 export function assertMatchesProduction(dev: Json, production: Json): string[] {
     const problems: string[] = [];
@@ -213,12 +195,6 @@ export function assertMatchesProduction(dev: Json, production: Json): string[] {
     same("The PostgreSQL image", d.postgres?.image, p.postgres?.image);
     same("The PostgreSQL environment", d.postgres?.environment, p.postgres?.environment);
     same("The PostgreSQL healthcheck", d.postgres?.healthcheck, p.postgres?.healthcheck);
-    same("The Dokku build context", d.dokku?.build?.context, p.dokku?.build?.context);
-    same("The Dokku Dockerfile", d.dokku?.build?.dockerfile, p.dokku?.build?.dockerfile);
-    same("The Dokku build arguments", d.dokku?.build?.args, p.dokku?.build?.args);
-    same("The Dokku environment", d.dokku?.environment, p.dokku?.environment);
-    same("The Dokku healthcheck", d.dokku?.healthcheck, p.dokku?.healthcheck);
-    same("The Dokku mounts", d.dokku?.volumes?.map(mountOf), p.dokku?.volumes?.map(mountOf));
     same("The router build context", d.router?.build?.context, p.router?.build?.context);
     same("The router Dockerfile", d.router?.build?.dockerfile, p.router?.build?.dockerfile);
     same("The router healthcheck", d.router?.healthcheck, p.router?.healthcheck);
@@ -231,7 +207,6 @@ function productionModel(env: Env): Json {
     const shared = {
         ...example,
         LAUNCHPAD_APPS_DOMAIN: env.LAUNCHPAD_APPS_DOMAIN!,
-        DOKKU_DATA_DIR: env.DOKKU_DATA_DIR!,
         POSTGRES_PASSWORD: env.POSTGRES_PASSWORD!,
     };
     return interpolate(Bun.YAML.parse(readFileSync(PRODUCTION_FILE, "utf8")), shared);

@@ -2,22 +2,15 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { COMPOSE_FILE, mountOf, portOf } from "../../compose-production";
 
-const imageServices = ["controller", "worker", "router", "admin", "dokku"] as const;
+const imageServices = ["controller", "worker", "router", "admin"] as const;
 const volumeKeys = ["launchpad-data", "postgres-data", "router-state"] as const;
-const networkKeys = ["apps", "backend", "database"] as const;
+const networkKeys = ["backend", "database"] as const;
 const bindings = [
     ["controller", "CONTROLLER_HOST_PORT", 3000],
-    ["dokku", "DOKKU_SSH_HOST_PORT", 22],
-    ["dokku", "PREVIEW_HTTP_HOST_PORT", 80],
-    ["dokku", "PREVIEW_HTTPS_HOST_PORT", 443],
     ["router", "ROUTER_DATA_HOST_PORT", 3080],
 ] as const;
 const bindSources = {
-    DOCKER_SOCKET_PATH: "/var/run/docker.sock",
-    DOKKU_DATA_DIR: "dokku",
     LAUNCHPAD_BACKUP_DIR: "backups",
-    LAUNCHPAD_DOKKU_SSH_KEY_FILE: "credentials/id_ed25519",
-    LAUNCHPAD_DOKKU_KNOWN_HOSTS_FILE: "credentials/known_hosts",
     LAUNCHPAD_ROUTER_TOKEN_FILE: "credentials/token",
     LAUNCHPAD_ROUTER_EPOCH_FILE: "credentials/epoch",
     LAUNCHPAD_ROUTER_TLS_CERT_FILE: "tls/server.pem",
@@ -25,14 +18,14 @@ const bindSources = {
     LAUNCHPAD_ROUTER_TLS_CA_FILE: "tls/ca.pem",
 } as const;
 
-export function planFixture(id: string, ports: readonly number[], socketGid: number) {
+export function planFixture(id: string, ports: readonly number[], socketGid = 0) {
     if (!/^[a-f0-9]{24}$/.test(id)) throw new Error("Invalid fixture identifier.");
     if (
         ports.length !== bindings.length ||
         new Set(ports).size !== ports.length ||
         ports.some((p) => !Number.isInteger(p) || p < 1024 || p > 65535)
     )
-        throw new Error("Supply five distinct unprivileged fixture ports.");
+        throw new Error("Supply two distinct unprivileged fixture ports.");
     if (!Number.isSafeInteger(socketGid) || socketGid < 0) throw new Error("Invalid socket GID.");
 
     const project = `lp-compose-${id}`;
@@ -49,7 +42,6 @@ export function planFixture(id: string, ports: readonly number[], socketGid: num
             ]),
         ),
         ...Object.fromEntries(bindings.map(([, key], index) => [key, String(ports[index])])),
-        LAUNCHPAD_APPS_NETWORK: networks.apps!,
         LAUNCHPAD_BASE_URL: "https://control.example.net",
         LAUNCHPAD_APPS_DOMAIN: "sites.example.com",
         LAUNCHPAD_DEPLOYMENTS: "on",
@@ -57,7 +49,6 @@ export function planFixture(id: string, ports: readonly number[], socketGid: num
         LAUNCHPAD_ALIAS_INSTANCE_ID: randomUUID(),
         LAUNCHPAD_AUTH_SECRET: randomBytes(32).toString("hex"),
         POSTGRES_PASSWORD: randomBytes(24).toString("hex"),
-        DOCKER_SOCKET_GID: String(socketGid),
         // Required by docker-compose.yaml; the image overrides name the images, so any tag works.
         LAUNCHPAD_IMAGE_TAG: "test",
     };
@@ -73,9 +64,9 @@ type Plan = ReturnType<typeof planFixture>;
 const mountPlan = {
     postgres: { "/var/lib/postgresql/data": "postgres-data" },
     controller: { "/data": "launchpad-data" },
-    dokku: { "/mnt/dokku": "DOKKU_DATA_DIR", "/var/run/docker.sock": "DOCKER_SOCKET_PATH" },
     router: {
         "/state": "router-state",
+        "/data": "launchpad-data",
         "/tls/server.pem": "LAUNCHPAD_ROUTER_TLS_CERT_FILE",
         "/tls/server.key": "LAUNCHPAD_ROUTER_TLS_KEY_FILE",
         "/tls/control-ca.pem": "LAUNCHPAD_ROUTER_TLS_CA_FILE",
@@ -83,8 +74,6 @@ const mountPlan = {
 } as const;
 const controlMounts = {
     "/data": "launchpad-data",
-    "/credentials/dokku/id_ed25519": "LAUNCHPAD_DOKKU_SSH_KEY_FILE",
-    "/credentials/dokku/known_hosts": "LAUNCHPAD_DOKKU_KNOWN_HOSTS_FILE",
     "/credentials/router/control-token": "LAUNCHPAD_ROUTER_TOKEN_FILE",
     "/credentials/router/epoch": "LAUNCHPAD_ROUTER_EPOCH_FILE",
     "/tls/control-ca.pem": "LAUNCHPAD_ROUTER_TLS_CA_FILE",
@@ -115,7 +104,7 @@ export function fixtureProblems(model: any, plan: Plan): string[] {
     }
     const expectedMounts: Record<string, Record<string, string>> = {
         ...mountPlan,
-        worker: { ...controlMounts, "/var/run/docker.sock": "DOCKER_SOCKET_PATH" },
+        worker: { ...controlMounts },
         admin: { ...controlMounts, "/backups": "LAUNCHPAD_BACKUP_DIR" },
     };
     const services = model.services ?? {};
@@ -129,19 +118,12 @@ export function fixtureProblems(model: any, plan: Plan): string[] {
             localTargets.DATABASE_URL = `postgresql://launchpad:${plan.env.POSTGRES_PASSWORD}@postgres:5432/launchpad`;
         if (["worker", "admin"].includes(name))
             Object.assign(localTargets, {
-                DOKKU_SSH_HOST: "dokku",
-                DOKKU_SSH_PORT: "22",
-                DOKKU_SSH_USER: "dokku",
-                DOKKU_SSH_KEY_PATH: "/credentials/dokku/id_ed25519",
-                DOKKU_SSH_KNOWN_HOSTS_PATH: "/credentials/dokku/known_hosts",
                 LAUNCHPAD_ALIAS_CONTROL_URL: "https://router:3081",
                 LAUNCHPAD_ALIAS_PROBE_URL: "http://router:3080",
                 LAUNCHPAD_ALIAS_CONTROL_CA_FILE: "/tls/control-ca.pem",
                 LAUNCHPAD_ALIAS_CONTROL_TOKEN_FILE: "/credentials/router/control-token",
                 LAUNCHPAD_ALIAS_ROUTER_EPOCH_FILE: "/credentials/router/epoch",
             });
-        if (["worker", "admin", "router"].includes(name))
-            localTargets.LAUNCHPAD_APPS_PROXY_URL = "http://dokku:80";
         for (const [setting, expected] of Object.entries(localTargets))
             if (settings?.[setting] !== expected)
                 problems.push(`Unsafe fixture endpoint or credential setting: ${name}:${setting}.`);
@@ -179,10 +161,7 @@ export function fixtureProblems(model: any, plan: Plan): string[] {
         if (build && plan.images[name]) {
             const root = dirname(COMPOSE_FILE);
             const expectedContext = root;
-            const expectedDockerfile =
-                name === "dokku"
-                    ? "containers/dokku/Dockerfile"
-                    : `apps/${name === "admin" ? "controller" : name}/Dockerfile`;
+            const expectedDockerfile = `apps/${name === "admin" ? "controller" : name}/Dockerfile`;
             if (
                 typeof build.context !== "string" ||
                 resolve(root, build.context) !== expectedContext ||

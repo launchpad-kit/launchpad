@@ -7,6 +7,7 @@ import {
     apiKeySummarySchema,
     createApiKeySchema,
     createProjectSchema,
+    deploymentManifestSchema,
     errorSchema,
     keyInfoSchema,
     nameSchema,
@@ -128,6 +129,47 @@ describe("contracts", () => {
         expect(apiKeySummarySchema.safeParse({ ...summary, status: "unknown" }).success).toBe(
             false,
         );
+    });
+
+    it("validates multi-runtime deployment manifests and rejects dangling unit references", () => {
+        const valid = {
+            version: 1 as const,
+            deploymentId: crypto.randomUUID(),
+            hostname: "demo-1234567890-deploy.apps.example",
+            units: {
+                web: {
+                    runtime: "static" as const,
+                    prefix: "sites/1234567890/",
+                    spa: true,
+                },
+            },
+            routes: [{ type: "fallback" as const, unit: "web" }],
+        };
+        expect(deploymentManifestSchema.safeParse(valid).success).toBe(true);
+        expect(
+            deploymentManifestSchema.safeParse({
+                ...valid,
+                units: {},
+            }).success,
+        ).toBe(false);
+        expect(
+            deploymentManifestSchema.safeParse({
+                ...valid,
+                routes: [{ type: "prefix", path: "/api", unit: "missing" }],
+            }).success,
+        ).toBe(false);
+        expect(
+            deploymentManifestSchema.safeParse({
+                ...valid,
+                units: {
+                    web: {
+                        runtime: "static",
+                        prefix: "../escape/",
+                        spa: false,
+                    },
+                },
+            }).success,
+        ).toBe(false);
     });
 
     it("stays browser-safe: no Node, Bun, database or framework imports", async () => {

@@ -23,7 +23,7 @@ import type { DeletionRunnerPorts } from "../deletion-runner";
 import type { DeploymentRunnerPorts } from "../deployment-runner";
 import { workDeployments } from "../deployment-worker";
 import { createHeartbeat } from "../heartbeat";
-import { imageTagFor } from "../template";
+import { staticPrefixFor } from "../runtime-deployer";
 import { tempDir } from "../testing";
 
 let source: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -99,24 +99,23 @@ async function enqueue() {
 function fixture() {
     const shutdown = new AbortController();
     const ports = {
-        exists: vi.fn(async () => false),
-        create: vi.fn(async () => {}),
-        build: vi.fn<DeploymentRunnerPorts["build"]>(async ({ deploymentId }) => ({
-            imageTag: imageTagFor(deploymentId),
-            imageId: `sha256:${"a".repeat(64)}`,
-        })),
-        setDomain: vi.fn(async () => {}),
-        setPort: vi.fn(async () => {}),
-        load: vi.fn(async () => {}),
-        verify: vi.fn(async () => {}),
+        prepare: vi.fn<DeploymentRunnerPorts["prepare"]>(
+            async ({ deploymentId, hostname, spa }) => ({
+                version: 1 as const,
+                deploymentId,
+                hostname,
+                units: {
+                    web: { runtime: "static" as const, prefix: staticPrefixFor(deploymentId), spa },
+                },
+                routes: [{ type: "fallback" as const, unit: "web" }],
+            }),
+        ),
+        publish: vi.fn<DeploymentRunnerPorts["publish"]>(async () => {}),
+        verify: vi.fn<DeploymentRunnerPorts["verify"]>(async () => {}),
     } satisfies DeploymentRunnerPorts;
-    let present = true;
     const deletionPorts = {
-        exists: vi.fn<DeletionRunnerPorts["exists"]>(async () => present),
-        destroy: vi.fn<DeletionRunnerPorts["destroy"]>(async () => {
-            present = false;
-        }),
-        removeImage: vi.fn<DeletionRunnerPorts["removeImage"]>(async () => {}),
+        unpublish: vi.fn<DeletionRunnerPorts["unpublish"]>(async () => {}),
+        removeUnits: vi.fn<DeletionRunnerPorts["removeUnits"]>(async () => {}),
     } satisfies DeletionRunnerPorts;
     const markHealthy = vi.fn();
     return { shutdown, ports, deletionPorts, markHealthy };
@@ -178,7 +177,7 @@ it("rejects a delayed result through the worker's real PostgreSQL store", async 
         ).toEqual(before);
         expect(await events()).toEqual(existing);
         expect(ports.verify).toHaveBeenCalledOnce();
-        expect(ports.load).toHaveBeenCalledOnce();
+        expect(ports.publish).toHaveBeenCalledOnce();
     } finally {
         shutdown.abort();
         release.resolve();
@@ -203,7 +202,7 @@ it("does not dispatch or touch the health marker while recovery blocks the queue
     });
     expect(log).toHaveBeenCalledExactlyOnceWith({ event: "deployment-recovery-blocked" });
     expect(markHealthy).not.toHaveBeenCalled();
-    expect(ports.exists).not.toHaveBeenCalled();
+    expect(ports.prepare).not.toHaveBeenCalled();
     expect(
         await source.db
             .selectFrom("deployment")
@@ -237,7 +236,7 @@ it("fails the worker loop on a stalled claim and lets the caller close the pool"
             // abandoned transaction claim after the timeout.
             await db.destroy();
         });
-        expect(ports.exists).not.toHaveBeenCalled();
+        expect(ports.prepare).not.toHaveBeenCalled();
         expect(markHealthy).not.toHaveBeenCalled();
         expect(
             await source.db
@@ -254,14 +253,20 @@ it("fails the worker loop on a stalled claim and lets the caller close the pool"
 it("deletes a finished deployment through the real store and keeps its names reserved", async () => {
     const job = await enqueue();
     const { db } = source;
+    const manifest = {
+        version: 1 as const,
+        deploymentId: job.id,
+        hostname: job.hostname,
+        units: { web: { runtime: "static" as const, prefix: staticPrefixFor(job.id), spa: false } },
+        routes: [{ type: "fallback" as const, unit: "web" }],
+    };
     await db
         .updateTable("deployment")
         .set({
             status: "succeeded",
             finished_at: new Date(),
             step_done: "verify",
-            image_tag: imageTagFor(job.id),
-            image_id: `sha256:${"d".repeat(64)}`,
+            manifest: JSON.stringify(manifest),
         })
         .where("id", "=", job.id)
         .execute();
@@ -290,12 +295,15 @@ it("deletes a finished deployment through the real store and keeps its names res
         operationId: expect.any(String),
         status: "succeeded",
     });
-    expect(deletionPorts.destroy).toHaveBeenCalledExactlyOnceWith(appName, expect.any(AbortSignal));
-    expect(deletionPorts.removeImage).toHaveBeenCalledExactlyOnceWith(
-        imageTagFor(job.id),
+    expect(deletionPorts.unpublish).toHaveBeenCalledExactlyOnceWith(
+        job.id,
         expect.any(AbortSignal),
     );
-    expect(ports.exists).not.toHaveBeenCalled();
+    expect(deletionPorts.removeUnits).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ deploymentId: job.id, appName }),
+        expect.any(AbortSignal),
+    );
+    expect(ports.prepare).not.toHaveBeenCalled();
     expect(
         await db
             .selectFrom("deployment")

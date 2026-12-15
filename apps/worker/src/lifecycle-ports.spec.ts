@@ -1,126 +1,83 @@
+import {
+    createControlHandler,
+    initializeRouterState,
+    openRouterState,
+} from "@launchpad-kit/alias-router";
+import { createFsBlobStore } from "@launchpad-kit/blob-store";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { DokkuClient } from "@launchpad-kit/dokku";
-import { describe, expect, it } from "vitest";
-import type { Docker } from "./docker";
+import { afterEach, describe, expect, it } from "vitest";
 import { createLifecyclePorts } from "./lifecycle-ports";
+import { createStaticDeployer, RuntimeDeployerRegistry, staticPrefixFor } from "./runtime-deployer";
+import { LIMITS, tempDir } from "./testing";
 
-function fakes() {
-    const calls: string[] = [];
-    const dokku = {
-        apps: {
-            exists: async (app: string) => (calls.push(`exists:${app}`), true),
-            destroy: async (app: string) => void calls.push(`destroy:${app}`),
-            create: async () => void calls.push("create"),
-        },
-        domains: { set: async () => void calls.push("domains") },
-    } as unknown as DokkuClient;
-    const docker = {
-        removeImage: async (tag: string) => void calls.push(`rmi:${tag}`),
-        remove: async () => void calls.push("remove"),
-        build: async () => void calls.push("build"),
-    } as unknown as Docker;
-    return { calls, ports: createLifecyclePorts({ dokku, docker }) };
-}
+let cleanups: (() => Promise<void>)[] = [];
 
-describe("the lifecycle ports", () => {
-    it("offer exactly: does an app exist, destroy an app, remove an image by tag", () => {
-        const { ports } = fakes();
-        expect(Object.keys(ports).sort()).toEqual(["destroy", "exists", "removeImage"]);
-    });
-
-    it("pass the app name and each image tag straight through, and nothing else", async () => {
-        const { ports, calls } = fakes();
-        const signal = new AbortController().signal;
-        await ports.exists("lp-abcdefghij", signal);
-        await ports.destroy("lp-abcdefghij", signal);
-        await ports.removeImage("launchpad/site:a", signal);
-        expect(calls).toEqual([
-            "exists:lp-abcdefghij",
-            "destroy:lp-abcdefghij",
-            "rmi:launchpad/site:a",
-        ]);
-    });
+afterEach(async () => {
+    while (cleanups.length > 0) await cleanups.pop()!();
 });
 
-describe("removing an image", () => {
-    it("stops before calling docker once aborted, and reports a failed removal", async () => {
-        const aborted = new AbortController();
-        aborted.abort();
-        const { ports, calls } = fakes();
-        await expect(ports.removeImage("launchpad/site:a", aborted.signal)).rejects.toBeDefined();
-        expect(calls).toEqual([]);
-        const failing = createLifecyclePorts({
-            dokku: {} as DokkuClient,
-            docker: {
-                removeImage: async () => {
-                    throw new Error("busy");
-                },
-            } as unknown as Docker,
-        });
-        await expect(
-            failing.removeImage("launchpad/site:a", new AbortController().signal),
-        ).rejects.toThrow("busy");
-    });
-});
+describe("createLifecyclePorts", () => {
+    it("tombstones deployment in router and removes static blobs", async () => {
+        const tmp = await tempDir();
+        cleanups.push(tmp.cleanup);
 
-describe("what the worker and the Dokku adapter can do", () => {
-    const sources = async (dir: string) =>
-        (await fs.readdir(dir))
-            .filter((f) => f.endsWith(".ts") && !f.endsWith(".spec.ts") && f !== "testing.ts")
-            .map((f) => path.join(dir, f));
-    const text = async (files: string[]) =>
-        (await Promise.all(files.map((f) => fs.readFile(f, "utf8")))).join("\n");
+        const stateFile = path.join(tmp.dir, "routes.sqlite");
+        const instanceId = "11111111-2222-4333-8444-555555555555";
+        const epoch = "22222222-2222-4333-8444-555555555555";
+        const token = "c".repeat(64);
+        const tokenFile = path.join(tmp.dir, "token");
+        const epochFile = path.join(tmp.dir, "epoch");
+        await fs.writeFile(tokenFile, token, { mode: 0o600 });
+        await fs.writeFile(epochFile, epoch, { mode: 0o600 });
 
-    it("sends Dokku only the operations on a short allowlist, none of which prunes or removes data", async () => {
-        const client = await fs.readFile(
-            path.resolve(import.meta.dirname, "../../../packages/dokku/src/client.ts"),
-            "utf8",
+        initializeRouterState(
+            stateFile,
+            { instanceId, appsDomain: "sites.example.net" },
+            { epoch, token },
         );
-        const operations = [
-            ...new Set([...client.matchAll(/"([a-z-]+:[a-z-]+)"/g)].map((m) => m[1])),
-        ].sort();
-        expect(operations).toEqual([
-            "apps:create",
-            "apps:destroy",
-            "apps:exists",
-            "apps:list",
-            "domains:report",
-            "domains:set",
-            "git:load-image",
-            "ports:set",
-            "ps:report",
-        ]);
-    });
+        const store = openRouterState(stateFile, { instanceId, appsDomain: "sites.example.net" });
+        cleanups.push(async () => store.close());
+        const control = createControlHandler(store);
+        const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r) => control(r) });
+        cleanups.push(async () => void server.stop(true));
 
-    it("runs docker with only build, image inspect, save and rmi of one tag", async () => {
-        const docker = await fs.readFile(path.resolve(import.meta.dirname, "docker.ts"), "utf8");
-        const verbs = [
-            ...new Set([...docker.matchAll(/start\(\s*\[\s*"([a-z]+)"/g)].map((m) => m[1])),
-        ].sort();
-        expect(verbs).toEqual(["build", "image", "rmi", "save"]);
-    });
+        const deploymentId = "44444444-2222-4333-8444-555555555555";
+        const hostname = "demo-1234567890-deploy.sites.example.net";
+        const prefix = staticPrefixFor(deploymentId);
+        const manifest = {
+            version: 1 as const,
+            deploymentId,
+            hostname,
+            units: { web: { runtime: "static" as const, prefix, spa: false } },
+            routes: [{ type: "fallback" as const, unit: "web" }],
+        };
+        const writer = store.authenticate({ instanceId, epoch, token });
+        store.registerDeployment(writer, { deploymentId, hostname, manifest });
 
-    it("has no prune, volume, network, database or system command anywhere", async () => {
-        const files = [
-            ...(await sources(import.meta.dirname)),
-            ...(await sources(path.resolve(import.meta.dirname, "../../../packages/dokku/src"))),
-        ];
-        const code = (await text(files))
-            .split("\n")
-            .filter((line) => !line.trim().startsWith("//") && !line.trim().startsWith("*"))
-            .join("\n");
-        for (const forbidden of [
-            /\bprune\b/i,
-            /\bvolumes?\b/i,
-            /["']system["']/,
-            /["']network["']\s*,\s*["'](rm|prune)/,
-            /postgres:/i,
-            /\bdocker\s+rm\b/,
-            /["']rm["']\s*,\s*["']-/,
-            /apps:clone|apps:rename|apps:unlock|storage:|volumes:|redis:|mysql:/,
-        ]) {
-            expect(code, String(forbidden)).not.toMatch(forbidden);
-        }
+        const blobStore = createFsBlobStore(path.join(tmp.dir, "blobs"));
+        await blobStore.put(`${prefix}index.html`, new TextEncoder().encode("<h1>hi</h1>"));
+
+        const deployers = new RuntimeDeployerRegistry().register(
+            createStaticDeployer({ dataDir: tmp.dir, limits: LIMITS, blobStore }),
+        );
+        const ports = createLifecyclePorts({
+            deployers,
+            router: {
+                aliasControlUrl: new URL(`http://127.0.0.1:${server.port}`),
+                aliasInstanceId: instanceId,
+                aliasControlTokenFile: tokenFile,
+                aliasRouterEpochFile: epochFile,
+            },
+        });
+
+        await ports.unpublish(deploymentId, new AbortController().signal);
+        expect(store.readDeploymentByHostname(hostname)?.state).toBe("tombstoned");
+
+        await ports.removeUnits(
+            { deploymentId, appName: "lp-abc1234567", manifest },
+            new AbortController().signal,
+        );
+        expect(await blobStore.hasPrefix(prefix)).toBe(false);
     });
 });

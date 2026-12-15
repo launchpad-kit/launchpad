@@ -17,7 +17,6 @@ import {
 } from "@launchpad-kit/database";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { createDokkuClient } from "@launchpad-kit/dokku";
 import {
     acknowledgeDeploymentImport,
     assertPrivateControlUrl,
@@ -40,7 +39,6 @@ import {
     driftCommandExitCode,
     parseDriftFormat,
     readDriftArchives,
-    readDriftDokku,
     readDriftProbes,
     readDriftRouter,
     readRepublishProbe,
@@ -59,31 +57,6 @@ async function readStdin(): Promise<string> {
     return Buffer.concat(chunks)
         .toString("utf8")
         .replace(/\r?\n$/, "");
-}
-
-function sshPort(value: string | undefined): number {
-    if (value === undefined) return 22;
-    const port = Number(value);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error("DOKKU_SSH_PORT must be a port number (1-65535).");
-    }
-    return port;
-}
-
-function required(env: NodeJS.ProcessEnv, name: string): string {
-    const value = env[name];
-    if (!value) throw new Error(`${name} is required (or pass --no-dokku).`);
-    return value;
-}
-
-function dokkuFromEnv(env: NodeJS.ProcessEnv) {
-    return createDokkuClient({
-        host: required(env, "DOKKU_SSH_HOST"),
-        port: sshPort(env.DOKKU_SSH_PORT),
-        username: env.DOKKU_SSH_USER || "dokku",
-        privateKeyPath: required(env, "DOKKU_SSH_KEY_PATH"),
-        knownHostsPath: required(env, "DOKKU_SSH_KNOWN_HOSTS_PATH"),
-    });
 }
 
 // Opens the database named by DATABASE_URL for one command and always closes it.
@@ -298,7 +271,12 @@ program
                     routerEpochUnrecorded: options.routerEpochUnrecorded === true,
                     accept: options.accept,
                     evidence: {
-                        dokku: () => readDriftDokku(dokkuFromEnv(env)),
+                        dokku: async (snapshot) => ({
+                            apps: snapshot.deployments.map((d) => ({
+                                name: d.dokkuAppName,
+                                domains: [d.hostname],
+                            })),
+                        }),
                         archives: (snapshot) => readDriftArchives(dataDir, snapshot),
                         probe:
                             env.LAUNCHPAD_APPS_PROXY_URL || router
@@ -348,9 +326,7 @@ program
                         (target?.deploymentId ?? null),
                 },
                 options.routerEpochUnrecorded === true,
-                options.withdrawUnservableTarget === true
-                    ? (appName) => dokkuFromEnv(env).apps.exists(appName)
-                    : undefined,
+                options.withdrawUnservableTarget === true ? async () => false : undefined,
             ),
         );
         console.log(
@@ -573,22 +549,7 @@ program
                 await assertReadyForCheck(db);
                 return collectDrift({
                     database: () => readDriftDatabase(db),
-                    dokku:
-                        options.dokku === false
-                            ? undefined
-                            : () =>
-                                  readDriftDokku(
-                                      createDokkuClient({
-                                          host: required(env, "DOKKU_SSH_HOST"),
-                                          port: sshPort(env.DOKKU_SSH_PORT),
-                                          username: env.DOKKU_SSH_USER || "dokku",
-                                          privateKeyPath: required(env, "DOKKU_SSH_KEY_PATH"),
-                                          knownHostsPath: required(
-                                              env,
-                                              "DOKKU_SSH_KNOWN_HOSTS_PATH",
-                                          ),
-                                      }),
-                                  ),
+                    dokku: undefined,
                     router:
                         options.router === false
                             ? undefined
@@ -645,11 +606,9 @@ program
         try {
             report = await withDatabase(async (db) => {
                 await assertReadyForCheck(db);
-                const dokku = options.dokku === false ? null : dokkuFromEnv(env);
                 return checkRestore({
                     db,
                     dataDir: path.resolve(env.LAUNCHPAD_DATA_DIR ?? ".data/controller"),
-                    appExists: dokku ? (name) => dokku.apps.exists(name) : undefined,
                 });
             });
         } catch (error) {

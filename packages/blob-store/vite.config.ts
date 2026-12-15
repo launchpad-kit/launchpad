@@ -13,8 +13,8 @@ export default createConfig({
                 },
                 formats: ["es"],
                 fileName: (format, entryName) =>
-                    `${entryName || "dokku"}.${format === "cjs" ? "cjs" : "mjs"}`,
-                name: "Dokku",
+                    `${entryName || "blob-store"}.${format === "cjs" ? "cjs" : "mjs"}`,
+                name: "BlobStore",
             },
         },
     },

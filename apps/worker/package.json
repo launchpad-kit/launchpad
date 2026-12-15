@@ -2,19 +2,19 @@
     "name": "@launchpad-kit/worker",
     "version": "0.1.0-rc.2",
     "private": true,
-    "description": "The privileged deployment worker: builds images and talks to Dokku",
+    "description": "The deployment worker: prepares runtime units and publishes manifests to the router",
     "type": "module",
     "scripts": {
         "build": "bun build src/index.ts --target=bun --outdir=dist",
         "check:types": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
         "test:unit": "bun --bun vitest run --config vitest.config.unit.ts",
-        "test:integration": "bun --bun vitest run --config vitest.config.integration.ts",
-        "test:live": "bun --bun vitest run --config vitest.config.live.ts"
+        "test:integration": "bun --bun vitest run --config vitest.config.integration.ts"
     },
     "dependencies": {
         "@launchpad-kit/alias-router": "workspace:^",
+        "@launchpad-kit/blob-store": "workspace:^",
+        "@launchpad-kit/contracts": "workspace:^",
         "@launchpad-kit/database": "workspace:^",
-        "@launchpad-kit/dokku": "workspace:^",
         "@launchpad-kit/services": "workspace:^",
         "tar": "catalog:"
     },

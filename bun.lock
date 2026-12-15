@@ -53,7 +53,6 @@
         "@launchpad-kit/auth": "workspace:^",
         "@launchpad-kit/contracts": "workspace:^",
         "@launchpad-kit/database": "workspace:^",
-        "@launchpad-kit/dokku": "workspace:^",
         "@launchpad-kit/services": "workspace:^",
         "@tanstack/react-router": "catalog:",
         "@tanstack/react-start": "catalog:",
@@ -118,6 +117,7 @@
       "dependencies": {
         "@commander-js/extra-typings": "catalog:",
         "@launchpad-kit/alias-router": "workspace:^",
+        "@launchpad-kit/blob-store": "workspace:^",
         "@launchpad-kit/database": "workspace:^",
         "commander": "catalog:",
       },
@@ -136,8 +136,9 @@
       "version": "0.1.0-rc.2",
       "dependencies": {
         "@launchpad-kit/alias-router": "workspace:^",
+        "@launchpad-kit/blob-store": "workspace:^",
+        "@launchpad-kit/contracts": "workspace:^",
         "@launchpad-kit/database": "workspace:^",
-        "@launchpad-kit/dokku": "workspace:^",
         "@launchpad-kit/services": "workspace:^",
         "tar": "catalog:",
       },
@@ -155,6 +156,8 @@
       "name": "@launchpad-kit/alias-router",
       "version": "0.1.0-rc.2",
       "dependencies": {
+        "@launchpad-kit/blob-store": "workspace:^",
+        "@launchpad-kit/contracts": "workspace:^",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -182,6 +185,19 @@
         "@launchpad-kit/vite-config": "workspace:^",
         "@launchpad-kit/vitest-config": "workspace:^",
         "@types/nodemailer": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/blob-store": {
+      "name": "@launchpad-kit/blob-store",
+      "version": "0.1.0-rc.2",
+      "devDependencies": {
+        "@launchpad-kit/tsconfig": "workspace:^",
+        "@launchpad-kit/vite-config": "workspace:^",
+        "@launchpad-kit/vitest-config": "workspace:^",
+        "@types/bun": "catalog:",
         "typescript": "catalog:",
         "vite": "catalog:",
         "vitest": "catalog:",
@@ -230,19 +246,6 @@
       "dependencies": {
         "kysely": "catalog:",
       },
-      "devDependencies": {
-        "@launchpad-kit/tsconfig": "workspace:^",
-        "@launchpad-kit/vite-config": "workspace:^",
-        "@launchpad-kit/vitest-config": "workspace:^",
-        "@types/bun": "catalog:",
-        "typescript": "catalog:",
-        "vite": "catalog:",
-        "vitest": "catalog:",
-      },
-    },
-    "packages/dokku": {
-      "name": "@launchpad-kit/dokku",
-      "version": "0.1.0-rc.2",
       "devDependencies": {
         "@launchpad-kit/tsconfig": "workspace:^",
         "@launchpad-kit/vite-config": "workspace:^",
@@ -542,6 +545,8 @@
 
     "@launchpad-kit/auth": ["@launchpad-kit/auth@workspace:packages/auth"],
 
+    "@launchpad-kit/blob-store": ["@launchpad-kit/blob-store@workspace:packages/blob-store"],
+
     "@launchpad-kit/cli": ["@launchpad-kit/cli@workspace:apps/cli"],
 
     "@launchpad-kit/client-core": ["@launchpad-kit/client-core@workspace:packages/client-core"],
@@ -551,8 +556,6 @@
     "@launchpad-kit/controller": ["@launchpad-kit/controller@workspace:apps/controller"],
 
     "@launchpad-kit/database": ["@launchpad-kit/database@workspace:packages/database"],
-
-    "@launchpad-kit/dokku": ["@launchpad-kit/dokku@workspace:packages/dokku"],
 
     "@launchpad-kit/mcp": ["@launchpad-kit/mcp@workspace:apps/mcp"],
 

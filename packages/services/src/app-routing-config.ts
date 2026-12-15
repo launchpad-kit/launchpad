@@ -289,18 +289,24 @@ export function parseAppRoutingConfig(env: Env): AppRoutingSettings {
     if (controlCa && controlUrl.protocol !== "https:") {
         throw new Error("LAUNCHPAD_ALIAS_CONTROL_CA_FILE only applies to an https control URL.");
     }
+    const aliasProbeUrl = url(
+        "LAUNCHPAD_ALIAS_PROBE_URL",
+        required(env, "LAUNCHPAD_ALIAS_PROBE_URL"),
+    );
+    const rawAppsProxy = env.LAUNCHPAD_APPS_PROXY_URL;
+    const appsProxyUrl =
+        rawAppsProxy !== undefined && rawAppsProxy !== ""
+            ? proxyOrigin("LAUNCHPAD_APPS_PROXY_URL", rawAppsProxy)
+            : aliasProbeUrl;
     return {
         enabled: true,
         appsDomain,
         ...(controlCa
             ? { aliasControlCaFile: absolutePath("LAUNCHPAD_ALIAS_CONTROL_CA_FILE", controlCa) }
             : {}),
-        appsProxyUrl: proxyOrigin(
-            "LAUNCHPAD_APPS_PROXY_URL",
-            required(env, "LAUNCHPAD_APPS_PROXY_URL"),
-        ),
+        appsProxyUrl,
         aliasControlUrl: controlUrl,
-        aliasProbeUrl: url("LAUNCHPAD_ALIAS_PROBE_URL", required(env, "LAUNCHPAD_ALIAS_PROBE_URL")),
+        aliasProbeUrl,
         aliasInstanceId: instanceId,
         aliasControlTokenFile: absolutePath(
             "LAUNCHPAD_ALIAS_CONTROL_TOKEN_FILE",

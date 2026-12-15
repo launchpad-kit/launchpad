@@ -1,11 +1,17 @@
 export {
+    deploymentRecordSchema,
     deploymentSchema,
+    deploymentTombstoneResultSchema,
+    deploymentTombstoneSchema,
     hostnameSchema,
     MAX_GENERATION,
     RouterError,
     routeWriteSchema,
     type AuthorityInput,
+    type DeploymentManifest,
+    type DeploymentRecord,
     type DeploymentTarget,
+    type DeploymentTombstoneResult,
     type RouteObservation,
     type RoutePage,
     type RouteRecord,
@@ -26,6 +32,15 @@ export {
     type RouterControlFailure,
 } from "./control-client";
 export { canonicalHost, createDataHandler, type DataHandlerOptions } from "./host/data";
+export {
+    confineStaticPath,
+    createStaticRuntimeAdapter,
+    matchDeploymentRoute,
+    RuntimeAdapterRegistry,
+    type MatchedRoute,
+    type RouteMatchContext,
+    type RuntimeAdapter,
+} from "./host/runtime-adapter";
 export {
     DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
     DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE,

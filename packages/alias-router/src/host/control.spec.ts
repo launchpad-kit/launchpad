@@ -161,7 +161,7 @@ describe("control plane", () => {
         // A body that lies about, or omits, Content-Length is still cut off while streaming.
         const stream = new ReadableStream({
             start(controller) {
-                for (let i = 0; i < 20; i++)
+                for (let i = 0; i < 80; i++)
                     controller.enqueue(new TextEncoder().encode("x".repeat(1024)));
                 controller.close();
             },

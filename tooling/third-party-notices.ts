@@ -106,12 +106,8 @@ own files hold the full terms. For the build-time packages the full dependency c
   JavaScriptCore, which is LGPL-2 licensed (WebKit), along with other components. See
   <https://bun.sh/docs/project/licensing> for the exact terms and the list of bundled software.
 - **Debian** (the base of the \`-slim\` Bun images and of the packages \`apt\` installs, such as
-  \`openssh-client\` and, in the admin image, \`postgresql-client-17\`). Debian packages carry their
+  \`postgresql-client-17\` in the admin image). Debian packages carry their
   own licences, in \`/usr/share/doc/<package>/copyright\` inside the image.
-- **Docker CLI** (the worker image copies the \`docker\` binary from \`docker:cli\`): Apache-2.0.
-- **Dokku** (the \`launchpad-dokku\` image builds on \`dokku/dokku\`, MIT, on an Ubuntu base) and the
-  \`dokku-http-auth\` plugin it installs from the pinned commit. Their licences are those of
-  the upstream projects and of the distribution packages in the image.
 
 ## npm packages by declared licence
 

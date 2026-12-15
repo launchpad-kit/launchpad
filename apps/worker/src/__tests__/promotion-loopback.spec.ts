@@ -53,7 +53,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { workDeployments } from "../deployment-worker";
 import { createPromotionPorts } from "../promotion-ports";
-import { compactId } from "../template";
+import { compactId } from "../runtime-deployer";
 import { tempDir } from "../testing";
 
 // P4c against the real router: the real alias-router store, control handler and data handler on

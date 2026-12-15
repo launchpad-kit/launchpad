@@ -1,7 +1,7 @@
 import http from "node:http";
 import https from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
-import { compactId } from "./template";
+import { compactId } from "./runtime-deployer";
 
 export interface ProbeConfig {
     // The Dokku proxy, as the worker reaches it. The deployment's name is sent as the

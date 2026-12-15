@@ -56,7 +56,6 @@ changes inside the scope. Documentation elsewhere is not affected.
 
 - rule: `core/risk-tiers.md#tiers`
 - action: add
-- scope: `packages/dokku/**`, `apps/worker/**`, `packages/alias-router/src/control-client.ts`, `packages/alias-router/src/host/config.ts`, `apps/router/src/serve.ts`
+- scope: `packages/blob-store/**`, `apps/worker/**`, `packages/alias-router/src/control-client.ts`, `packages/alias-router/src/host/config.ts`, `packages/alias-router/src/host/runtime-adapter.ts`, `apps/router/src/serve.ts`
 - effective: every change is High risk
-- reason: these paths run remote commands, gate deployments and verify control
-  trust; a defect can affect running applications or an external host.
+- reason: these paths manage deployment blob storage, runtime preparation, manifest publishing, and data-plane dispatch; a defect can affect running applications or leak files.

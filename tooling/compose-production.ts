@@ -117,8 +117,8 @@ const environmentOf = (service: Json): Record<string, string> =>
     );
 
 const LOOPBACK = "127.0.0.1";
-const SERVICES = ["postgres", "controller", "worker", "dokku", "router", "admin"];
-const RESTARTED = ["postgres", "controller", "worker", "dokku", "router"];
+const SERVICES = ["postgres", "controller", "worker", "router", "admin"];
+const RESTARTED = ["postgres", "controller", "worker", "router"];
 // Settings the controller, the worker and the admin must agree on: switches, limits and quotas.
 const SHARED = [
     "LAUNCHPAD_DATA_DIR",
@@ -199,11 +199,6 @@ export function assertProduction(model: Json, env: Env): string[] {
     }
     const expectedPorts: Record<string, Array<[number, string]>> = {
         controller: [[3000, "32180"]],
-        dokku: [
-            [22, "32222"],
-            [80, "32181"],
-            [443, "32443"],
-        ],
         router: [[3080, "32182"]],
     };
     for (const [name, expected] of Object.entries(expectedPorts)) {
@@ -232,20 +227,11 @@ export function assertProduction(model: Json, env: Env): string[] {
     for (const name of ["controller", "worker", "admin"]) {
         if (!attached(name).includes("database")) fail(`${name} needs the database network.`);
     }
-    for (const name of ["dokku", "router"]) {
+    for (const name of ["router"]) {
         if (attached(name).includes("database"))
             fail(`${name} must not join the database network.`);
     }
-    // Compose cannot attach a service to the engine's default bridge (the engine rejects the
-    // aliases it sends), so Dokku's app containers go on a dedicated `apps` network.
-    if (attached("dokku").join() !== "apps,backend") fail("dokku must be on backend and apps.");
     if ("engine-bridge" in (model.networks ?? {})) fail("Do not attach to the default bridge.");
-    if (model.networks?.apps?.internal === true)
-        fail(
-            "The apps network must not be internal: app containers pull nothing but need a route.",
-        );
-    if (!/\bss -ltn\b.*:80\b/.test(JSON.stringify(services.dokku?.healthcheck?.test ?? "")))
-        fail("The dokku healthcheck must require the HTTP proxy to listen.");
 
     // Read-only root filesystems for the Launchpad services, with the one small tmpfs they need.
     for (const name of ["controller", "worker", "router", "admin"]) {
@@ -266,7 +252,7 @@ export function assertProduction(model: Json, env: Env): string[] {
         );
         if (!bounded) fail(`${name} must mount a bounded tmpfs at /tmp.`);
     }
-    for (const name of ["postgres", "dokku"]) {
+    for (const name of ["postgres"]) {
         if (services[name]?.read_only === true)
             fail(`${name} was not verified with a read-only root filesystem.`);
     }
@@ -290,18 +276,6 @@ export function assertProduction(model: Json, env: Env): string[] {
     const grace = services.worker?.stop_grace_period;
     if (typeof grace !== "string" || seconds(grace) < 25 * 60)
         fail("worker stop_grace_period must be at least 25m.");
-    if (!(services.worker?.group_add ?? []).length)
-        fail("worker needs the Docker socket's group (group_add).");
-
-    // Deployments are built on this base: it must be a tag plus digest unless the operator
-    // overrides it. (The rendered model carries the default when the setting is unset.)
-    if (
-        !/^(?:[a-z0-9.-]+(?::\d+)?\/)?[a-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$/.test(
-            String(services.worker?.environment?.LAUNCHPAD_BASE_IMAGE ?? ""),
-        ) &&
-        !env.LAUNCHPAD_BASE_IMAGE
-    )
-        fail("The default app base image must be a tag pinned by sha256 digest.");
 
     // Environment: allowlisted, matching and safe by default.
     const environment = Object.fromEntries(
@@ -345,12 +319,6 @@ export function assertProduction(model: Json, env: Env): string[] {
         fail("router must not receive database, auth or Dokku credentials.");
     }
     if (
-        environment.router!.LAUNCHPAD_APPS_PROXY_URL !==
-        environment.worker!.LAUNCHPAD_APPS_PROXY_URL
-    ) {
-        fail("router and worker must agree on the Dokku proxy origin.");
-    }
-    if (
         environment.router!.LAUNCHPAD_ROUTER_INSTANCE_ID !==
         environment.worker!.LAUNCHPAD_ALIAS_INSTANCE_ID
     ) {
@@ -389,21 +357,20 @@ export function assertProduction(model: Json, env: Env): string[] {
             fail(`${name} must mount the shared launchpad-data volume at /data, writable.`);
         }
     }
-    for (const name of ["postgres", "controller", "router", "admin"]) {
+    const routerData = mounts("router").find((mount) => mount.target === "/data");
+    if (
+        routerData?.type !== "volume" ||
+        routerData.source !== "launchpad-data" ||
+        !routerData.readOnly
+    ) {
+        fail("router must mount the shared launchpad-data volume at /data, read-only.");
+    }
+    for (const name of SERVICES) {
         if (mounts(name).some((mount) => mount.target === "/var/run/docker.sock"))
             fail(`${name} must not hold the Docker socket.`);
     }
-    for (const name of ["worker", "dokku"]) {
-        if (!mounts(name).some((mount) => mount.target === "/var/run/docker.sock"))
-            fail(`${name} needs the Docker socket.`);
-    }
     for (const name of ["worker", "admin"]) {
-        for (const target of [
-            "/credentials/dokku/id_ed25519",
-            "/credentials/dokku/known_hosts",
-            "/credentials/router/control-token",
-            "/credentials/router/epoch",
-        ]) {
+        for (const target of ["/credentials/router/control-token", "/credentials/router/epoch"]) {
             const mount = mounts(name).find((item) => item.target === target);
             if (mount?.type !== "bind" || !mount.readOnly)
                 fail(`${name} must mount ${target} read-only.`);
@@ -430,29 +397,17 @@ export function assertProduction(model: Json, env: Env): string[] {
                 fail(`${name} must not mount the router server certificate or key.`);
         }
     }
-    for (const name of ["controller", "postgres", "dokku"]) {
+    for (const name of ["controller", "postgres"]) {
         if (mounts(name).some((item) => item.source === env.LAUNCHPAD_ROUTER_TLS_CA_FILE))
             fail(`${name} must not receive the router-control CA.`);
     }
     const backup = mounts("admin").find((mount) => mount.target === "/backups");
     if (backup?.source !== env.LAUNCHPAD_BACKUP_DIR)
         fail("admin must bind the backup directory at /backups.");
-
-    // Dokku's host-path settings must name the bind source the host engine sees.
-    const dokkuData = mounts("dokku").find((mount) => mount.target === "/mnt/dokku");
-    const dir = env.DOKKU_DATA_DIR ?? "";
-    if (!dir.startsWith("/") || dokkuData?.source !== dir)
-        fail("Dokku state must be bound from the absolute DOKKU_DATA_DIR.");
-    if (
-        environment.dokku!.DOKKU_HOST_ROOT !== `${dir}/home/dokku` ||
-        environment.dokku!.DOKKU_LIB_HOST_ROOT !== `${dir}/var/lib/dokku`
-    ) {
-        fail("Dokku host-root settings do not match the bind source.");
-    }
     return problems;
 }
 
-const IMAGE_SERVICES = ["controller", "worker", "router", "admin", "dokku"];
+const IMAGE_SERVICES = ["controller", "worker", "router", "admin"];
 
 const DIGEST = /@sha256:[0-9a-f]{64}\b/;
 
@@ -535,12 +490,9 @@ export function assertImageMetadata(files: Record<string, string>): string[] {
 
 export function readDockerfiles(): Record<string, string> {
     return Object.fromEntries(
-        [
-            "apps/controller/Dockerfile",
-            "apps/worker/Dockerfile",
-            "apps/router/Dockerfile",
-            "containers/dokku/Dockerfile",
-        ].map((file) => [file, readFileSync(path.join(root, file), "utf8")]),
+        ["apps/controller/Dockerfile", "apps/worker/Dockerfile", "apps/router/Dockerfile"].map(
+            (file) => [file, readFileSync(path.join(root, file), "utf8")],
+        ),
     );
 }
 

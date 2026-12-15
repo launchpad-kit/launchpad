@@ -2,14 +2,12 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { DokkuClient } from "@launchpad-kit/dokku";
 import type { DriftDatabase, DriftDeployment, DriftReport } from "@launchpad-kit/services";
 import {
     collectDrift,
     driftCommandExitCode,
     parseDriftFormat,
     readDriftArchives,
-    readDriftDokku,
     readDriftRouter,
     renderDriftText,
 } from "./drift";
@@ -132,38 +130,6 @@ describe("read-only drift collection", () => {
 });
 
 describe("source readers", () => {
-    it("queries domains only for generated app names and retains unrelated names for ignored counts", async () => {
-        const domains: string[] = [];
-        const client = {
-            apps: { list: async () => ["lp-abcde12345", "other-site"] },
-            domains: {
-                report: async (name: string) => {
-                    domains.push(name);
-                    return ["d.example.net"];
-                },
-            },
-        } as unknown as DokkuClient;
-        expect(await readDriftDokku(client)).toEqual({
-            apps: [
-                { name: "lp-abcde12345", domains: ["d.example.net"] },
-                { name: "other-site", domains: [] },
-            ],
-        });
-        expect(domains).toEqual(["lp-abcde12345"]);
-    });
-
-    it("fails the entire Dokku inventory if even one domain read fails", async () => {
-        const client = {
-            apps: { list: async () => ["lp-abcde12345"] },
-            domains: {
-                report: async () => {
-                    throw new Error("lost connection");
-                },
-            },
-        } as unknown as DokkuClient;
-        await expect(readDriftDokku(client)).rejects.toThrow("lost connection");
-    });
-
     it("retains tombstones and exact bigint generations from the checked router inventory", async () => {
         const result = await readDriftRouter({
             epoch: async () => "epoch",

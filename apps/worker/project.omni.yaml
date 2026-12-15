@@ -9,8 +9,9 @@ dependencies:
     - "@launchpad-kit/tsconfig"
     - "@launchpad-kit/vite-config"
     - "@launchpad-kit/vitest-config"
+    - "@launchpad-kit/blob-store"
+    - "@launchpad-kit/contracts"
     - "@launchpad-kit/database"
-    - "@launchpad-kit/dokku"
     - "@launchpad-kit/services"
     - "@launchpad-kit/alias-router"
 
@@ -20,16 +21,6 @@ tasks:
 
   test:integration:
     enabled: true
-
-  # Opt-in, against a disposable Dokku and Docker you started; never part of `test`
-  # or CI, and never cached. See src/__tests__/live.spec.ts for what it touches.
-  test:live:
-    description: Live tests against a disposable Dokku and Docker (opt-in)
-    exec: bun run test:live
-    dependencies:
-      - ^build
-    cache:
-      enabled: false
 
   test:
     enabled: true

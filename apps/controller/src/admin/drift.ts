@@ -2,7 +2,6 @@ import { constants, promises as fs } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import path from "node:path";
-import { DEFAULT_APP_NAME, type DokkuClient } from "@launchpad-kit/dokku";
 import {
     resolveArtifactPath,
     driftExitCode,
@@ -54,20 +53,6 @@ export async function collectDrift(options: {
         { db: before, dokku, router, archives, probe, config: options.config },
         after,
     );
-}
-
-export async function readDriftDokku(client: DokkuClient): Promise<DokkuRead> {
-    const signal = AbortSignal.timeout(120_000);
-    const names = await client.apps.list(signal);
-    const apps: DokkuRead["apps"][number][] = [];
-    for (const name of names) {
-        signal.throwIfAborted();
-        apps.push({
-            name,
-            domains: DEFAULT_APP_NAME.test(name) ? await client.domains.report(name, signal) : [],
-        });
-    }
-    return { apps };
 }
 
 export async function readDriftRouter(session: RouterSession): Promise<RouterRead> {

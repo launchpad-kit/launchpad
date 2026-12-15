@@ -3,7 +3,7 @@ import { interpolate, loadRaw, requiredVariables } from "../../compose-productio
 import { fixtureProblems, planFixture } from "./fixture";
 
 const id = "1234567890abcdef12345678";
-const ports = [42180, 42222, 42181, 42443, 42182];
+const ports = [42180, 42182];
 const plan = planFixture(id, ports, 100);
 
 function model() {
@@ -51,7 +51,7 @@ describe("disposable Compose fixture preflight", () => {
         expect(other.directory).not.toBe(plan.directory);
         expect(other.images.router).not.toBe(plan.images.router);
         expect(other.volumes["router-state"]).not.toBe(plan.volumes["router-state"]);
-        expect(other.networks.apps).not.toBe(plan.networks.apps);
+        expect(other.networks.backend).not.toBe(plan.networks.backend);
         expect(other.env.POSTGRES_PASSWORD).not.toBe(plan.env.POSTGRES_PASSWORD);
     });
 
@@ -79,7 +79,7 @@ describe("disposable Compose fixture preflight", () => {
     it("rejects shared state and an unexpected writable host bind", () => {
         const fixture = model();
         fixture.volumes["router-state"].external = true;
-        fixture.networks.apps.name = "launchpad-apps";
+        fixture.networks.backend.name = "launchpad-backend";
         const mount = fixture.services.router.volumes.find(
             (volume: { target?: string }) => volume.target === "/tls/server.key",
         );
@@ -91,24 +91,22 @@ describe("disposable Compose fixture preflight", () => {
             read_only: false,
         };
         expect(fixtureProblems(fixture, plan)).toEqual([
-            "Unsafe fixture networks definition: apps.",
+            "Unsafe fixture networks definition: backend.",
             "Unsafe fixture volumes definition: router-state.",
             "Unsafe fixture mount: router:/tls/server.key.",
         ]);
     });
 
-    it("rejects a shared build tag or external DB, SSH or router endpoints without echoing values", () => {
+    it("rejects a shared build tag or external DB or router endpoints without echoing values", () => {
         const fixture = model();
-        fixture.services.dokku.build.tags = ["launchpad/dokku:existing"];
+        fixture.services.router.build.tags = ["launchpad/router:existing"];
         fixture.services.admin.environment.DATABASE_URL = "postgresql://prod:secret@example.com/db";
-        fixture.services.admin.environment.DOKKU_SSH_HOST = "dokku.example.com";
         fixture.services.worker.environment.LAUNCHPAD_ALIAS_CONTROL_URL =
             "https://router.example.com";
         expect(fixtureProblems(fixture, plan)).toEqual([
-            "Unsafe fixture build outputs or attachments: dokku.",
+            "Unsafe fixture build outputs or attachments: router.",
             "Unsafe fixture endpoint or credential setting: worker:LAUNCHPAD_ALIAS_CONTROL_URL.",
             "Unsafe fixture endpoint or credential setting: admin:DATABASE_URL.",
-            "Unsafe fixture endpoint or credential setting: admin:DOKKU_SSH_HOST.",
         ]);
     });
 });

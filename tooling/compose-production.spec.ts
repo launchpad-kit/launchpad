@@ -22,21 +22,13 @@ describe("docker-compose.yaml", () => {
         expect(assertProduction(render(), example)).toEqual([]);
     });
 
-    it("pins external images by digest and the Dokku plugin by commit", () => {
+    it("pins external images by digest", () => {
         expect(assertDockerfiles(readDockerfiles())).toEqual([]);
         const files = readDockerfiles();
         const worker = files["apps/worker/Dockerfile"]!;
         expect(
             assertDockerfiles({ w: worker.replace(/@\$\{BUN_DIGEST\}/, "") }).join("\n"),
         ).toContain("not pinned by digest");
-        expect(
-            assertDockerfiles({
-                d: files["containers/dokku/Dockerfile"]!.replace(
-                    /COMMIT=[0-9a-f]{40}/,
-                    "COMMIT=master",
-                ),
-            }).join("\n"),
-        ).toContain("40-hex commit");
     });
 
     it("labels every published image and copies the licence files into it", () => {
@@ -71,7 +63,7 @@ describe("docker-compose.yaml", () => {
         const raw = loadRaw();
         expect(requiredVariables(raw)).toContain("LAUNCHPAD_IMAGE_TAG");
         const model = render();
-        for (const name of ["controller", "worker", "router", "admin", "dokku"]) {
+        for (const name of ["controller", "worker", "router", "admin"]) {
             expect(model.services[name].image).toBe(
                 `ghcr.io/launchpad-kit/launchpad-${name}:${example.LAUNCHPAD_IMAGE_TAG}`,
             );
@@ -82,15 +74,11 @@ describe("docker-compose.yaml", () => {
 
     it("requires every secret, identity, domain and host path", () => {
         expect(requiredVariables(loadRaw())).toEqual([
-            "DOCKER_SOCKET_GID",
-            "DOKKU_DATA_DIR",
             "LAUNCHPAD_ALIAS_INSTANCE_ID",
             "LAUNCHPAD_APPS_DOMAIN",
             "LAUNCHPAD_AUTH_SECRET",
             "LAUNCHPAD_BACKUP_DIR",
             "LAUNCHPAD_BASE_URL",
-            "LAUNCHPAD_DOKKU_KNOWN_HOSTS_FILE",
-            "LAUNCHPAD_DOKKU_SSH_KEY_FILE",
             "LAUNCHPAD_IMAGE_TAG",
             "LAUNCHPAD_ROUTER_EPOCH_FILE",
             "LAUNCHPAD_ROUTER_TLS_CA_FILE",
@@ -205,11 +193,6 @@ describe("docker-compose.yaml", () => {
                     )),
             ),
         ).toContain("public router-control CA");
-        expect(
-            mutate(
-                (m) => (m.services.worker.environment.LAUNCHPAD_BASE_IMAGE = "nginx:1.27-alpine"),
-            ),
-        ).toContain("app base image must be a tag pinned");
         expect(mutate((m) => delete m.services.controller.read_only)).toContain(
             "controller must have a read-only root filesystem",
         );
@@ -248,8 +231,8 @@ describe("docker-compose.yaml", () => {
         expect(mutate((m) => delete m.services.router.mem_limit)).toContain(
             "router has no mem_limit",
         );
-        expect(mutate((m) => m.services.dokku.networks.push("database"))).toContain(
-            "dokku must not join the database",
+        expect(mutate((m) => m.services.router.networks.push("database"))).toContain(
+            "router must not join the database",
         );
         expect(mutate((m) => (m.services.worker.restart = "no"))).toContain("worker needs restart");
         expect(mutate((m) => (m.services.admin.restart = "unless-stopped"))).toContain(
@@ -263,16 +246,13 @@ describe("docker-compose.yaml", () => {
         expect(
             mutate((m) => (m.services.worker.environment.LAUNCHPAD_WORKER_STALE_AFTER = "90s")),
         ).toContain("differs between controller and worker");
-        expect(mutate((m) => (m.services.worker.volumes[2].read_only = false))).toContain(
+        expect(mutate((m) => (m.services.worker.volumes[1].read_only = false))).toContain(
             "read-only",
         );
         expect(mutate((m) => (m.services.controller.container_name = "x"))).toContain(
             "container_name",
         );
         expect(mutate((m) => (m.networks.database.internal = false))).toContain("internal");
-        expect(
-            mutate((m) => (m.services.dokku.environment.DOKKU_HOST_ROOT = "/elsewhere")),
-        ).toContain("host-root");
     });
 
     it("parses compose ports and durations", () => {

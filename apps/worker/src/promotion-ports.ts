@@ -6,7 +6,7 @@ import {
 } from "@launchpad-kit/services";
 import type { PromotionReadback } from "@launchpad-kit/services";
 import type { PromotionRunnerPorts } from "./promotion-runner";
-import { compactId } from "./template";
+import { compactId } from "./runtime-deployer";
 import { fetchIdentity, parseProxyUrl, type ProbeConfig } from "./verify";
 
 export interface PromotionPortsDeps {

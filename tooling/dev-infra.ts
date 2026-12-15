@@ -384,11 +384,12 @@ export const renderApp = (env: Record<string, string>) =>
         .join("");
 
 export function nginxBaseImage(): string {
-    const value = interpolate(loadRaw().services.worker.environment.LAUNCHPAD_BASE_IMAGE, {});
-    if (typeof value !== "string" || !/^nginx:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$/.test(value)) {
-        throw new DeployError("Cannot read the pinned base image from docker-compose.yaml.");
+    const raw = loadRaw().services.worker?.environment?.LAUNCHPAD_BASE_IMAGE;
+    if (typeof raw === "string") {
+        const value = interpolate(raw, {});
+        if (/^nginx:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$/.test(value)) return value;
     }
-    return value;
+    return "nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10";
 }
 
 export interface AppEnv {

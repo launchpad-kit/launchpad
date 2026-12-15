@@ -2,7 +2,7 @@
     "schemaVersion": 1,
     "source": "hatsu.config.ts",
     "env": {},
-    "configHash": "sha256-419a4e78e4b0bdd6880c9a6157f69d1a789622dbf282da97d731f1fa6d7aee37",
+    "configHash": "sha256-5ba6e3068e4448cb3fec11465a00a5a865dcdb9b0f1934f50244d5d2efca4f5a",
     "config": {
         "schemaVersion": 1,
         "repository": {
@@ -91,7 +91,7 @@
                             "kind": "manifest"
                         },
                         {
-                            "path": "packages/dokku/package.json",
+                            "path": "packages/blob-store/package.json",
                             "kind": "manifest"
                         },
                         {
@@ -155,7 +155,7 @@
                         "include": [
                             "packages/services/**",
                             "packages/database/**",
-                            "packages/dokku/**",
+                            "packages/blob-store/**",
                             "packages/auth/**",
                             "packages/client-core/**",
                             "packages/contracts/**",
@@ -293,14 +293,6 @@
                                 "dockerfile": "apps/controller/Dockerfile",
                                 "context": ".",
                                 "target": "admin",
-                                "platforms": [
-                                    "linux/amd64"
-                                ]
-                            },
-                            {
-                                "name": "launchpad-dokku",
-                                "dockerfile": "containers/dokku/Dockerfile",
-                                "context": ".",
                                 "platforms": [
                                     "linux/amd64"
                                 ]

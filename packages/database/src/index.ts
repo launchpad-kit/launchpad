@@ -156,7 +156,31 @@ export type DeploymentStatus =
     | "cancelled"
     | "reconciliation-needed";
 
-export type DeploymentStep = "app" | "build" | "configure" | "load" | "verify";
+export type DeploymentStep =
+    | "app"
+    | "build"
+    | "configure"
+    | "load"
+    | "prepare"
+    | "publish"
+    | "verify";
+
+export type DeploymentUnitRuntime = "static" | "workerd" | "container";
+export type DeploymentUnitStatus = "pending" | "prepared" | "removed" | "failed";
+
+export interface DeploymentUnitTable {
+    id: Generated<string>;
+    organization_id: string;
+    deployment_id: string;
+    name: string;
+    runtime: DeploymentUnitRuntime;
+    artifact_id: string | null;
+    spec: unknown;
+    target_ref: unknown | null;
+    status: Generated<DeploymentUnitStatus>;
+    created_at: Generated<Date>;
+    updated_at: Generated<Date>;
+}
 
 export interface DeploymentTable {
     id: Generated<string>;
@@ -166,6 +190,7 @@ export interface DeploymentTable {
     hostname: string;
     artifact_id: string;
     spa: Generated<boolean>;
+    manifest: unknown | null;
     status: Generated<DeploymentStatus>;
     attempt: Generated<number>;
     fence: Generated<string>;
@@ -199,7 +224,7 @@ export interface AppDeploymentEventTable {
 }
 
 export type DeletionStatus = "queued" | "running" | "succeeded" | "reconciliation-needed";
-export type DeletionStep = "destroy" | "images";
+export type DeletionStep = "destroy" | "images" | "unpublish" | "remove-units";
 
 export interface DeploymentDeletionOperationTable {
     id: Generated<string>;
@@ -354,6 +379,7 @@ export interface Database {
     artifact_project: ArtifactProjectTable;
     app: AppTable;
     deployment: DeploymentTable;
+    deployment_unit: DeploymentUnitTable;
     app_deployment_event: AppDeploymentEventTable;
     deployment_deletion_operation: DeploymentDeletionOperationTable;
     app_alias: AppAliasTable;

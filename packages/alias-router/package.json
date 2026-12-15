@@ -28,6 +28,8 @@
         "test:integration": "bun --bun vitest run --config vitest.config.integration.ts"
     },
     "dependencies": {
+        "@launchpad-kit/blob-store": "workspace:^",
+        "@launchpad-kit/contracts": "workspace:^",
         "zod": "catalog:"
     },
     "devDependencies": {
