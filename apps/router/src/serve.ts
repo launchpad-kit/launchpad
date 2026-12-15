@@ -92,6 +92,15 @@ export function startRouter(
             });
             const containerAdapter = createContainerRuntimeAdapter({ lifecycle });
             adapters.register(containerAdapter);
+            const persistedContainerTargets = store
+                .listActiveDeployments()
+                .flatMap((d) => (d.manifest ? Object.values(d.manifest.units) : []))
+                .filter((u) => u.runtime === "container");
+            if (persistedContainerTargets.length > 0) {
+                void containerAdapter
+                    .reconcileTargets(persistedContainerTargets)
+                    .catch(() => undefined);
+            }
             const reaper = setInterval(() => {
                 void containerAdapter.reapIdle().catch(() => undefined);
             }, 30_000);

@@ -31,7 +31,9 @@ export function createDockerEngineLifecycleClient(
 
     function engineFetch(pathname: string, init: RequestInit): Promise<Response> {
         const url = new URL(base.toString());
-        url.pathname = `/v1.45${pathname}`;
+        const [pathPart, queryPart] = pathname.split("?");
+        url.pathname = `/v1.45${pathPart}`;
+        url.search = queryPart ? `?${queryPart}` : "";
         const opts: RequestInit & { unix?: string } = { ...init };
         if (options.socketPath) opts.unix = options.socketPath;
         return send(url, opts);
@@ -84,6 +86,8 @@ export interface ContainerRuntimeAdapterOptions {
 }
 
 export interface ContainerRuntimeAdapter extends RuntimeAdapter<ContainerUnitTarget> {
+    /** Reconciles persisted zero-scale container targets at startup so running containers are tracked for reaping. */
+    reconcileTargets(targets: readonly ContainerUnitTarget[], signal?: AbortSignal): Promise<void>;
     /** Stops idle scale-to-zero containers with zero active in-flight requests. Returns stopped container names. */
     reapIdle(signal?: AbortSignal): Promise<string[]>;
 }
@@ -134,6 +138,42 @@ async function readBoundedBody(
     return merged;
 }
 
+function wrapBodyWithRelease(
+    body: ReadableStream<Uint8Array>,
+    onSettled: () => void,
+): ReadableStream<Uint8Array> {
+    let released = false;
+    const releaseOnce = () => {
+        if (released) return;
+        released = true;
+        onSettled();
+    };
+    const reader = body.getReader();
+    return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const next = await reader.read();
+                if (next.done) {
+                    controller.close();
+                    releaseOnce();
+                    return;
+                }
+                controller.enqueue(next.value);
+            } catch (error) {
+                releaseOnce();
+                controller.error(error);
+            }
+        },
+        async cancel(reason) {
+            try {
+                await reader.cancel(reason);
+            } finally {
+                releaseOnce();
+            }
+        },
+    });
+}
+
 interface TrackedContainer {
     target: ContainerUnitTarget;
     activeRequests: number;
@@ -142,8 +182,8 @@ interface TrackedContainer {
 }
 
 /**
- * RuntimeAdapter for `container` units with single-flight wake-on-request and
- * reference-counted scale-to-zero idle reaping.
+ * RuntimeAdapter for `container` units with single-flight wake-on-request,
+ * serialized stop/wake transitions, and stream-aware scale-to-zero idle reaping.
  */
 export function createContainerRuntimeAdapter(
     options: ContainerRuntimeAdapterOptions,
@@ -160,6 +200,8 @@ export function createContainerRuntimeAdapter(
 
     const tracked = new Map<string, TrackedContainer>();
     const waking = new Map<string, Promise<void>>();
+    const stopping = new Map<string, Promise<void>>();
+    let reaping = false;
 
     function track(target: ContainerUnitTarget): TrackedContainer {
         let entry = tracked.get(target.containerName);
@@ -194,8 +236,32 @@ export function createContainerRuntimeAdapter(
         throw new Error("Container readiness timed out.");
     }
 
+    async function awaitWithCallerSignal(
+        promise: Promise<void>,
+        signal: AbortSignal,
+    ): Promise<void> {
+        if (signal.aborted) throw signal.reason ?? new Error("Aborted");
+        let onAbort: (() => void) | undefined;
+        try {
+            await Promise.race([
+                promise,
+                new Promise<never>((_resolve, reject) => {
+                    onAbort = () => reject(signal.reason ?? new Error("Aborted"));
+                    signal.addEventListener("abort", onAbort, { once: true });
+                }),
+            ]);
+        } finally {
+            if (onAbort) signal.removeEventListener("abort", onAbort);
+        }
+    }
+
     async function ensureAwake(target: ContainerUnitTarget, signal: AbortSignal): Promise<void> {
         const entry = track(target);
+        // Serialize against any in-flight stop before checking `running` or starting.
+        const pendingStop = stopping.get(target.containerName);
+        if (pendingStop) {
+            await awaitWithCallerSignal(pendingStop, signal);
+        }
         if (entry.running) return;
         let inflight = waking.get(target.containerName);
         if (!inflight) {
@@ -219,24 +285,31 @@ export function createContainerRuntimeAdapter(
             });
             waking.set(target.containerName, inflight);
         }
-        // Respect the caller's abort signal without cancelling the shared wake for other waiters.
-        if (signal.aborted) throw signal.reason ?? new Error("Aborted");
-        await Promise.race([
-            inflight,
-            new Promise<never>((_resolve, reject) => {
-                signal.addEventListener(
-                    "abort",
-                    () => reject(signal.reason ?? new Error("Aborted")),
-                    {
-                        once: true,
-                    },
-                );
-            }),
-        ]);
+        await awaitWithCallerSignal(inflight, signal);
     }
 
     return {
         runtime: "container",
+
+        async reconcileTargets(targets, signal) {
+            for (const target of targets) {
+                signal?.throwIfAborted();
+                if (target.scale !== "zero") continue;
+                try {
+                    const state = await options.lifecycle.inspectState(
+                        target.containerName,
+                        signal,
+                    );
+                    if (state === "running") {
+                        const entry = track(target);
+                        entry.running = true;
+                        entry.lastActiveAt = clock();
+                    }
+                } catch {
+                    // Best-effort reconciliation at startup; next request or tick will retry.
+                }
+            }
+        },
 
         async handle(target, request, ctx) {
             if (!ALLOWED_METHODS.has(request.method)) {
@@ -248,6 +321,12 @@ export function createContainerRuntimeAdapter(
             const entry = track(target);
             entry.activeRequests++;
             entry.lastActiveAt = clock();
+            let handedOffToStream = false;
+            const release = () => {
+                entry.activeRequests = Math.max(0, entry.activeRequests - 1);
+                entry.lastActiveAt = clock();
+            };
+
             try {
                 let body: Uint8Array | undefined;
                 try {
@@ -323,34 +402,52 @@ export function createContainerRuntimeAdapter(
                     responseHeaders.set("x-content-type-options", "nosniff");
                 }
 
-                return new Response(request.method === "HEAD" ? null : upstream.body, {
+                if (request.method === "HEAD" || !upstream.body) {
+                    return new Response(null, {
+                        status: upstream.status,
+                        headers: responseHeaders,
+                    });
+                }
+
+                handedOffToStream = true;
+                return new Response(wrapBodyWithRelease(upstream.body, release), {
                     status: upstream.status,
                     headers: responseHeaders,
                 });
             } finally {
-                entry.activeRequests--;
-                entry.lastActiveAt = clock();
+                if (!handedOffToStream) release();
             }
         },
 
         async reapIdle(signal) {
+            if (reaping) return [];
+            reaping = true;
             const stopped: string[] = [];
-            const now = clock();
-            for (const [name, entry] of tracked.entries()) {
-                signal?.throwIfAborted();
-                if (
-                    entry.target.scale !== "zero" ||
-                    !entry.running ||
-                    entry.activeRequests > 0 ||
-                    waking.has(name)
-                ) {
-                    continue;
+            try {
+                const now = clock();
+                for (const [name, entry] of tracked.entries()) {
+                    signal?.throwIfAborted();
+                    if (
+                        entry.target.scale !== "zero" ||
+                        !entry.running ||
+                        entry.activeRequests > 0 ||
+                        waking.has(name) ||
+                        stopping.has(name)
+                    ) {
+                        continue;
+                    }
+                    if (now - entry.lastActiveAt >= entry.target.idleTimeoutMs) {
+                        entry.running = false;
+                        const stopPromise = options.lifecycle.stop(name, signal).finally(() => {
+                            stopping.delete(name);
+                        });
+                        stopping.set(name, stopPromise);
+                        await stopPromise;
+                        stopped.push(name);
+                    }
                 }
-                if (now - entry.lastActiveAt >= entry.target.idleTimeoutMs) {
-                    await options.lifecycle.stop(name, signal);
-                    entry.running = false;
-                    stopped.push(name);
-                }
+            } finally {
+                reaping = false;
             }
             return stopped;
         },

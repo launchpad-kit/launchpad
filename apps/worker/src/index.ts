@@ -106,6 +106,21 @@ async function main() {
         const ports = createDeployPorts({
             deployers,
             router: routing,
+            loadUnits: async (deploymentId) => {
+                const rows = await db
+                    .selectFrom("deployment_unit as u")
+                    .leftJoin("artifact as a", "a.id", "u.artifact_id")
+                    .select(["u.name", "u.runtime", "u.spec", "a.storage_key as storageKey"])
+                    .where("u.deployment_id", "=", deploymentId)
+                    .orderBy("u.name")
+                    .execute();
+                return rows.map((row) => ({
+                    name: row.name,
+                    runtime: row.runtime,
+                    spec: row.spec,
+                    storageKey: row.storageKey ?? undefined,
+                }));
+            },
             probe: {
                 proxyUrl: parseProxyUrl(routing.aliasProbeUrl.href, "LAUNCHPAD_ALIAS_PROBE_URL"),
                 timeoutMs: 120_000,

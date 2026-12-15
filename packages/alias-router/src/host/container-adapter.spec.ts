@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { initializeRouterState, openRouterState } from "../store";
 import {
     createContainerRuntimeAdapter,
+    createDockerEngineLifecycleClient,
     type ContainerEngineState,
     type ContainerLifecycleClient,
 } from "./container-adapter";
@@ -16,7 +17,9 @@ import { createWorkerdRuntimeAdapter } from "./workerd-adapter";
 const tempDirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "lp-container-adapter-"));
+    const dir = await fs.realpath(
+        await fs.mkdtemp(path.join(os.tmpdir(), "lp-container-adapter-")),
+    );
     tempDirs.push(dir);
     return dir;
 }
@@ -197,6 +200,7 @@ describe("ContainerRuntimeAdapter (scale-to-zero) & 3-unit hybrid worked example
             for (const res of burst) {
                 expect(res.status).toBe(200);
                 expect(res.headers.get("x-launchpad-deployment")).toBe(compactId);
+                await res.json();
             }
 
             // 4. Reaper must NEVER stop a container while a request is in flight.
@@ -217,7 +221,9 @@ describe("ContainerRuntimeAdapter (scale-to-zero) & 3-unit hybrid worked example
             inFlightGate.resolve();
             inFlightGate = null;
             onInFlightEntered = null;
-            expect((await pendingJob).status).toBe(200);
+            const settledJob = await pendingJob;
+            expect(settledJob.status).toBe(200);
+            await settledJob.json();
 
             // 5. Once idle >= idleTimeoutMs with 0 active requests, reaper stops the container.
             nowMs += 60_001;
@@ -241,6 +247,7 @@ describe("ContainerRuntimeAdapter (scale-to-zero) & 3-unit hybrid worked example
                 }),
             );
             expect(aliasedJob.status).toBe(200);
+            await aliasedJob.json();
             expect(startCalls).toBe(2);
 
             // 7. Protocol-relative path after prefix strip stays confined to container origin.
@@ -263,5 +270,50 @@ describe("ContainerRuntimeAdapter (scale-to-zero) & 3-unit hybrid worked example
         } finally {
             store.close();
         }
+    });
+
+    it("sends stop?t=10 as a real query parameter and reconciles running containers after restart", async () => {
+        let stopPathname = "";
+        let stopSearch = "";
+        const client = createDockerEngineLifecycleClient({
+            fetch: (async (input: URL | RequestInfo) => {
+                const url = new URL(input.toString());
+                stopPathname = url.pathname;
+                stopSearch = url.search;
+                return new Response(null, { status: 204 });
+            }) as typeof globalThis.fetch,
+        });
+        await client.stop("lp-c-test");
+        expect(stopPathname).toBe("/v1.45/containers/lp-c-test/stop");
+        expect(stopSearch).toBe("?t=10");
+
+        let nowMs = 5_000;
+        let stoppedName = "";
+        const adapter = createContainerRuntimeAdapter({
+            lifecycle: {
+                async inspectState() {
+                    return "running";
+                },
+                async start() {},
+                async stop(name) {
+                    stoppedName = name;
+                },
+            },
+            now: () => nowMs,
+        });
+        await adapter.reconcileTargets([
+            {
+                runtime: "container",
+                containerName: "lp-c-orphan",
+                image: `ghcr.io/example/app:1@sha256:${"a".repeat(64)}`,
+                port: 8080,
+                scale: "zero",
+                idleTimeoutMs: 10_000,
+                healthPath: "/",
+            },
+        ]);
+        nowMs += 10_001;
+        expect(await adapter.reapIdle()).toEqual(["lp-c-orphan"]);
+        expect(stoppedName).toBe("lp-c-orphan");
     });
 });

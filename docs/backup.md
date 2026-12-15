@@ -3,7 +3,8 @@
 For an instance operator preserving the controller database and stored site
 archives. Backups do **not** contain environment files, the authentication secret,
 the secrets keyring (`LAUNCHPAD_SECRETS_KEY_FILE`), external S3/RustFS buckets, the alias router
-database, or any site datastore; back those up separately.
+database, any site datastore, or legacy Dokku state (for installations retaining legacy Dokku
+deployments until cutover is complete); back those up separately.
 
 1. Supply `DATABASE_URL` and the controller's actual `LAUNCHPAD_DATA_DIR`
    to the admin command, and a `pg_dump` at least as new as the PostgreSQL

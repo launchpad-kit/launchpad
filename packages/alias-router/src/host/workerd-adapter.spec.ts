@@ -11,7 +11,7 @@ import { createWorkerdRuntimeAdapter } from "./workerd-adapter";
 const tempDirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "lp-workerd-adapter-"));
+    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "lp-workerd-adapter-")));
     tempDirs.push(dir);
     return dir;
 }

@@ -190,6 +190,7 @@ services:
       LAUNCHPAD_S3_SECRET_ACCESS_KEY: ${LAUNCHPAD_S3_SECRET_ACCESS_KEY:-}
       LAUNCHPAD_WORKERD_CONTROL_URL: ${LAUNCHPAD_WORKERD_CONTROL_URL:-}
       LAUNCHPAD_CONTAINER_ENGINE_URL: ${LAUNCHPAD_CONTAINER_ENGINE_URL:-}
+      LAUNCHPAD_APPS_NETWORK: ${LAUNCHPAD_APPS_NETWORK:-launchpad-apps}
       LAUNCHPAD_WORKER_HEALTH_FILE: /tmp/launchpad-worker-health
       LAUNCHPAD_WORKER_NAME: ${LAUNCHPAD_WORKER_NAME:-}
       LAUNCHPAD_WORKER_ID: ${LAUNCHPAD_WORKER_ID:-}
@@ -264,7 +265,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    networks: [backend]
+    networks: [backend, apps]
     healthcheck:
       test: ["CMD", "bun", "dist/index.js", "healthcheck"]
       interval: 15s
@@ -320,3 +321,6 @@ networks:
   database:
     internal: true
   backend:
+  # Isolated network shared by `router` and deployed `container` units (kept off `backend` and `database`).
+  apps:
+    name: ${LAUNCHPAD_APPS_NETWORK:-launchpad-apps}

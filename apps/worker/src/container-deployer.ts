@@ -74,15 +74,27 @@ export function createDockerEngineDeployClient(
                     NetworkMode: spec.network,
                 },
             };
-            const res = await engineFetch(
-                `/containers/create?name=${encodeURIComponent(spec.name)}`,
-                {
+            const attemptCreate = () =>
+                engineFetch(`/containers/create?name=${encodeURIComponent(spec.name)}`, {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify(payload),
                     signal,
-                },
-            );
+                });
+            let res = await attemptCreate();
+            if (res.status === 404) {
+                // Image is not in the local Engine cache yet: pull via /images/create and retry.
+                const pull = await engineFetch(
+                    `/images/create?fromImage=${encodeURIComponent(spec.image)}`,
+                    { method: "POST", signal },
+                );
+                if (!pull.ok) {
+                    throw new Error(`Docker image pull failed (${pull.status}).`);
+                }
+                // Drain the pull progress stream to wait until the image is fully pulled.
+                await pull.text();
+                res = await attemptCreate();
+            }
             if (res.status === 201 || res.status === 409) return;
             throw new Error(`Docker container create failed (${res.status}).`);
         },

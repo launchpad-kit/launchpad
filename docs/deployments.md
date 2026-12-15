@@ -2,9 +2,9 @@
 
 For an instance operator or automation with an API key. Deployments are **off by default**. They need
 the controller, router, and worker configured as in [install](install.md) (step 6), and a
-[backup/restore rehearsal](restore.md). Static deployments run with **0 containers** directly from `BlobStore`;
-dynamic `workerd` and scale-to-zero `container` units can be composed behind the same hostname via a
-multi-unit `DeploymentManifest`.
+[backup/restore rehearsal](restore.md). Static deployments run with **0 containers** directly from `BlobStore`. The worker and router also
+include pluggable `workerd` and scale-to-zero `container` runtimes dispatched from persisted
+`deployment_unit` rows; the current HTTP/CLI shorthand creates a single static `web` unit by default.
 
 ## Model
 

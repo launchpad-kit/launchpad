@@ -31,7 +31,8 @@ The router is the single public apps data plane for both immutable deployment ho
 aliases. Each deployment's immutable `DeploymentManifest` is stored in SQLite (`SCHEMA_VERSION = 2`)
 and dispatched through `RuntimeAdapterRegistry` (`static` directly from `/data/blobs` or S3/RustFS,
 optional `workerd` via `LAUNCHPAD_WORKERD_URL`, optional `container` via `LAUNCHPAD_CONTAINER_ENGINE_URL`
-or `LAUNCHPAD_CONTAINER_ENGINE_SOCKET`). Deleting a deployment tombstones it in SQLite for an
+over the shared `apps` network; using `LAUNCHPAD_CONTAINER_ENGINE_SOCKET` requires a custom Compose
+override that mounts the socket and forwards the variable). Deleting a deployment tombstones it in SQLite for an
 immediate fixed `404`. No service in `docker-compose.yaml` mounts the host Docker socket.
 
 Properties the file keeps (asserted by `tooling/compose-production.ts`): explicit

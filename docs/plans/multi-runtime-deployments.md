@@ -284,4 +284,4 @@ _Delivers arbitrary workloads (Node native, Python, Go, heavy jobs) composable w
 
 ## Status
 
-- **2026-12-15:** Phase 1 merged (PR #156). Phase 2 merged (PR #157). Phase 3 implemented (`container` runtime via direct Docker/Podman Engine HTTP API, single-flight scale-to-zero `ContainerRuntimeAdapter`, reference-counted idle reaper, `ContainerDeployer`, and full 3-unit hybrid worked example verification). Ready for PR 3.
+- **2026-12-15:** Phase 1 merged (PR #156). Phase 2 merged (PR #157). Phase 3 implemented (`container` runtime via direct Docker/Podman Engine HTTP API, single-flight scale-to-zero `ContainerRuntimeAdapter`, stream-aware idle reaper with restart reconciliation, `ContainerDeployer` with pull-on-missing, and unit-level 3-unit hybrid worked-example verification in `container-adapter.spec.ts`; live Docker Engine restart & restore rehearsal remains pending in Step 3.3).

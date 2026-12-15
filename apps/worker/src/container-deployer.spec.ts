@@ -127,4 +127,48 @@ describe("ContainerDeployer", () => {
         expect(await deployer.inspect(zeroTarget, new AbortController().signal)).toBe("missing");
         expect(await deployer.inspect(alwaysTarget, new AbortController().signal)).toBe("missing");
     });
+
+    it("pulls an uncached digest-pinned image on 404 before retrying container creation", async () => {
+        const cachedImages = new Set<string>();
+        const calls: string[] = [];
+        const engine = createDockerEngineDeployClient({
+            fetch: (async (input: URL | RequestInfo, init?: RequestInit) => {
+                const url = new URL(input.toString());
+                calls.push(`${init?.method} ${url.pathname}${url.search}`);
+                if (url.pathname === "/v1.45/containers/create") {
+                    const body = JSON.parse(String(init?.body)) as { Image: string };
+                    if (!cachedImages.has(body.Image)) {
+                        return new Response("No such image", { status: 404 });
+                    }
+                    return Response.json({ Id: "created" }, { status: 201 });
+                }
+                if (url.pathname === "/v1.45/images/create") {
+                    cachedImages.add(url.searchParams.get("fromImage")!);
+                    return new Response('{"status":"Downloaded"}\n', { status: 200 });
+                }
+                return new Response(null, { status: 404 });
+            }) as typeof globalThis.fetch,
+        });
+
+        await engine.createContainer(
+            {
+                name: "lp-c-pull-test",
+                image: PINNED,
+                port: 8080,
+                env: {},
+                network: "launchpad-apps",
+                memoryBytes: 64 * 1024 * 1024,
+                nanoCpus: 500_000_000,
+                pidsLimit: 256,
+                readonlyRootfs: true,
+            },
+            new AbortController().signal,
+        );
+
+        expect(calls).toEqual([
+            "POST /v1.45/containers/create?name=lp-c-pull-test",
+            `POST /v1.45/images/create?fromImage=${encodeURIComponent(PINNED)}`,
+            "POST /v1.45/containers/create?name=lp-c-pull-test",
+        ]);
+    });
 });
