@@ -239,6 +239,81 @@ export function parseAliasConfig(env: Env): AliasSettings {
     return { enabled: true, aliasTemplate, maxAliasesPerApp, maxAliases };
 }
 
+export const DEFAULT_RETENTION_SWEEP_INTERVAL_SECONDS = 300;
+export const MIN_RETENTION_SWEEP_INTERVAL_SECONDS = 10;
+export const MAX_RETENTION_SWEEP_INTERVAL_SECONDS = DAY;
+export const DEFAULT_ARTIFACT_RETENTION_SECONDS = 7 * DAY;
+export const MIN_ARTIFACT_RETENTION_SECONDS = 3600;
+export const MAX_ARTIFACT_RETENTION_SECONDS = 90 * DAY;
+
+export interface RetentionConfig {
+    enabled: true;
+    sweepIntervalSeconds: number;
+    rollbackRetentionSeconds: number;
+    artifactRetentionSeconds: number;
+}
+
+export type RetentionSettings = RetentionConfig | { enabled: false };
+
+// Scheduled retention expiry and artifact GC settings for the worker. Separate from explicit
+// deletion (`LAUNCHPAD_DEPLOYMENTS=on`) so manual deletion still works while automatic expiry
+// stays off by default.
+export function parseRetentionConfig(env: Env): RetentionSettings {
+    const deployments = parseDeploymentConfig(env);
+    const switchValue = env.LAUNCHPAD_RETENTION_EXPIRY;
+    if (switchValue === undefined || switchValue === "" || switchValue === "off") {
+        return { enabled: false };
+    }
+    if (switchValue !== "on") {
+        throw new Error('LAUNCHPAD_RETENTION_EXPIRY must be "on" or "off".');
+    }
+    if (!deployments.enabled) {
+        throw new Error("LAUNCHPAD_RETENTION_EXPIRY=on needs LAUNCHPAD_DEPLOYMENTS=on.");
+    }
+    const durationInRange = (
+        name: string,
+        fallback: number,
+        min: number,
+        max: number,
+        rangeText: string,
+    ) => {
+        const raw = env[name];
+        if (raw === undefined || raw === "") return fallback;
+        const seconds = parseDuration(raw);
+        if (seconds === null || seconds < min || seconds > max) {
+            throw new Error(`${name} must be a duration from ${rangeText}.`);
+        }
+        return seconds;
+    };
+    const sweepIntervalSeconds = durationInRange(
+        "LAUNCHPAD_RETENTION_SWEEP_INTERVAL",
+        DEFAULT_RETENTION_SWEEP_INTERVAL_SECONDS,
+        MIN_RETENTION_SWEEP_INTERVAL_SECONDS,
+        MAX_RETENTION_SWEEP_INTERVAL_SECONDS,
+        "10s to 24h",
+    );
+    const rollbackRetentionSeconds = durationInRange(
+        "LAUNCHPAD_ROLLBACK_RETENTION",
+        7 * DAY,
+        1,
+        30 * DAY,
+        "1s to 30d",
+    );
+    const artifactRetentionSeconds = durationInRange(
+        "LAUNCHPAD_ARTIFACT_RETENTION",
+        DEFAULT_ARTIFACT_RETENTION_SECONDS,
+        MIN_ARTIFACT_RETENTION_SECONDS,
+        MAX_ARTIFACT_RETENTION_SECONDS,
+        "1h to 90d",
+    );
+    return {
+        enabled: true,
+        sweepIntervalSeconds,
+        rollbackRetentionSeconds,
+        artifactRetentionSeconds,
+    };
+}
+
 export function parseAppRoutingConfig(env: Env): AppRoutingSettings {
     if (env.LAUNCHPAD_APPS_DOMAIN === undefined || env.LAUNCHPAD_APPS_DOMAIN === "") {
         return { enabled: false };

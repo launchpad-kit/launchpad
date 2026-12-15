@@ -4,17 +4,23 @@ import path from "node:path";
 import { createDatabase } from "@launchpad-kit/database";
 import {
     artifactLimitsFromEnv,
+    collectArtifacts,
+    DeploymentRecoveryError,
+    enqueueExpiredDeployments,
     loadSecretsKeyring,
     parseAliasConfig,
     parseAppRoutingConfig,
     beatHeartbeat,
     parseDeploymentConfig,
     parseHeartbeatConfig,
+    parseRetentionConfig,
     pruneHeartbeats,
     readDecryptedUnitEnv,
+    recoverInterruptedCollections,
     resolveLimits,
     startHeartbeat,
     stopHeartbeat,
+    sweepOrphanArtifactFiles,
 } from "@launchpad-kit/services";
 import { workDeployments } from "./deployment-worker";
 import { createHeartbeat } from "./heartbeat";
@@ -130,6 +136,32 @@ async function main() {
         const promotionPorts = parseAliasConfig(process.env).enabled
             ? createPromotionPorts({ settings: routing })
             : undefined;
+        const retentionConfig = parseRetentionConfig(process.env);
+        const retention = retentionConfig.enabled
+            ? {
+                  intervalMs: retentionConfig.sweepIntervalSeconds * 1000,
+                  sweep: async () => {
+                      const { queued } = await enqueueExpiredDeployments(db, {
+                          dataDir,
+                          rollbackRetentionSeconds: retentionConfig.rollbackRetentionSeconds,
+                      });
+                      const { collected } = await collectArtifacts(db, {
+                          dataDir,
+                          retentionSeconds: retentionConfig.artifactRetentionSeconds,
+                      });
+                      const { removed, restored } = await sweepOrphanArtifactFiles(db, {
+                          dataDir,
+                          retentionSeconds: retentionConfig.artifactRetentionSeconds,
+                      });
+                      return {
+                          expiredQueued: queued.length,
+                          artifactsCollected: collected.length,
+                          orphanFilesRemoved: removed,
+                          orphanFilesRestored: restored,
+                      };
+                  },
+              }
+            : undefined;
         const identity = { name: owner, runId, beatSeconds: heartbeatConfig.beatSeconds };
         const heartbeat = createHeartbeat({
             intervalMs: heartbeatConfig.beatSeconds * 1000,
@@ -151,6 +183,20 @@ async function main() {
                     message: "LAUNCHPAD_WORKER_ID is deprecated; use LAUNCHPAD_WORKER_NAME.",
                 });
             }
+            if (retentionConfig.enabled) {
+                try {
+                    const { restored } = await recoverInterruptedCollections(db, { dataDir });
+                    if (restored > 0) {
+                        log({ event: "artifact-collections-recovered", restored });
+                    }
+                } catch (error) {
+                    if (error instanceof DeploymentRecoveryError) {
+                        log({ event: "deployment-recovery-blocked" });
+                    } else {
+                        throw error;
+                    }
+                }
+            }
             heartbeat.start();
             await workDeployments({
                 db,
@@ -159,6 +205,7 @@ async function main() {
                 ports,
                 deletionPorts,
                 promotionPorts,
+                retention,
                 shutdown: shutdown.signal,
                 markHealthy,
                 log,

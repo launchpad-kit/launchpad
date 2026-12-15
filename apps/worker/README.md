@@ -12,6 +12,8 @@ Once units are prepared, the worker publishes the immutable `DeploymentManifest`
 
 For queued deletions, the worker runs `unpublish` (tombstoning the deployment in `apps/router` for an immediate fixed `404`) followed by `remove-units` (cleaning up `BlobStore` prefixes, `workerd` registrations, and containers).
 
+When `LAUNCHPAD_RETENTION_EXPIRY=on` is set (off by default), the worker recovers any interrupted artifact collections at startup and runs a periodic sweep (`LAUNCHPAD_RETENTION_SWEEP_INTERVAL`, default `5m`) that queues `reason: "expired"` deletions for finished, unpinned deployments past `max(preview_expires_at, last_unpinned_at + LAUNCHPAD_ROLLBACK_RETENTION)` and runs artifact GC (`collectArtifacts` + `sweepOrphanArtifactFiles`) using `LAUNCHPAD_ARTIFACT_RETENTION` (default `7d`).
+
 Run enabled workers under a supervisor that restarts them on failure. If a database operation stalls past the worker's deadline, the worker cancels dispatch, closes its PostgreSQL connections, and exits nonzero. Restarting never replays an unconfirmed remote effect.
 
 ## Run it on the host

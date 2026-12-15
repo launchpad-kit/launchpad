@@ -16,7 +16,7 @@ deployment; quotas limit apps and retained deployments (`LAUNCHPAD_MAX_APPS`,
 `LAUNCHPAD_MAX_DEPLOYMENTS_PER_APP`, `LAUNCHPAD_MAX_DEPLOYMENTS`). Aliases can be created
 (`POST /apps/{appId}/aliases` with `{"slug":"prod"}`, `app:alias:manage`, needs `LAUNCHPAD_ALIASES=on`)
 and then pointed at any succeeded deployment of the same app (see [Promote](#promote-an-alias)).
-Automatic expiry is not built: nothing deletes a deployment unless you ask.
+Automatic expiry is **off by default** (`LAUNCHPAD_RETENTION_EXPIRY=off`), so manual deletion works independently while scheduled cleanup is disabled. Setting `LAUNCHPAD_RETENTION_EXPIRY=on` on the worker enables periodic sweeps (`LAUNCHPAD_RETENTION_SWEEP_INTERVAL`, default `5m`) that queue deletion (`reason = expired`) for finished, unpinned deployments past `max(preview_expires_at, last_unpinned_at + LAUNCHPAD_ROLLBACK_RETENTION)` and collect eligible artifact archives past `LAUNCHPAD_ARTIFACT_RETENTION` (default `7d`). Any alias or open promotion operation pins its possible targets regardless of an earlier preview deadline.
 
 Keys need `app:read`, `app:deploy`, `app:delete`, `app:promote` or `app:alias:manage`. An owner or
 admin who signed in within the last 15 minutes can issue the key in the organization dashboard or through

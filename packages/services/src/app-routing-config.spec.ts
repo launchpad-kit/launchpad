@@ -3,6 +3,7 @@ import {
     assertCurrentSettings,
     parseAliasConfig,
     parseAppRoutingConfig,
+    parseRetentionConfig,
 } from "./app-routing-config";
 
 const valid = {
@@ -276,5 +277,68 @@ describe("parseAliasConfig", () => {
         expect(bad({ LAUNCHPAD_ALIAS_HOSTNAME_TEMPLATE: "no-placeholders" })).toThrow(
             "LAUNCHPAD_ALIAS_HOSTNAME_TEMPLATE",
         );
+    });
+});
+
+describe("parseRetentionConfig", () => {
+    const on = {
+        LAUNCHPAD_DEPLOYMENTS: "on",
+        LAUNCHPAD_BASE_URL: "https://control.example.com",
+        LAUNCHPAD_APPS_DOMAIN: "sites.example.net",
+    };
+
+    it("is off by default and ignores retention durations while off", () => {
+        expect(parseRetentionConfig(on)).toEqual({ enabled: false });
+        expect(
+            parseRetentionConfig({
+                ...on,
+                LAUNCHPAD_RETENTION_EXPIRY: "off",
+                LAUNCHPAD_RETENTION_SWEEP_INTERVAL: "invalid",
+            }),
+        ).toEqual({ enabled: false });
+        expect(() => parseRetentionConfig({ ...on, LAUNCHPAD_RETENTION_EXPIRY: "yes" })).toThrow(
+            /"on" or "off"/,
+        );
+    });
+
+    it("needs deployments to be on", () => {
+        expect(() =>
+            parseRetentionConfig({
+                ...on,
+                LAUNCHPAD_DEPLOYMENTS: "off",
+                LAUNCHPAD_RETENTION_EXPIRY: "on",
+            }),
+        ).toThrow("needs LAUNCHPAD_DEPLOYMENTS=on");
+    });
+
+    it("applies defaults and validates sweep, rollback, and artifact retention bounds", () => {
+        expect(parseRetentionConfig({ ...on, LAUNCHPAD_RETENTION_EXPIRY: "on" })).toEqual({
+            enabled: true,
+            sweepIntervalSeconds: 300,
+            rollbackRetentionSeconds: 7 * 86_400,
+            artifactRetentionSeconds: 7 * 86_400,
+        });
+        expect(
+            parseRetentionConfig({
+                ...on,
+                LAUNCHPAD_RETENTION_EXPIRY: "on",
+                LAUNCHPAD_RETENTION_SWEEP_INTERVAL: "30s",
+                LAUNCHPAD_ROLLBACK_RETENTION: "2d",
+                LAUNCHPAD_ARTIFACT_RETENTION: "12h",
+            }),
+        ).toEqual({
+            enabled: true,
+            sweepIntervalSeconds: 30,
+            rollbackRetentionSeconds: 2 * 86_400,
+            artifactRetentionSeconds: 12 * 3600,
+        });
+        const bad = (extra: Record<string, string>) => () =>
+            parseRetentionConfig({ ...on, LAUNCHPAD_RETENTION_EXPIRY: "on", ...extra });
+        expect(bad({ LAUNCHPAD_RETENTION_SWEEP_INTERVAL: "5s" })).toThrow("10s to 24h");
+        expect(bad({ LAUNCHPAD_RETENTION_SWEEP_INTERVAL: "25h" })).toThrow("10s to 24h");
+        expect(bad({ LAUNCHPAD_ROLLBACK_RETENTION: "0d" })).toThrow("1s to 30d");
+        expect(bad({ LAUNCHPAD_ROLLBACK_RETENTION: "31d" })).toThrow("1s to 30d");
+        expect(bad({ LAUNCHPAD_ARTIFACT_RETENTION: "30m" })).toThrow("1h to 90d");
+        expect(bad({ LAUNCHPAD_ARTIFACT_RETENTION: "91d" })).toThrow("1h to 90d");
     });
 });
