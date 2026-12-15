@@ -1,3 +1,4 @@
+import { deploymentManifestSchema, type DeploymentManifest } from "@launchpad-kit/contracts";
 import { z } from "zod";
 
 export type RouterErrorCode = "invalid" | "unauthorized" | "conflict" | "unavailable";
@@ -49,7 +50,30 @@ const generation = z
 export const authoritySchema = z.strictObject({ epoch: uuid, token });
 export const authenticationSchema = authoritySchema.extend({ instanceId: uuid });
 export const storeOptionsSchema = z.strictObject({ instanceId: uuid, appsDomain: hostnameSchema });
-export const deploymentSchema = z.strictObject({ deploymentId: uuid, hostname: hostnameSchema });
+export const deploymentSchema = z
+    .strictObject({
+        deploymentId: uuid,
+        hostname: hostnameSchema,
+        manifest: deploymentManifestSchema.optional(),
+    })
+    .refine(
+        (value) =>
+            value.manifest === undefined ||
+            (value.manifest.deploymentId === value.deploymentId &&
+                value.manifest.hostname === value.hostname),
+        { message: "Deployment manifest identity must match deploymentId and hostname." },
+    );
+export const deploymentTombstoneSchema = z.strictObject({ deploymentId: uuid });
+export const deploymentTombstoneResultSchema = z.strictObject({
+    deploymentId: uuid,
+    state: z.literal("tombstoned"),
+});
+export const deploymentRecordSchema = z.strictObject({
+    deploymentId: uuid,
+    hostname: hostnameSchema,
+    state: z.enum(["active", "tombstoned"]),
+    manifest: deploymentManifestSchema.nullable(),
+});
 export const routeWriteSchema = z.strictObject({
     aliasId: uuid,
     hostname: hostnameSchema,
@@ -65,9 +89,13 @@ export const pageSchema = z.strictObject({
 export type AuthorityInput = z.infer<typeof authoritySchema>;
 export type StoreOptions = z.infer<typeof storeOptionsSchema>;
 export type DeploymentTarget = z.infer<typeof deploymentSchema>;
+export type DeploymentTombstoneResult = z.infer<typeof deploymentTombstoneResultSchema>;
+export type DeploymentRecord = z.infer<typeof deploymentRecordSchema>;
+export type { DeploymentManifest };
 export type RouteWrite = z.infer<typeof routeWriteSchema>;
+const routeTargetSchema = z.strictObject({ deploymentId: uuid, hostname: hostnameSchema });
 const routeRecordSchema = routeWriteSchema.omit({ targetDeploymentId: true }).extend({
-    target: deploymentSchema.nullable(),
+    target: routeTargetSchema.nullable(),
 });
 export const routeObservationSchema = z.strictObject({
     instanceId: uuid,

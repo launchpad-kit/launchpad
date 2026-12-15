@@ -269,7 +269,7 @@ describe("private router control client", () => {
             .fn<Send>()
             .mockResolvedValueOnce(Response.json(good))
             .mockResolvedValueOnce(
-                new Response(JSON.stringify(good) + " ".repeat(8192), {
+                new Response(JSON.stringify(good) + " ".repeat(65_536), {
                     headers: { "content-type": "application/json" },
                 }),
             )

@@ -1,8 +1,8 @@
 {
-    "name": "@launchpad-kit/dokku",
+    "name": "@launchpad-kit/blob-store",
     "version": "0.1.0-rc.2",
     "private": true,
-    "description": "Typed, allowlisted Dokku operations over pinned SSH",
+    "description": "Minimal BlobStore abstraction with local filesystem and S3-compatible (RustFS) adapters",
     "type": "module",
     "exports": {
         ".": {
@@ -20,8 +20,9 @@
     "scripts": {
         "build": "vite build",
         "check:types": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
-        "test:unit": "vitest run --config vitest.config.unit.ts"
+        "test:unit": "bun --bun vitest run --config vitest.config.unit.ts"
     },
+    "dependencies": {},
     "devDependencies": {
         "@launchpad-kit/tsconfig": "workspace:^",
         "@launchpad-kit/vite-config": "workspace:^",

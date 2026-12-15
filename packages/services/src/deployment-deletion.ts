@@ -1,4 +1,5 @@
-import type { Database } from "@launchpad-kit/database";
+import { deploymentManifestSchema, type DeploymentManifest } from "@launchpad-kit/contracts";
+import type { Database, DeletionStep } from "@launchpad-kit/database";
 import { type ExpressionBuilder, type Kysely, sql } from "kysely";
 import { finishShutdownIfDone } from "./app-shutdown";
 import { requireDeploymentsOn, type AppDeps } from "./apps";
@@ -10,14 +11,18 @@ import { isDeploymentPinned } from "./pins";
 import { recordAudit, requireMembership } from "./organizations";
 
 type Db = Kysely<Database>;
-type DeletionStep = "destroy" | "images";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RETRY_DELAY_MS = 30_000;
 const databaseNow = sql<Date>`clock_timestamp()`;
 const leaseDeadline = sql<Date>`clock_timestamp() + (${DEPLOYMENT_LEASE_MS} * interval '1 millisecond')`;
 const retryDeadline = sql<Date>`clock_timestamp() + (${RETRY_DELAY_MS} * interval '1 millisecond')`;
-const previousStep = { destroy: null, images: "destroy" } as const;
+const previousStep: Record<DeletionStep, DeletionStep | null> = {
+    destroy: null,
+    images: "destroy",
+    unpublish: null,
+    "remove-units": "unpublish",
+};
 
 // The documented order for anything that can release a pin: app row, then deployment row, then
 // operation rows (docs/design/deployment-modes.md). Heartbeats and plain step intent touch only
@@ -162,7 +167,7 @@ export async function claimDeletion(db: Db, dataDir: string, owner: string) {
             if (!appRow) continue;
             const deployment = await trx
                 .selectFrom("deployment")
-                .select(["id", "organization_id", "app_name", "step_done"])
+                .select(["id", "organization_id", "app_name", "hostname", "step_done", "manifest"])
                 .where("id", "=", listed.deployment_id)
                 .forUpdate()
                 .skipLocked()
@@ -178,8 +183,8 @@ export async function claimDeletion(db: Db, dataDir: string, owner: string) {
                 .skipLocked()
                 .executeTakeFirst();
             if (!candidate) continue;
-            // A pending destroy may or may not have happened. Image removal can be repeated.
-            if (candidate.step_pending === "destroy") {
+            // A pending destroy/unpublish may or may not have happened.
+            if (candidate.step_pending === "destroy" || candidate.step_pending === "unpublish") {
                 await trx
                     .updateTable("deployment_deletion_operation")
                     .set({
@@ -217,6 +222,12 @@ export async function claimDeletion(db: Db, dataDir: string, owner: string) {
                 .where("id", "=", candidate.id)
                 .returningAll()
                 .executeTakeFirstOrThrow();
+            const parsedManifest = deployment.manifest
+                ? deploymentManifestSchema.safeParse(deployment.manifest)
+                : null;
+            const manifest: DeploymentManifest | null = parsedManifest?.success
+                ? parsedManifest.data
+                : null;
             return {
                 kind: "claimed",
                 token: {
@@ -228,7 +239,8 @@ export async function claimDeletion(db: Db, dataDir: string, owner: string) {
                 deletion: {
                     deploymentId: deployment.id,
                     appName: deployment.app_name,
-                    // A name that was already taken was never this deployment's app.
+                    hostname: deployment.hostname,
+                    manifest,
                     ownsRemoteApp: deployment.step_done !== null,
                     stepDone: operation.step_done,
                 },
@@ -320,7 +332,7 @@ export function completeDeletionStep(
     token: DeletionClaimToken,
     step: DeletionStep,
 ) {
-    const last = step === "images";
+    const last = step === "images" || step === "remove-units";
     return withLockedClaim(db, dataDir, token, last, async (trx, update) => {
         const row = await update
             .set({
@@ -349,6 +361,11 @@ export function completeDeletionStep(
                 .where("id", "=", row.deployment_id)
                 .forUpdate()
                 .executeTakeFirstOrThrow();
+            await trx
+                .updateTable("deployment_unit")
+                .set({ status: "removed", updated_at: databaseNow })
+                .where("deployment_id", "=", deployment.id)
+                .execute();
             await trx
                 .updateTable("deployment")
                 .set({ desired_state: "deleted", deleted_at: databaseNow, updated_at: databaseNow })

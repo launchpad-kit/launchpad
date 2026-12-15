@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/omni-oss/json-schemas/refs/heads/main/project.json
-name: "@launchpad-kit/dokku"
+name: "@launchpad-kit/blob-store"
 
 extends:
   - "@workspace/omni/presets/ts-vite-lib.omni.yaml"

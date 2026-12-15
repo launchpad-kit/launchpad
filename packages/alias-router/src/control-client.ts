@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import {
     authenticationSchema,
     deploymentSchema,
+    deploymentTombstoneResultSchema,
+    deploymentTombstoneSchema,
     hostnameSchema,
     routeObservationSchema,
     routePageSchema,
@@ -32,7 +34,7 @@ export class RouterControlError extends Error {
     }
 }
 
-const MAX_REPLY_BYTES = 8192;
+const MAX_REPLY_BYTES = 65_536;
 // A page of the route inventory carries up to LIST_PAGE_ROUTES records.
 const MAX_LIST_REPLY_BYTES = 1024 * 1024;
 const LIST_PAGE_ROUTES = 500;
@@ -215,6 +217,18 @@ export function createRouterControlClient(options: {
                 result.deploymentId !== target.deploymentId ||
                 result.hostname !== target.hostname
             ) {
+                throw new RouterControlError("uncertain");
+            }
+            return result;
+        },
+        async tombstoneDeployment(deploymentId: string, signal?: AbortSignal) {
+            const parsed = checked(deploymentTombstoneSchema, { deploymentId }, "not-sent");
+            const result = checked(
+                deploymentTombstoneResultSchema,
+                await call(`v1/deployments/${parsed.deploymentId}/tombstone`, {}, signal),
+                "uncertain",
+            );
+            if (result.deploymentId !== parsed.deploymentId || result.state !== "tombstoned") {
                 throw new RouterControlError("uncertain");
             }
             return result;

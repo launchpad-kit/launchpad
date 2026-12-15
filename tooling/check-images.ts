@@ -394,16 +394,6 @@ async function main() {
             if (workerHealth !== "healthy") await Bun.sleep(1000);
         }
         if (workerHealth !== "healthy") fail(`the worker's healthcheck says "${workerHealth}"`);
-        for (const command of [
-            ["docker", "--version"],
-            ["ssh", "-V"],
-        ]) {
-            if (
-                (await docker(["exec", workerName, ...command], { allowFailure: true })).code !== 0
-            ) {
-                fail(`the worker image cannot run ${command.join(" ")}`);
-            }
-        }
         const workerUid = (await docker(["exec", workerName, "id", "-u"])).out;
         if (workerUid !== "10001") fail(`the worker runs as uid ${workerUid}`);
         const asked = Date.now();

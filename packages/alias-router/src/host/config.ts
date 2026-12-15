@@ -1,3 +1,5 @@
+import path from "node:path";
+import { parseBlobStoreConfig, type BlobStoreConfig } from "@launchpad-kit/blob-store";
 import { hostnameSchema } from "../protocol";
 import {
     DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
@@ -27,14 +29,15 @@ export interface RouterHostConfig {
     stateFile: string;
     instanceId: string;
     appsDomain: string;
-    // Matches the generated deployment hostnames forwarded to the Dokku upstream.
+    // Matches the generated deployment hostnames (optional legacy fallback when upstreamOrigin is set).
     deploymentHostname: DeploymentHostnameMatcher;
     control: Listen;
     data: Listen;
     controlPrivateNetwork: boolean;
     controlTls?: ControlTls | null;
-    upstreamOrigin: URL;
-    upstreamCaFile: string | null;
+    upstreamOrigin?: URL | null;
+    upstreamCaFile?: string | null;
+    blobStore?: BlobStoreConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -126,26 +129,29 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
     ) {
         throw new Error("The control and data listeners must not share an address.");
     }
-    let origin: URL;
-    try {
-        origin = new URL(required(env, "LAUNCHPAD_APPS_PROXY_URL"));
-    } catch {
-        throw new Error("LAUNCHPAD_APPS_PROXY_URL must be an http or https URL.");
-    }
-    if (
-        !["http:", "https:"].includes(origin.protocol) ||
-        origin.username ||
-        origin.password ||
-        origin.search ||
-        origin.hash ||
-        origin.pathname !== "/"
-    ) {
-        throw new Error(
-            "LAUNCHPAD_APPS_PROXY_URL must be an http(s) origin with no path, credentials, query or fragment.",
-        );
+    const rawProxy = env.LAUNCHPAD_APPS_PROXY_URL;
+    let origin: URL | null = null;
+    if (rawProxy !== undefined && rawProxy !== "") {
+        try {
+            origin = new URL(rawProxy);
+        } catch {
+            throw new Error("LAUNCHPAD_APPS_PROXY_URL must be an http or https URL.");
+        }
+        if (
+            !["http:", "https:"].includes(origin.protocol) ||
+            origin.username ||
+            origin.password ||
+            origin.search ||
+            origin.hash ||
+            origin.pathname !== "/"
+        ) {
+            throw new Error(
+                "LAUNCHPAD_APPS_PROXY_URL must be an http(s) origin with no path, credentials, query or fragment.",
+            );
+        }
     }
     const ca = env.LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE;
-    if (ca !== undefined && ca !== "" && origin.protocol !== "https:") {
+    if (ca !== undefined && ca !== "" && origin?.protocol !== "https:") {
         throw new Error("LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE only applies to an https upstream.");
     }
     const tlsNames = [
@@ -175,11 +181,13 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
             serverName,
         };
     }
+    const stateFile = absolutePath(
+        "LAUNCHPAD_ROUTER_STATE_FILE",
+        required(env, "LAUNCHPAD_ROUTER_STATE_FILE"),
+    );
+    const blobStore = parseBlobStoreConfig(env, path.dirname(stateFile));
     return {
-        stateFile: absolutePath(
-            "LAUNCHPAD_ROUTER_STATE_FILE",
-            required(env, "LAUNCHPAD_ROUTER_STATE_FILE"),
-        ),
+        stateFile,
         instanceId,
         appsDomain,
         deploymentHostname,
@@ -189,5 +197,6 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
         controlTls,
         upstreamOrigin: origin,
         upstreamCaFile: ca ? absolutePath("LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE", ca) : null,
+        blobStore,
     };
 }

@@ -53,7 +53,7 @@ describe("parseRouterHostConfig", () => {
             controlPrivateNetwork: false,
             upstreamCaFile: null,
         });
-        expect(config.upstreamOrigin.origin).toBe("http://dokku");
+        expect(config.upstreamOrigin?.origin).toBe("http://dokku");
         expect(config.deploymentHostname.source).toBe("{slug}-{id}-deploy,{slug}-{id}-preview");
         for (const suffix of ["deploy", "preview"]) {
             expect(
@@ -88,9 +88,18 @@ describe("parseRouterHostConfig", () => {
         ).toThrow("LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE");
     });
 
-    it.each(Object.keys(valid))("requires %s", (name) => {
-        expect(() => parseRouterHostConfig({ ...valid, [name]: undefined })).toThrow(name);
-        expect(() => parseRouterHostConfig({ ...valid, [name]: "" })).toThrow(name);
+    it.each(Object.keys(valid).filter((k) => k !== "LAUNCHPAD_APPS_PROXY_URL"))(
+        "requires %s",
+        (name) => {
+            expect(() => parseRouterHostConfig({ ...valid, [name]: undefined })).toThrow(name);
+            expect(() => parseRouterHostConfig({ ...valid, [name]: "" })).toThrow(name);
+        },
+    );
+
+    it("allows omitting LAUNCHPAD_APPS_PROXY_URL when serving from BlobStore", () => {
+        const config = parseRouterHostConfig({ ...valid, LAUNCHPAD_APPS_PROXY_URL: undefined });
+        expect(config.upstreamOrigin).toBeNull();
+        expect(config.blobStore).toEqual({ kind: "fs", rootDir: "/state/blobs" });
     });
 
     it("refuses a non-loopback control listener unless a private network is confirmed", () => {

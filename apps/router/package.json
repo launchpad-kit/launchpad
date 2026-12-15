@@ -13,6 +13,7 @@
     "dependencies": {
         "@commander-js/extra-typings": "catalog:",
         "@launchpad-kit/alias-router": "workspace:^",
+        "@launchpad-kit/blob-store": "workspace:^",
         "@launchpad-kit/database": "workspace:^",
         "commander": "catalog:"
     },

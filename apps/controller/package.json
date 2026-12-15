@@ -20,7 +20,6 @@
         "@launchpad-kit/auth": "workspace:^",
         "@launchpad-kit/contracts": "workspace:^",
         "@launchpad-kit/database": "workspace:^",
-        "@launchpad-kit/dokku": "workspace:^",
         "@launchpad-kit/services": "workspace:^",
         "@tanstack/react-router": "catalog:",
         "@tanstack/react-start": "catalog:",

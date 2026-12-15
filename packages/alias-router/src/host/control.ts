@@ -2,7 +2,7 @@ import { RouterError, hostnameSchema } from "../protocol";
 import type { RouterStore } from "../store";
 import { errorName, errorStatus, json } from "./http";
 
-export const MAX_CONTROL_BODY_BYTES = 8192;
+export const MAX_CONTROL_BODY_BYTES = 65_536;
 
 const BEARER = /^Bearer ([0-9a-f]{64})$/;
 const CONTENT_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
@@ -84,6 +84,21 @@ export function createControlHandler(store: RouterStore): (request: Request) => 
             if (path === "/v1/deployments") {
                 if (request.method !== "POST") return NOT_ALLOWED("POST");
                 return json(200, store.registerDeployment(writer, await readBody(request)));
+            }
+            const tombstone = /^\/v1\/deployments\/([^/]+)\/tombstone$/.exec(path);
+            if (tombstone) {
+                if (request.method !== "POST") return NOT_ALLOWED("POST");
+                return json(200, store.tombstoneDeployment(writer, { deploymentId: tombstone[1] }));
+            }
+            const deploymentByHost = /^\/v1\/deployments\/([^/]+)$/.exec(path);
+            if (deploymentByHost) {
+                if (request.method !== "GET") return NOT_ALLOWED("GET");
+                if (!hostnameSchema.safeParse(deploymentByHost[1]).success) {
+                    throw new RouterError("invalid");
+                }
+                return json(200, {
+                    deployment: store.readDeploymentByHostname(deploymentByHost[1]),
+                });
             }
             if (path === "/v1/routes") {
                 if (request.method === "POST") {

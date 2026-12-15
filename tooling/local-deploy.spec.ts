@@ -2,7 +2,8 @@ import { describe, expect, it } from "bun:test";
 import path from "node:path";
 import { opaqueId } from "../packages/services/src/ids";
 import { parseAliasConfig } from "../packages/services/src/app-routing-config";
-import { imageTagFor as workerImageTagFor } from "../apps/worker/src/template";
+import { compactId } from "../apps/worker/src/runtime-deployer";
+const workerImageTagFor = (deploymentId: string) => `launchpad/site:${compactId(deploymentId)}`;
 import { assertProduction, interpolate, loadRaw } from "./compose-production";
 import {
     appsNetwork,

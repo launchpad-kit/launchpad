@@ -61,13 +61,22 @@ describe("parseAppRoutingConfig", () => {
         expect(config.enabled && config.aliasTemplate.source).toBe("{slug}-{id}-view");
     });
 
-    it.each(Object.keys(valid).filter((name) => name !== "LAUNCHPAD_APPS_DOMAIN"))(
-        "requires %s once the domain is set",
-        (name) => {
-            expect(() => parseAppRoutingConfig({ ...valid, [name]: undefined })).toThrow(name);
-            expect(() => parseAppRoutingConfig({ ...valid, [name]: "" })).toThrow(name);
-        },
-    );
+    it.each(
+        Object.keys(valid).filter(
+            (name) => name !== "LAUNCHPAD_APPS_DOMAIN" && name !== "LAUNCHPAD_APPS_PROXY_URL",
+        ),
+    )("requires %s once the domain is set", (name) => {
+        expect(() => parseAppRoutingConfig({ ...valid, [name]: undefined })).toThrow(name);
+        expect(() => parseAppRoutingConfig({ ...valid, [name]: "" })).toThrow(name);
+    });
+
+    it("defaults appsProxyUrl to aliasProbeUrl when LAUNCHPAD_APPS_PROXY_URL is omitted", () => {
+        const config = parseAppRoutingConfig({ ...valid, LAUNCHPAD_APPS_PROXY_URL: undefined });
+        expect(config.enabled).toBe(true);
+        if (config.enabled) {
+            expect(config.appsProxyUrl.href).toBe(config.aliasProbeUrl.href);
+        }
+    });
 
     it("requires the apps domain to be a different registrable domain from the management origin", () => {
         const base = (LAUNCHPAD_BASE_URL: string, LAUNCHPAD_APPS_DOMAIN: string) =>

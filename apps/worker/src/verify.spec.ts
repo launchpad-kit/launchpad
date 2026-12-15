@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { compactId } from "./template";
+import { compactId } from "./runtime-deployer";
 import { parseProxyUrl, probe } from "./verify";
 
 const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";

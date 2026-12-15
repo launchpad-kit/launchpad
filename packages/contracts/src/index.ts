@@ -416,3 +416,65 @@ export const keyInfoSchema = z.strictObject({
 });
 
 export const okSchema = z.strictObject({ ok: z.literal(true) });
+
+export const UNIT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+export const unitNameSchema = z.string().regex(UNIT_NAME_PATTERN);
+
+export const RUNTIME_KINDS = ["static", "workerd", "container"] as const;
+export const runtimeKindSchema = z.enum(RUNTIME_KINDS);
+export type RuntimeKind = z.infer<typeof runtimeKindSchema>;
+
+export const staticUnitTargetSchema = z.strictObject({
+    runtime: z.literal("static"),
+    prefix: z
+        .string()
+        .min(1)
+        .max(256)
+        .refine(
+            (value) =>
+                value.endsWith("/") &&
+                !value.startsWith("/") &&
+                !value.includes("\0") &&
+                !value.includes("\\") &&
+                !value.split("/").includes(".."),
+        ),
+    spa: z.boolean(),
+});
+export type StaticUnitTarget = z.infer<typeof staticUnitTargetSchema>;
+
+export const unitTargetSchema = z.discriminatedUnion("runtime", [staticUnitTargetSchema]);
+export type UnitTarget = z.infer<typeof unitTargetSchema>;
+
+export const routeRuleSchema = z.discriminatedUnion("type", [
+    z.strictObject({
+        type: z.literal("prefix"),
+        path: z.string().regex(/^\/(?:[^\s?#]*)?$/),
+        unit: unitNameSchema,
+        stripPrefix: z.boolean().optional(),
+    }),
+    z.strictObject({
+        type: z.literal("filesystem"),
+        unit: unitNameSchema,
+    }),
+    z.strictObject({
+        type: z.literal("fallback"),
+        unit: unitNameSchema,
+    }),
+]);
+export type RouteRule = z.infer<typeof routeRuleSchema>;
+
+export const deploymentManifestSchema = z
+    .strictObject({
+        version: z.literal(1),
+        deploymentId: z.uuid(),
+        hostname: z.string().min(1).max(253),
+        units: z.record(unitNameSchema, unitTargetSchema),
+        routes: z.array(routeRuleSchema).min(1).max(64),
+    })
+    .refine((manifest) => Object.keys(manifest.units).length >= 1, {
+        message: "A deployment manifest must define at least one unit.",
+    })
+    .refine((manifest) => manifest.routes.every((route) => route.unit in manifest.units), {
+        message: "Every route rule must reference a defined unit.",
+    });
+export type DeploymentManifest = z.infer<typeof deploymentManifestSchema>;

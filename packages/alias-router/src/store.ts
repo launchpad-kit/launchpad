@@ -5,13 +5,17 @@ import {
     authenticationSchema,
     authoritySchema,
     deploymentSchema,
+    deploymentTombstoneSchema,
     hostnameSchema,
     pageSchema,
     parse,
     RouterError,
     routeWriteSchema,
     storeOptionsSchema,
+    type DeploymentManifest,
+    type DeploymentRecord,
     type DeploymentTarget,
+    type DeploymentTombstoneResult,
     type RouteObservation,
     type RoutePage,
     type RouteRecord,
@@ -44,6 +48,24 @@ interface OperationRow {
 interface RouteRow extends OperationRow {
     target_hostname: string | null;
 }
+
+interface DeploymentRow {
+    deployment_id: string;
+    hostname: string;
+    state: "active" | "tombstoned";
+    manifest: string | null;
+}
+
+function deploymentRecord(row: DeploymentRow): DeploymentRecord {
+    return {
+        deploymentId: row.deployment_id,
+        hostname: row.hostname,
+        state: row.state,
+        manifest: row.manifest === null ? null : (JSON.parse(row.manifest) as DeploymentManifest),
+    };
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const digest = (token: string) => createHash("sha256").update(token).digest();
 function configure(db: Database): void {
@@ -310,15 +332,83 @@ export class RouterStore {
 
     registerDeployment(writer: AuthenticatedWriter, input: unknown): DeploymentTarget {
         const target = parse(deploymentSchema, input);
+        const manifestJson = target.manifest === undefined ? null : JSON.stringify(target.manifest);
         return this.#mutate(writer, () => {
             this.#reserve("deployment", target.deploymentId, target.hostname);
+            const existing = this.#db
+                .query<DeploymentRow, [string]>(
+                    "SELECT deployment_id,hostname,state,manifest FROM deployment WHERE deployment_id=?",
+                )
+                .get(target.deploymentId);
+            if (existing) {
+                if (existing.state === "tombstoned" || existing.hostname !== target.hostname) {
+                    throw new RouterError("conflict");
+                }
+                if (manifestJson !== null) {
+                    if (existing.manifest !== null && existing.manifest !== manifestJson) {
+                        throw new RouterError("conflict");
+                    }
+                    if (existing.manifest === null) {
+                        this.#db
+                            .query("UPDATE deployment SET manifest=? WHERE deployment_id=?")
+                            .run(manifestJson, target.deploymentId);
+                    }
+                }
+                return target;
+            }
             this.#db
                 .query(
-                    "INSERT INTO deployment(deployment_id,hostname) VALUES(?,?) ON CONFLICT(deployment_id) DO NOTHING",
+                    "INSERT INTO deployment(deployment_id,hostname,manifest,state) VALUES(?,?,?,'active')",
                 )
-                .run(target.deploymentId, target.hostname);
+                .run(target.deploymentId, target.hostname, manifestJson);
             return target;
         });
+    }
+
+    tombstoneDeployment(writer: AuthenticatedWriter, input: unknown): DeploymentTombstoneResult {
+        const { deploymentId } = parse(deploymentTombstoneSchema, input);
+        return this.#mutate(writer, () => {
+            this.#db
+                .query(
+                    "UPDATE deployment SET state='tombstoned', manifest=NULL WHERE deployment_id=?",
+                )
+                .run(deploymentId);
+            return { deploymentId, state: "tombstoned" as const };
+        });
+    }
+
+    readDeploymentByHostname(input: unknown): DeploymentRecord | null {
+        const hostname = parse(hostnameSchema, input);
+        return this.#checked(() =>
+            this.#db
+                .transaction(() => {
+                    const row = this.#db
+                        .query<DeploymentRow, [string]>(
+                            "SELECT deployment_id,hostname,state,manifest FROM deployment WHERE hostname=?",
+                        )
+                        .get(hostname);
+                    this.#files.captureSidecars();
+                    return row ? deploymentRecord(row) : null;
+                })
+                .deferred(),
+        );
+    }
+
+    readDeploymentById(deploymentId: string): DeploymentRecord | null {
+        if (!UUID_PATTERN.test(deploymentId)) throw new RouterError("invalid");
+        return this.#checked(() =>
+            this.#db
+                .transaction(() => {
+                    const row = this.#db
+                        .query<DeploymentRow, [string]>(
+                            "SELECT deployment_id,hostname,state,manifest FROM deployment WHERE deployment_id=?",
+                        )
+                        .get(deploymentId);
+                    this.#files.captureSidecars();
+                    return row ? deploymentRecord(row) : null;
+                })
+                .deferred(),
+        );
     }
 
     replaceRoute(writer: AuthenticatedWriter, input: unknown): RouteObservation {

@@ -1,3 +1,4 @@
+import { deploymentManifestSchema, type DeploymentManifest } from "@launchpad-kit/contracts";
 import { setTimeout as delay } from "node:timers/promises";
 import type { createDatabase } from "@launchpad-kit/database";
 import {
@@ -21,10 +22,24 @@ import {
     stopDeploymentStep,
 } from "@launchpad-kit/services";
 import { DeadlineExceeded, withinDeadline } from "./deadline";
-import { runDeletion, type DeletionRunnerPorts } from "./deletion-runner";
-import { runDeployment, type DeploymentRunnerPorts } from "./deployment-runner";
+import { runDeletion, type DeletionRunnerPorts, type RunnerDeletionStep } from "./deletion-runner";
+import {
+    runDeployment,
+    type DeploymentRunnerPorts,
+    type RunnerDeploymentStep,
+} from "./deployment-runner";
 import { runPromotion, type PromotionRunnerPorts } from "./promotion-runner";
-import { imageTagFor } from "./template";
+
+function toRunnerDeploymentStep(step: string | null): RunnerDeploymentStep | null {
+    if (step === "prepare" || step === "publish" || step === "verify") return step;
+    return null;
+}
+
+function toRunnerDeletionStep(step: string | null): RunnerDeletionStep | null {
+    if (step === "unpublish" || step === "remove-units") return step;
+    if (step === "destroy") return "unpublish";
+    return null;
+}
 
 export async function workDeployments({
     db,
@@ -80,11 +95,11 @@ export async function workDeployments({
         const { token, deletion } = claim;
         const status = await runDeletion(
             {
+                deploymentId: deletion.deploymentId,
                 appName: deletion.appName,
-                imageTag: imageTagFor(deletion.deploymentId),
-                ownsRemoteApp: deletion.ownsRemoteApp,
+                manifest: deletion.manifest,
             },
-            { stepDone: deletion.stepDone },
+            { stepDone: toRunnerDeletionStep(deletion.stepDone) },
             {
                 begin: (step) => database(() => beginDeletionStep(db, dataDir, token, step)),
                 complete: (step) => database(() => completeDeletionStep(db, dataDir, token, step)),
@@ -181,6 +196,12 @@ export async function workDeployments({
             if (signal.aborted) break;
             if (claim.kind === "claimed") {
                 const { deployment: row, token, storageKey } = claim;
+                const parsedManifest = row.manifest
+                    ? deploymentManifestSchema.safeParse(row.manifest)
+                    : null;
+                const manifest: DeploymentManifest | null = parsedManifest?.success
+                    ? parsedManifest.data
+                    : null;
                 const status = await runDeployment(
                     {
                         deploymentId: row.id,
@@ -190,11 +211,8 @@ export async function workDeployments({
                         storageKey,
                     },
                     {
-                        stepDone: row.step_done,
-                        image:
-                            row.image_tag && row.image_id
-                                ? { imageTag: row.image_tag, imageId: row.image_id }
-                                : null,
+                        stepDone: toRunnerDeploymentStep(row.step_done),
+                        manifest,
                     },
                     {
                         begin: (step) =>

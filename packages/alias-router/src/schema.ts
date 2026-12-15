@@ -1,5 +1,5 @@
 // Router-local state only. These are not Launchpad application database migrations.
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const REQUIRED_TABLES = [
     "epoch",
     "metadata",
@@ -32,6 +32,8 @@ CREATE TABLE deployment (
     deployment_id TEXT PRIMARY KEY,
     hostname TEXT NOT NULL UNIQUE,
     kind TEXT NOT NULL DEFAULT 'deployment' CHECK(kind='deployment'),
+    manifest TEXT,
+    state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','tombstoned')),
     FOREIGN KEY(hostname,kind,deployment_id) REFERENCES reservation(hostname,kind,owner_id)
 ) STRICT;
 CREATE TABLE operation (

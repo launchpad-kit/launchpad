@@ -1,3 +1,4 @@
+import { deploymentManifestSchema, type DeploymentManifest } from "@launchpad-kit/contracts";
 import type { Database, DeploymentStatus, DeploymentStep } from "@launchpad-kit/database";
 import { type Kysely, sql } from "kysely";
 import { withModelMutation } from "./deployment-recovery";
@@ -14,18 +15,22 @@ const runnable = [
 export const DEPLOYMENT_LEASE_MS = 300_000;
 const leaseDeadline = sql<Date>`clock_timestamp() + (${DEPLOYMENT_LEASE_MS} * interval '1 millisecond')`;
 const databaseNow = sql<Date>`clock_timestamp()`;
-const previousStep = {
-    app: null,
-    build: "app",
-    configure: "build",
-    load: "configure",
-    verify: "load",
-} as const satisfies Record<DeploymentStep, DeploymentStep | null>;
+const previousSteps: Record<DeploymentStep, readonly (DeploymentStep | null)[]> = {
+    app: [null],
+    build: ["app"],
+    configure: ["build"],
+    load: ["configure"],
+    prepare: [null],
+    publish: ["prepare"],
+    verify: ["publish", "load"],
+};
 const stepStatus = {
     app: "preparing",
     build: "building",
     configure: "deploying",
     load: "deploying",
+    prepare: "preparing",
+    publish: "deploying",
     verify: "verifying",
 } as const satisfies Record<DeploymentStep, DeploymentStatus>;
 
@@ -184,12 +189,18 @@ export function beginDeploymentStep(
     token: DeploymentClaimToken,
     step: DeploymentStep,
 ) {
-    const previous = previousStep[step];
+    const allowedPrevious = previousSteps[step];
     return withLockedClaim(db, dataDir, token, async (trx, update) => {
         const row = await update
             .set({ status: stepStatus[step], step_pending: step, updated_at: databaseNow })
             .where("step_pending", "is", null)
-            .where("step_done", previous === null ? "is" : "=", previous)
+            .where((eb) =>
+                eb.or(
+                    allowedPrevious.map((prev) =>
+                        prev === null ? eb("step_done", "is", null) : eb("step_done", "=", prev),
+                    ),
+                ),
+            )
             .returningAll()
             .executeTakeFirst();
         if (!row) return null;
@@ -198,9 +209,10 @@ export function beginDeploymentStep(
     });
 }
 
-type StepCompletion =
-    | { step: Exclude<DeploymentStep, "build"> }
-    | { step: "build"; imageTag: string; imageId: string };
+export type StepCompletion =
+    | { step: Exclude<DeploymentStep, "build" | "prepare"> }
+    | { step: "build"; imageTag: string; imageId: string }
+    | { step: "prepare"; manifest: DeploymentManifest };
 
 export function completeDeploymentStep(
     db: Db,
@@ -215,6 +227,16 @@ export function completeDeploymentStep(
     ) {
         throw new Error("Image tag does not belong to this deployment.");
     }
+    let validatedManifest: DeploymentManifest | undefined;
+    if (step === "prepare") {
+        const parsed = deploymentManifestSchema.safeParse(completion.manifest);
+        if (!parsed.success || parsed.data.deploymentId !== token.id) {
+            throw new Error(
+                "Deployment manifest is invalid or does not belong to this deployment.",
+            );
+        }
+        validatedManifest = parsed.data;
+    }
     const verified = step === "verify";
     return withLockedClaim(db, dataDir, token, async (trx, update) => {
         const row = await update
@@ -224,6 +246,9 @@ export function completeDeploymentStep(
                 updated_at: databaseNow,
                 ...(step === "build"
                     ? { image_tag: completion.imageTag, image_id: completion.imageId }
+                    : {}),
+                ...(validatedManifest
+                    ? { manifest: sql`${JSON.stringify(validatedManifest)}::jsonb` }
                     : {}),
                 ...(verified
                     ? {
@@ -238,6 +263,30 @@ export function completeDeploymentStep(
             .returningAll()
             .executeTakeFirst();
         if (!row) return null;
+        if (validatedManifest) {
+            for (const [unitName, target] of Object.entries(validatedManifest.units)) {
+                await trx
+                    .insertInto("deployment_unit")
+                    .values({
+                        organization_id: row.organization_id,
+                        deployment_id: row.id,
+                        name: unitName,
+                        runtime: target.runtime,
+                        artifact_id: row.artifact_id,
+                        spec: sql`${JSON.stringify({ spa: target.runtime === "static" ? target.spa : false })}::jsonb`,
+                        target_ref: sql`${JSON.stringify(target)}::jsonb`,
+                        status: "prepared",
+                    })
+                    .onConflict((oc) =>
+                        oc.columns(["deployment_id", "name"]).doUpdateSet({
+                            target_ref: sql`${JSON.stringify(target)}::jsonb`,
+                            status: "prepared",
+                            updated_at: databaseNow,
+                        }),
+                    )
+                    .execute();
+            }
+        }
         await appendDeploymentEvent(
             trx,
             row,

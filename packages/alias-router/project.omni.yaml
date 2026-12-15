@@ -6,6 +6,8 @@ extends:
 
 dependencies:
   append:
+    - "@launchpad-kit/blob-store"
+    - "@launchpad-kit/contracts"
     - "@launchpad-kit/tsconfig"
     - "@launchpad-kit/vite-config"
     - "@launchpad-kit/vitest-config"

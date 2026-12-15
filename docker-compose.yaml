@@ -1,7 +1,6 @@
-# Production-shaped Launchpad stack: PostgreSQL, controller, worker, Dokku, the alias router and an
-# opt-in admin service. Exercised once on a disposable host with deployments on and aliases off
-# (docs/plans/evidence/p7-compose-20261121/); see docs/production-compose.md, "What is not
-# production-ready", for what remains unproven.
+# Production-shaped Launchpad stack: PostgreSQL, controller, worker, router and an
+# opt-in admin service. Static deployments are served directly from BlobStore by the router
+# with zero per-deployment containers and no Docker socket mount.
 #
 #   docker compose --env-file docker-compose.env -f docker-compose.yaml config --quiet
 #
@@ -11,9 +10,9 @@
 #
 # Rules this file keeps (asserted by tooling/compose-production.ts):
 # - no `env_file`: every service gets an allowlisted `environment`, secrets are `${VAR:?}`;
-# - the database sits on an internal network and nothing but the controller, Dokku SSH, Dokku HTTP(S)
-#   and the router's data plane is published, all on loopback by default;
-# - the worker and Dokku hold the host Docker socket, which is root-equivalent on that host;
+# - the database sits on an internal network and nothing but the controller and the router's data
+#   plane is published, all on loopback by default;
+# - no service mounts the host Docker socket;
 # - the admin service is in a profile, has no restart policy and is never started by `up`.
 
 name: launchpad-production
@@ -32,6 +31,11 @@ x-shared-settings: &shared-settings
   LAUNCHPAD_APPS_DOMAIN: ${LAUNCHPAD_APPS_DOMAIN:?set the apps domain (a different registrable domain)}
   LAUNCHPAD_DEPLOYMENTS: ${LAUNCHPAD_DEPLOYMENTS:-off}
   LAUNCHPAD_ALIASES: ${LAUNCHPAD_ALIASES:-off}
+  LAUNCHPAD_BLOB_STORE: ${LAUNCHPAD_BLOB_STORE:-fs}
+  LAUNCHPAD_S3_ENDPOINT: ${LAUNCHPAD_S3_ENDPOINT:-}
+  LAUNCHPAD_S3_BUCKET: ${LAUNCHPAD_S3_BUCKET:-}
+  LAUNCHPAD_S3_REGION: ${LAUNCHPAD_S3_REGION:-}
+  LAUNCHPAD_S3_FORCE_PATH_STYLE: ${LAUNCHPAD_S3_FORCE_PATH_STYLE:-}
   LAUNCHPAD_MAX_UPLOAD_BYTES: ${LAUNCHPAD_MAX_UPLOAD_BYTES:-}
   LAUNCHPAD_MAX_EXPANDED_BYTES: ${LAUNCHPAD_MAX_EXPANDED_BYTES:-}
   LAUNCHPAD_MAX_ARCHIVE_ENTRIES: ${LAUNCHPAD_MAX_ARCHIVE_ENTRIES:-}
@@ -49,21 +53,13 @@ x-shared-settings: &shared-settings
   LAUNCHPAD_MAX_ALIASES: ${LAUNCHPAD_MAX_ALIASES:-}
   LAUNCHPAD_ALIAS_HOSTNAME_TEMPLATE: ${LAUNCHPAD_ALIAS_HOSTNAME_TEMPLATE:-}
   LAUNCHPAD_ROLLBACK_RETENTION: ${LAUNCHPAD_ROLLBACK_RETENTION:-}
-  # The controller reports a worker as stale after this long without a heartbeat, the worker
-  # refuses a beat interval it is too short for: both must see one value.
   LAUNCHPAD_WORKER_STALE_AFTER: ${LAUNCHPAD_WORKER_STALE_AFTER:-}
 
 x-database-url: &database-url postgresql://launchpad:${POSTGRES_PASSWORD:?set a URL-safe database password}@postgres:5432/launchpad
 
-# What the worker and the admin both need to reach Dokku and the router (paths are inside the
+# What the worker and the admin both need to reach the router (paths are inside the
 # container; the files are mounted read-only below).
 x-remote-settings: &remote-settings
-  DOKKU_SSH_HOST: dokku
-  DOKKU_SSH_PORT: "22"
-  DOKKU_SSH_USER: dokku
-  DOKKU_SSH_KEY_PATH: /credentials/dokku/id_ed25519
-  DOKKU_SSH_KNOWN_HOSTS_PATH: /credentials/dokku/known_hosts
-  LAUNCHPAD_APPS_PROXY_URL: http://dokku:80
   LAUNCHPAD_ALIAS_INSTANCE_ID: ${LAUNCHPAD_ALIAS_INSTANCE_ID:?set the router instance UUID}
   LAUNCHPAD_ALIAS_CONTROL_URL: https://router:3081
   LAUNCHPAD_ALIAS_CONTROL_CA_FILE: /tls/control-ca.pem
@@ -74,28 +70,8 @@ x-remote-settings: &remote-settings
 x-hardening: &hardening
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
-  # Verified 2026-11-23 for the four Launchpad services (docs/production-compose.md, "Hardening"):
-  # state lives in volumes, and /tmp holds only the worker's health marker. The worker's build
-  # scratch is under /data, not /tmp. Dokku and PostgreSQL write to their own trees and are not
-  # read-only here.
   read_only: true
   tmpfs: ["/tmp:size=64m"]
-
-x-dokku-key: &dokku-key
-  type: bind
-  source: ${LAUNCHPAD_DOKKU_SSH_KEY_FILE:?set the host path of the worker's Dokku SSH private key}
-  target: /credentials/dokku/id_ed25519
-  read_only: true
-  bind:
-    create_host_path: false
-
-x-dokku-known-hosts: &dokku-known-hosts
-  type: bind
-  source: ${LAUNCHPAD_DOKKU_KNOWN_HOSTS_FILE:?set the host path of the pinned Dokku known_hosts}
-  target: /credentials/dokku/known_hosts
-  read_only: true
-  bind:
-    create_host_path: false
 
 x-router-token: &router-token
   type: bind
@@ -166,10 +142,8 @@ services:
       LAUNCHPAD_PUBLIC_SIGNUP: "false"
       LAUNCHPAD_TRUSTED_PROXY: ${LAUNCHPAD_TRUSTED_PROXY:-false}
       LAUNCHPAD_API_DOCS: ${LAUNCHPAD_API_DOCS:-false}
-      # Empty means the defaults (10s and 4s); see docs/production-compose.md. Controller only.
       LAUNCHPAD_SCHEMA_CHECK_INTERVAL: ${LAUNCHPAD_SCHEMA_CHECK_INTERVAL:-}
       LAUNCHPAD_SCHEMA_CHECK_TIMEOUT: ${LAUNCHPAD_SCHEMA_CHECK_TIMEOUT:-}
-      # Empty means 90s: warn when a lease is this close to expiring with no live worker.
       LAUNCHPAD_LEASE_WARN_BEFORE: ${LAUNCHPAD_LEASE_WARN_BEFORE:-}
     ports:
       - "${CONTROLLER_BIND_IP:-127.0.0.1}:${CONTROLLER_HOST_PORT:-32180}:3000"
@@ -197,47 +171,28 @@ services:
       args:
         LAUNCHPAD_VERSION: ${LAUNCHPAD_VERSION:-unknown}
     image: ghcr.io/launchpad-kit/launchpad-worker:${LAUNCHPAD_IMAGE_TAG:?set LAUNCHPAD_IMAGE_TAG to the release version to run (for example 0.1.0), or to a local tag you built}
-    # No setting names the worker: its owner id is a fresh UUID per process. The stable service
-    # name and hostname identify it in logs.
     hostname: launchpad-worker
     restart: unless-stopped
-    mem_limit: 1g
+    mem_limit: 512m
     cpus: 1.0
     pids_limit: 256
     <<: *hardening
-    # Bounds the wait before Docker forces a stop; does not drain in-flight deployments.
     stop_grace_period: 25m
-    # Give the unprivileged user the Docker socket's group (root-equivalent access).
-    group_add:
-      - "${DOCKER_SOCKET_GID:?set the numeric group id of the Docker socket}"
     depends_on:
       postgres:
-        condition: service_healthy
-      dokku:
         condition: service_healthy
       router:
         condition: service_healthy
     environment:
       <<: [*shared-settings, *remote-settings]
       DATABASE_URL: *database-url
-      LAUNCHPAD_BASE_IMAGE: ${LAUNCHPAD_BASE_IMAGE:-nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10}
       LAUNCHPAD_WORKER_HEALTH_FILE: /tmp/launchpad-worker-health
-      # Empty means the container hostname (`launchpad-worker`); see docs/production-compose.md.
       LAUNCHPAD_WORKER_NAME: ${LAUNCHPAD_WORKER_NAME:-}
-      # Deprecated alias of LAUNCHPAD_WORKER_NAME; kept so installs that set it keep their name.
       LAUNCHPAD_WORKER_ID: ${LAUNCHPAD_WORKER_ID:-}
-      # Empty means the defaults: a beat every 15s, rows older than 7d removed.
       LAUNCHPAD_WORKER_HEARTBEAT_INTERVAL: ${LAUNCHPAD_WORKER_HEARTBEAT_INTERVAL:-}
       LAUNCHPAD_WORKER_PRUNE_AFTER: ${LAUNCHPAD_WORKER_PRUNE_AFTER:-}
     volumes:
       - launchpad-data:/data
-      - type: bind
-        source: ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}
-        target: /var/run/docker.sock
-        bind:
-          create_host_path: false
-      - *dokku-key
-      - *dokku-known-hosts
       - *router-token
       - *router-epoch
       - *router-ca
@@ -250,58 +205,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    logging: *logging
-
-  dokku:
-    build:
-      context: .
-      dockerfile: containers/dokku/Dockerfile
-      args:
-        DOKKU_VERSION: ${DOKKU_VERSION:-0.38.34}
-        LAUNCHPAD_VERSION: ${LAUNCHPAD_VERSION:-unknown}
-    image: ghcr.io/launchpad-kit/launchpad-dokku:${LAUNCHPAD_IMAGE_TAG:?set LAUNCHPAD_IMAGE_TAG to the release version to run (for example 0.1.0), or to a local tag you built}
-    restart: unless-stopped
-    mem_limit: 1g
-    cpus: 2.0
-    pids_limit: 1024
-    environment:
-      DOKKU_HOSTNAME: ${LAUNCHPAD_APPS_DOMAIN:?set the apps domain (a different registrable domain)}
-      # Host-visible paths of the bind below, so the host engine mounts the right sources.
-      DOKKU_HOST_ROOT: ${DOKKU_DATA_DIR:?set the absolute host directory for Dokku state}/home/dokku
-      DOKKU_LIB_HOST_ROOT: ${DOKKU_DATA_DIR}/var/lib/dokku
-    ports:
-      - "${DOKKU_SSH_BIND_IP:-127.0.0.1}:${DOKKU_SSH_HOST_PORT:-32222}:22"
-      - "${PREVIEW_BIND_IP:-127.0.0.1}:${PREVIEW_HTTP_HOST_PORT:-32181}:80"
-      - "${PREVIEW_BIND_IP:-127.0.0.1}:${PREVIEW_HTTPS_HOST_PORT:-32443}:443"
-    volumes:
-      - type: bind
-        source: ${DOKKU_DATA_DIR}
-        target: /mnt/dokku
-        bind:
-          create_host_path: false
-      # Grants Dokku host-level Docker control; trusted deployments only.
-      - type: bind
-        source: ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}
-        target: /var/run/docker.sock
-        bind:
-          create_host_path: false
-    # `backend` gives the worker and router the stable name `dokku`. `apps` is where Dokku puts
-    # the app containers it creates (`network:set --global initial-network`, a first-start step),
-    # so its nginx can reach them. Compose cannot attach a service to the engine's default
-    # bridge: it sends network-scoped aliases, which the engine rejects for that network.
-    networks: [backend, apps]
-    healthcheck:
-      # The host key survives in the state bind, so it alone does not prove the container has
-      # finished booting: also require nginx (the HTTP proxy) to listen.
-      test:
-        - CMD-SHELL
-        - test -s /etc/ssh/ssh_host_ed25519_key.pub && dokku version && ss -ltn | grep -q ':80 '
-      interval: 15s
-      timeout: 10s
-      retries: 6
-      # A container start installs packages and takes about a minute; the first start (an empty
-      # state directory) took about 4.5 minutes in the rehearsal.
-      start_period: 6m
     logging: *logging
 
   router:
@@ -317,13 +220,16 @@ services:
     pids_limit: 128
     <<: *hardening
     environment:
+      LAUNCHPAD_DATA_DIR: /data
+      LAUNCHPAD_BLOB_STORE: ${LAUNCHPAD_BLOB_STORE:-fs}
+      LAUNCHPAD_S3_ENDPOINT: ${LAUNCHPAD_S3_ENDPOINT:-}
+      LAUNCHPAD_S3_BUCKET: ${LAUNCHPAD_S3_BUCKET:-}
+      LAUNCHPAD_S3_REGION: ${LAUNCHPAD_S3_REGION:-}
+      LAUNCHPAD_S3_FORCE_PATH_STYLE: ${LAUNCHPAD_S3_FORCE_PATH_STYLE:-}
       LAUNCHPAD_ROUTER_STATE_FILE: /state/routes.sqlite
       LAUNCHPAD_ROUTER_INSTANCE_ID: ${LAUNCHPAD_ALIAS_INSTANCE_ID:?set the router instance UUID}
       LAUNCHPAD_APPS_DOMAIN: ${LAUNCHPAD_APPS_DOMAIN:?set the apps domain (a different registrable domain)}
-      # Same template as the controller and worker: the router forwards matching deployment
-      # (preview) hostnames to Dokku, in addition to its alias routes.
       LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE: ${LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE:-}
-      LAUNCHPAD_APPS_PROXY_URL: http://dokku:80
       LAUNCHPAD_ROUTER_CONTROL_LISTEN: 0.0.0.0:3081
       LAUNCHPAD_ROUTER_CONTROL_PRIVATE_NETWORK: "1"
       LAUNCHPAD_ROUTER_DATA_LISTEN: 0.0.0.0:3080
@@ -336,6 +242,7 @@ services:
       - "${PREVIEW_BIND_IP:-127.0.0.1}:${ROUTER_DATA_HOST_PORT:-32182}:3080"
     volumes:
       - router-state:/state
+      - launchpad-data:/data:ro
       - *router-ca
       - type: bind
         source: ${LAUNCHPAD_ROUTER_TLS_CERT_FILE:?set the host path of the router certificate chain (DNS router)}
@@ -388,8 +295,6 @@ services:
         target: /backups
         bind:
           create_host_path: false
-      - *dokku-key
-      - *dokku-known-hosts
       - *router-token
       - *router-epoch
       - *router-ca
@@ -407,7 +312,3 @@ networks:
   database:
     internal: true
   backend:
-  # Holds only Dokku and the app containers it creates. The fixed name is what Dokku's
-  # `initial-network` setting refers to, so it is not prefixed with the project name.
-  apps:
-    name: ${LAUNCHPAD_APPS_NETWORK:-launchpad-apps}

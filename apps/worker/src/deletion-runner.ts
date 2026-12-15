@@ -1,40 +1,38 @@
-import { DokkuError } from "@launchpad-kit/dokku";
+import { RouterControlError } from "@launchpad-kit/alias-router/control-client";
+import type { DeploymentManifest } from "@launchpad-kit/contracts";
 import { AuthorityLost, createLeaseGuard } from "./lease-guard";
 
-type Step = "destroy" | "images";
+export type RunnerDeletionStep = "unpublish" | "remove-units";
 type Outcome = "retry" | "reconciliation-needed";
 
 export interface DeletionStepStore {
-    begin(step: Step): Promise<unknown | null>;
-    complete(step: Step): Promise<unknown | null>;
-    stop(step: Step, outcome: Outcome): Promise<unknown | null>;
+    begin(step: RunnerDeletionStep): Promise<unknown | null>;
+    complete(step: RunnerDeletionStep): Promise<unknown | null>;
+    stop(step: RunnerDeletionStep, outcome: Outcome): Promise<unknown | null>;
     renew(): Promise<Date | null>;
 }
 
-// The vocabulary is exactly: does this app exist, destroy this app, remove this image tag.
 export interface DeletionRunnerPorts {
-    exists(app: string, signal: AbortSignal): Promise<boolean>;
-    destroy(app: string, signal: AbortSignal): Promise<void>;
-    removeImage(tag: string, signal: AbortSignal): Promise<void>;
+    unpublish(deploymentId: string, signal: AbortSignal): Promise<void>;
+    removeUnits(context: DeletionContext, signal: AbortSignal): Promise<void>;
 }
 
 export interface DeletionContext {
+    deploymentId: string;
     appName: string;
-    imageTag: string;
-    // False when the app name was never created by this deployment: it is not ours to destroy.
-    ownsRemoteApp: boolean;
+    manifest: DeploymentManifest | null;
 }
 
 function neverSent(error: unknown) {
     return (
-        error instanceof DokkuError &&
-        ["invalid-argument", "trust", "not-started"].includes(error.kind)
+        error instanceof RouterControlError &&
+        (error.kind === "not-sent" || error.kind === "rejected")
     );
 }
 
 export async function runDeletion(
     context: DeletionContext,
-    resume: { stepDone: Step | null },
+    resume: { stepDone: RunnerDeletionStep | null },
     store: DeletionStepStore,
     ports: DeletionRunnerPorts,
     shutdown: AbortSignal,
@@ -42,55 +40,31 @@ export async function runDeletion(
     const guard = createLeaseGuard(() => store.renew(), shutdown);
     const { signal, dispatch } = guard;
 
-    // A step that did not reach a remote effect is retried after a delay. One that may have is
-    // held: an observed absence after a destroy is the only proof it finished.
-    async function stop(step: Step, outcome: Outcome) {
+    async function stop(step: RunnerDeletionStep, outcome: Outcome) {
         return (await store.stop(step, outcome)) ? outcome : "authority-lost";
     }
 
     try {
         if (resume.stepDone === null) {
-            let present = false;
-            if (context.ownsRemoteApp) {
-                try {
-                    present = await dispatch((effect) => ports.exists(context.appName, effect));
-                } catch (error) {
-                    if (error instanceof AuthorityLost || signal.aborted) return "authority-lost";
-                    return stop("destroy", "retry");
-                }
+            if (signal.aborted || !(await store.begin("unpublish"))) return "authority-lost";
+            try {
+                await dispatch((effect) => ports.unpublish(context.deploymentId, effect));
+            } catch (error) {
+                if (error instanceof AuthorityLost || signal.aborted) return "authority-lost";
+                return stop("unpublish", neverSent(error) ? "retry" : "reconciliation-needed");
             }
-            if (present) {
-                if (signal.aborted || !(await store.begin("destroy"))) return "authority-lost";
-                try {
-                    await dispatch((effect) => ports.destroy(context.appName, effect));
-                } catch (error) {
-                    if (error instanceof AuthorityLost || signal.aborted) return "authority-lost";
-                    return stop("destroy", neverSent(error) ? "retry" : "reconciliation-needed");
-                }
-                // The destroy was sent, so nothing short of an observed absence settles it.
-                try {
-                    if (await dispatch((effect) => ports.exists(context.appName, effect))) {
-                        return stop("destroy", "reconciliation-needed");
-                    }
-                } catch (error) {
-                    if (error instanceof AuthorityLost || signal.aborted) return "authority-lost";
-                    return stop("destroy", "reconciliation-needed");
-                }
-            } else if (signal.aborted || !(await store.begin("destroy"))) {
-                return "authority-lost";
-            }
-            if (!(await store.complete("destroy"))) return "authority-lost";
+            if (!(await store.complete("unpublish"))) return "authority-lost";
         }
 
-        if (signal.aborted || !(await store.begin("images"))) return "authority-lost";
+        if (signal.aborted || !(await store.begin("remove-units"))) return "authority-lost";
         try {
-            await dispatch((effect) => ports.removeImage(context.imageTag, effect));
+            await dispatch((effect) => ports.removeUnits(context, effect));
         } catch (error) {
             if (error instanceof AuthorityLost || signal.aborted) return "authority-lost";
-            // Removing an exact local tag can be repeated, so a failure only waits and retries.
-            return stop("images", "retry");
+            // Unit removal (BlobStore prefix deletion) is idempotent and safe to retry.
+            return stop("remove-units", "retry");
         }
-        return (await store.complete("images")) ? "succeeded" : "authority-lost";
+        return (await store.complete("remove-units")) ? "succeeded" : "authority-lost";
     } finally {
         await guard.close();
     }

@@ -23,17 +23,14 @@ describe("docker-compose.dev.yaml", () => {
     it("requires exactly the settings the tool generates", () => {
         expect(requiredVariables(loadDevRaw())).toEqual([
             "DEV_PROJECT",
-            "DOKKU_DATA_DIR",
             "LAUNCHPAD_ALIAS_INSTANCE_ID",
-            "LAUNCHPAD_APPS_DOMAIN",
             "POSTGRES_PASSWORD",
         ]);
     });
 
-    it("has exactly the five services and no controller or worker", () => {
+    it("has exactly the four services and no controller or worker", () => {
         expect(Object.keys(render().services).sort()).toEqual([
             "adminer",
-            "dokku",
             "mailpit",
             "postgres",
             "router",
@@ -43,7 +40,7 @@ describe("docker-compose.dev.yaml", () => {
     it("publishes only on loopback, with the default port block", () => {
         const model = render();
         const published = Object.values<any>(model.services).flatMap((s) => s.ports ?? []);
-        expect(published.length).toBe(8);
+        expect(published.length).toBe(6);
         for (const port of published) expect(String(port)).toStartWith("127.0.0.1:");
         expect(published).toContain("127.0.0.1:33183:3081");
     });
@@ -70,19 +67,18 @@ describe("docker-compose.dev.yaml", () => {
 
     it("tags the built images with the project and labels them", () => {
         const model = render();
-        expect(model.services.dokku.image).toBe("launchpad-dev-example/dokku:local");
         expect(model.services.router.image).toBe("launchpad-dev-example/router:local");
         expect(model.services.router.build.labels["com.launchpad.dev-project"]).toBe(
             "launchpad-dev-example",
         );
     });
 
-    it("keeps the Docker socket in Dokku only", () => {
+    it("mounts no Docker socket in any dev service", () => {
         const model = render();
         const holders = Object.entries<any>(model.services)
             .filter(([, s]) => JSON.stringify(s.volumes ?? []).includes("docker.sock"))
             .map(([name]) => name);
-        expect(holders).toEqual(["dokku"]);
+        expect(holders).toEqual([]);
         const mutated = structuredClone(model);
         mutated.services.router.volumes = [
             { type: "bind", source: "/var/run/docker.sock", target: "/var/run/docker.sock" },
@@ -140,20 +136,19 @@ describe("docker-compose.dev.yaml", () => {
         expect(assertDev(nonsense).join("\n")).toContain("not a byte size");
     });
 
-    it("keeps the PostgreSQL, Dokku and router parts equal to docker-compose.yaml", () => {
+    it("keeps the PostgreSQL and router parts equal to docker-compose.yaml", () => {
         const dev = render();
         const production = interpolate(loadRaw(), {
             ...Object.fromEntries(requiredVariables(loadRaw()).map((n) => [n, "x"])),
             LAUNCHPAD_APPS_DOMAIN: DEV_EXAMPLE.LAUNCHPAD_APPS_DOMAIN!,
-            DOKKU_DATA_DIR: DEV_EXAMPLE.DOKKU_DATA_DIR!,
             POSTGRES_PASSWORD: DEV_EXAMPLE.POSTGRES_PASSWORD!,
         });
         expect(assertMatchesProduction(dev, production)).toEqual([]);
         const drifted = structuredClone(dev);
-        drifted.services.dokku.healthcheck.start_period = "1m";
+        drifted.services.router.healthcheck.interval = "30s";
         drifted.services.postgres.image = "postgres:17-alpine";
         const found = assertMatchesProduction(drifted, production).join("\n");
-        expect(found).toContain("Dokku healthcheck");
+        expect(found).toContain("router healthcheck");
         expect(found).toContain("PostgreSQL image");
     });
 

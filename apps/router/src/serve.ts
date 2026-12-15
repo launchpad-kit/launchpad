@@ -2,11 +2,15 @@ import {
     createControlHandler,
     createDataHandler,
     createHttpUpstream,
+    createStaticRuntimeAdapter,
     openRouterState,
+    RuntimeAdapterRegistry,
     type RouterHostConfig,
 } from "@launchpad-kit/alias-router";
+import { createBlobStore, type BlobStore } from "@launchpad-kit/blob-store";
 import { acquireProcessLock } from "./lock";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { readOwnerFile } from "./secret";
 
 // Limits Bun.serve lets us set. It exposes neither a header-size limit, a header-read timeout nor a
@@ -14,8 +18,8 @@ import { readOwnerFile } from "./secret";
 // (recorded in the README and the plan).
 const CONTROL_IDLE_SECONDS = 10;
 const DATA_IDLE_SECONDS = 30;
-const CONTROL_MAX_BODY_BYTES = 16 * 1024;
-const DATA_MAX_BODY_BYTES = 1024; // GET, HEAD and OPTIONS only: no request body is ever used
+const CONTROL_MAX_BODY_BYTES = 128 * 1024;
+const DATA_MAX_BODY_BYTES = 10 * 1024 * 1024; // Per-runtime adapters enforce stricter body limits (static: 0 bytes)
 export const DRAIN_MS = 10_000;
 
 export interface RunningRouter {
@@ -36,7 +40,11 @@ export function startRouter(
         | "upstreamOrigin"
         | "upstreamCaFile"
         | "controlTls"
-    > & { deploymentHostname?: RouterHostConfig["deploymentHostname"] },
+        | "blobStore"
+    > & {
+        deploymentHostname?: RouterHostConfig["deploymentHostname"];
+        blobStoreInstance?: BlobStore;
+    },
 ): RunningRouter {
     const lock = acquireProcessLock(config.stateFile);
     const closers: (() => void)[] = [() => lock.release()];
@@ -55,12 +63,26 @@ export function startRouter(
             appsDomain: config.appsDomain,
         });
         closers.push(() => store.close());
-        const upstream = createHttpUpstream({
-            origin: config.upstreamOrigin,
-            ...(config.upstreamCaFile ? { caFile: config.upstreamCaFile } : {}),
-        });
+        const blobStore =
+            config.blobStoreInstance ??
+            createBlobStore(
+                config.blobStore ?? {
+                    kind: "fs",
+                    rootDir: path.join(path.dirname(config.stateFile), "blobs"),
+                },
+            );
+        const adapters = new RuntimeAdapterRegistry().register(
+            createStaticRuntimeAdapter(blobStore),
+        );
+        const upstream = config.upstreamOrigin
+            ? createHttpUpstream({
+                  origin: config.upstreamOrigin,
+                  ...(config.upstreamCaFile ? { caFile: config.upstreamCaFile } : {}),
+              })
+            : undefined;
         const control = createControlHandler(store);
         const data = createDataHandler(store, {
+            adapters,
             upstream,
             deploymentHostname: config.deploymentHostname,
         });

@@ -39,7 +39,15 @@ export async function reconcileDeployment(
             .executeTakeFirstOrThrow();
         const deployment = await trx
             .selectFrom("deployment")
-            .select(["id", "organization_id", "status", "image_tag", "image_id", "step_pending"])
+            .select([
+                "id",
+                "organization_id",
+                "status",
+                "image_tag",
+                "image_id",
+                "manifest",
+                "step_pending",
+            ])
             .where("id", "=", input.deploymentId)
             .forUpdate()
             .executeTakeFirstOrThrow();
@@ -67,7 +75,14 @@ export async function reconcileDeployment(
                 .set({
                     status: "queued",
                     step_pending: null,
-                    ...(input.outcome === "succeeded" ? { step_done: "destroy" as const } : {}),
+                    ...(input.outcome === "succeeded"
+                        ? {
+                              step_done:
+                                  operation.step_pending === "unpublish"
+                                      ? ("unpublish" as const)
+                                      : ("destroy" as const),
+                          }
+                        : {}),
                     failure_code: null,
                     failure_message: null,
                     lease_owner: null,
@@ -79,10 +94,10 @@ export async function reconcileDeployment(
         } else if (deployment.status === "reconciliation-needed") {
             kind = "deployment";
             if (input.outcome === "succeeded") {
-                if (!deployment.image_tag || !deployment.image_id) {
+                if (!deployment.manifest && (!deployment.image_tag || !deployment.image_id)) {
                     throw new ServiceError(
                         "conflict",
-                        "No image was recorded for this deployment, so it cannot be marked succeeded.",
+                        "No manifest or image was recorded for this deployment, so it cannot be marked succeeded.",
                     );
                 }
                 await trx
