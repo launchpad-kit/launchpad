@@ -1,7 +1,7 @@
 # Composable multi-runtime deployments and Dokku removal
 
 Date: 2026-12-15.
-Status: **proposed; awaiting review before implementation**.
+Status: **implemented (Phases 1–3)**.
 Related plan: `docs/plans/multi-runtime-deployments.md`.
 Related decision: `docs/decisions/deployment-alias-routing.md` (generation-checked alias routing invariants remain in force).
 

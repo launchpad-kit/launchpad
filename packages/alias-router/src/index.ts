@@ -46,6 +46,15 @@ export {
     type WorkerdRuntimeAdapterOptions,
 } from "./host/workerd-adapter";
 export {
+    createContainerRuntimeAdapter,
+    createDockerEngineLifecycleClient,
+    type ContainerEngineState,
+    type ContainerLifecycleClient,
+    type ContainerRuntimeAdapter,
+    type ContainerRuntimeAdapterOptions,
+    type DockerEngineLifecycleOptions,
+} from "./host/container-adapter";
+export {
     DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
     DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE,
     DeploymentTemplateError,

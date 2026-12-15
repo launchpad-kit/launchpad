@@ -24,6 +24,7 @@ import { createPromotionPorts } from "./promotion-ports";
 import { createDeployPorts } from "./ports";
 import { createStaticDeployer, RuntimeDeployerRegistry } from "./runtime-deployer";
 import { parseProxyUrl } from "./verify";
+import { createContainerDeployer, createDockerEngineDeployClient } from "./container-deployer";
 import { createWorkerdControlClient, createWorkerdDeployer } from "./workerd-deployer";
 import { workerNameFromEnv } from "./worker-id";
 
@@ -76,6 +77,24 @@ async function main() {
                     limits,
                     blobStore,
                     workerd,
+                    readUnitEnv: secretsKeyring
+                        ? (deploymentId, unitName) =>
+                              readDecryptedUnitEnv(db, deploymentId, unitName, secretsKeyring)
+                        : undefined,
+                }),
+            );
+        }
+        const containerEngineSocket = process.env.LAUNCHPAD_CONTAINER_ENGINE_SOCKET?.trim();
+        const containerEngineUrl = process.env.LAUNCHPAD_CONTAINER_ENGINE_URL?.trim();
+        if (containerEngineSocket || containerEngineUrl) {
+            const engine = createDockerEngineDeployClient({
+                ...(containerEngineSocket ? { socketPath: containerEngineSocket } : {}),
+                ...(containerEngineUrl ? { baseUrl: new URL(containerEngineUrl) } : {}),
+            });
+            deployers.register(
+                createContainerDeployer({
+                    engine,
+                    network: process.env.LAUNCHPAD_APPS_NETWORK?.trim() || "launchpad-apps",
                     readUnitEnv: secretsKeyring
                         ? (deploymentId, unitName) =>
                               readDecryptedUnitEnv(db, deploymentId, unitName, secretsKeyring)

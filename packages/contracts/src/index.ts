@@ -472,9 +472,24 @@ export const workerdUnitTargetSchema = z.strictObject({
 });
 export type WorkerdUnitTarget = z.infer<typeof workerdUnitTargetSchema>;
 
+export const containerUnitTargetSchema = z.strictObject({
+    runtime: z.literal("container"),
+    containerName: z.string().regex(/^lp-c-[a-z0-9][a-z0-9-]{0,57}$/),
+    image: z.string().min(1).max(256),
+    port: z.number().int().min(1).max(65_535),
+    scale: z.enum(["zero", "always"]),
+    idleTimeoutMs: z.number().int().min(1000).max(86_400_000).default(300_000),
+    healthPath: z
+        .string()
+        .regex(/^\/[^\s?#]*$/)
+        .default("/"),
+});
+export type ContainerUnitTarget = z.infer<typeof containerUnitTargetSchema>;
+
 export const unitTargetSchema = z.discriminatedUnion("runtime", [
     staticUnitTargetSchema,
     workerdUnitTargetSchema,
+    containerUnitTargetSchema,
 ]);
 export type UnitTarget = z.infer<typeof unitTargetSchema>;
 
@@ -554,6 +569,19 @@ export const multiUnitConfigSchema = z
                         .string()
                         .regex(/^\d{4}-\d{2}-\d{2}$/)
                         .default("2026-12-01"),
+                }),
+                z.strictObject({
+                    runtime: z.literal("container"),
+                    image: z.string().min(1).max(256),
+                    port: z.number().int().min(1).max(65_535).default(8080),
+                    scale: z.enum(["zero", "always"]).default("zero"),
+                    idleTimeoutMs: z.number().int().min(1000).max(86_400_000).default(300_000),
+                    healthPath: z
+                        .string()
+                        .regex(/^\/[^\s?#]*$/)
+                        .default("/"),
+                    memoryMb: z.number().int().min(32).max(16_384).default(256),
+                    cpus: z.number().min(0.1).max(16).default(0.5),
                 }),
             ]),
         ),

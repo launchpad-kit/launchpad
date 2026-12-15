@@ -1,6 +1,8 @@
 import {
+    createContainerRuntimeAdapter,
     createControlHandler,
     createDataHandler,
+    createDockerEngineLifecycleClient,
     createHttpUpstream,
     createStaticRuntimeAdapter,
     createWorkerdRuntimeAdapter,
@@ -41,6 +43,8 @@ export function startRouter(
         | "upstreamOrigin"
         | "upstreamCaFile"
         | "workerdOrigin"
+        | "containerEngineSocket"
+        | "containerEngineUrl"
         | "controlTls"
         | "blobStore"
     > & {
@@ -78,6 +82,20 @@ export function startRouter(
         );
         if (config.workerdOrigin) {
             adapters.register(createWorkerdRuntimeAdapter({ origin: config.workerdOrigin }));
+        }
+        if (config.containerEngineSocket || config.containerEngineUrl) {
+            const lifecycle = createDockerEngineLifecycleClient({
+                ...(config.containerEngineSocket
+                    ? { socketPath: config.containerEngineSocket }
+                    : {}),
+                ...(config.containerEngineUrl ? { baseUrl: config.containerEngineUrl } : {}),
+            });
+            const containerAdapter = createContainerRuntimeAdapter({ lifecycle });
+            adapters.register(containerAdapter);
+            const reaper = setInterval(() => {
+                void containerAdapter.reapIdle().catch(() => undefined);
+            }, 30_000);
+            closers.push(() => clearInterval(reaper));
         }
         const upstream = config.upstreamOrigin
             ? createHttpUpstream({
