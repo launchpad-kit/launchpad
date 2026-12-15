@@ -179,6 +179,7 @@ interface TrackedContainer {
     activeRequests: number;
     lastActiveAt: number;
     running: boolean;
+    generation: number;
 }
 
 /**
@@ -206,7 +207,13 @@ export function createContainerRuntimeAdapter(
     function track(target: ContainerUnitTarget): TrackedContainer {
         let entry = tracked.get(target.containerName);
         if (!entry) {
-            entry = { target, activeRequests: 0, lastActiveAt: clock(), running: false };
+            entry = {
+                target,
+                activeRequests: 0,
+                lastActiveAt: clock(),
+                running: false,
+                generation: 0,
+            };
             tracked.set(target.containerName, entry);
         } else {
             entry.target = target;
@@ -260,7 +267,10 @@ export function createContainerRuntimeAdapter(
         // Serialize against any in-flight stop before checking `running` or starting.
         const pendingStop = stopping.get(target.containerName);
         if (pendingStop) {
-            await awaitWithCallerSignal(pendingStop, signal);
+            await awaitWithCallerSignal(
+                pendingStop.catch(() => undefined),
+                signal,
+            );
         }
         if (entry.running) return;
         let inflight = waking.get(target.containerName);
@@ -279,6 +289,7 @@ export function createContainerRuntimeAdapter(
                 }
                 await waitForReady(target, wakeSignal);
                 entry.running = true;
+                entry.generation++;
                 entry.lastActiveAt = clock();
             })().finally(() => {
                 waking.delete(target.containerName);
@@ -295,14 +306,18 @@ export function createContainerRuntimeAdapter(
             for (const target of targets) {
                 signal?.throwIfAborted();
                 if (target.scale !== "zero") continue;
+                const name = target.containerName;
+                if (waking.has(name) || stopping.has(name)) continue;
+                const startGen = tracked.get(name)?.generation ?? 0;
                 try {
-                    const state = await options.lifecycle.inspectState(
-                        target.containerName,
-                        signal,
-                    );
+                    const state = await options.lifecycle.inspectState(name, signal);
                     if (state === "running") {
+                        if (waking.has(name) || stopping.has(name)) continue;
+                        const existing = tracked.get(name);
+                        if (existing && existing.generation !== startGen) continue;
                         const entry = track(target);
                         entry.running = true;
+                        entry.generation++;
                         entry.lastActiveAt = clock();
                     }
                 } catch {
@@ -385,6 +400,7 @@ export function createContainerRuntimeAdapter(
                     } as RequestInit);
                 } catch {
                     entry.running = false;
+                    entry.generation++;
                     if (timeout.aborted) return text(504, "Gateway timeout\n");
                     return text(502, "Bad gateway\n");
                 }
@@ -437,13 +453,22 @@ export function createContainerRuntimeAdapter(
                         continue;
                     }
                     if (now - entry.lastActiveAt >= entry.target.idleTimeoutMs) {
-                        entry.running = false;
-                        const stopPromise = options.lifecycle.stop(name, signal).finally(() => {
-                            stopping.delete(name);
-                        });
+                        const stopPromise = options.lifecycle
+                            .stop(name, signal)
+                            .then(() => {
+                                entry.running = false;
+                                entry.generation++;
+                            })
+                            .finally(() => {
+                                stopping.delete(name);
+                            });
                         stopping.set(name, stopPromise);
-                        await stopPromise;
-                        stopped.push(name);
+                        try {
+                            await stopPromise;
+                            stopped.push(name);
+                        } catch {
+                            // Stop failed: leave `entry.running` true so a later reaper tick retries.
+                        }
                     }
                 }
             } finally {

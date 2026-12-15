@@ -254,6 +254,7 @@ describe("multi-runtime static deployment acceptance", () => {
     });
 
     it("admits, persists, and dispatches multi-unit static + container deployments end-to-end", async () => {
+        const multiArtifact = (await upload(SITE)).id;
         const createdContainers: string[] = [];
         const engine = createDockerEngineDeployClient({
             fetch: (async (input: URL | RequestInfo, init?: RequestInit) => {
@@ -272,9 +273,9 @@ describe("multi-runtime static deployment acceptance", () => {
             org,
             app,
             {
-                artifactId: artifactX,
+                artifactId: multiArtifact,
                 units: {
-                    ui: { runtime: "static", artifactId: artifactX, spa: true },
+                    ui: { runtime: "static", artifactId: multiArtifact, spa: true },
                     jobs: {
                         runtime: "container",
                         image: `ghcr.io/example/jobs:1@sha256:${"a".repeat(64)}`,

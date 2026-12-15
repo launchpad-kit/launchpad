@@ -1,5 +1,5 @@
 import { createRouterControlClient } from "@launchpad-kit/alias-router/control-client";
-import type { DeploymentManifest } from "@launchpad-kit/contracts";
+import type { DeploymentManifest, UnitTarget } from "@launchpad-kit/contracts";
 import {
     assertPrivateControlUrl,
     readRouterCredential,
@@ -7,7 +7,7 @@ import {
 } from "@launchpad-kit/services";
 import { DeploymentEffectNotStarted } from "./deployment-errors";
 import type { DeploymentRunnerPorts } from "./deployment-runner";
-import type { RuntimeDeployerRegistry } from "./runtime-deployer";
+import type { RuntimeDeployer, RuntimeDeployerRegistry } from "./runtime-deployer";
 import { probe, type ProbeConfig } from "./verify";
 
 export type RouterControlSettings = Pick<
@@ -69,18 +69,49 @@ export function createDeployPorts(deps: PortsDeps): DeploymentRunnerPorts {
                 const sorted = [...persisted].sort((a, b) => a.name.localeCompare(b.name));
                 const units: DeploymentManifest["units"] = {};
                 const routes: DeploymentManifest["routes"] = [];
-                for (const row of sorted) {
-                    const deployer = deps.deployers.get(row.runtime);
-                    if (!deployer) {
-                        throw new DeploymentEffectNotStarted(
-                            `Runtime deployer "${row.runtime}" is not registered.`,
+                const prepared: Array<{ deployer: RuntimeDeployer; target: UnitTarget }> = [];
+                try {
+                    for (const row of sorted) {
+                        const deployer = deps.deployers.get(row.runtime);
+                        if (!deployer) {
+                            throw new DeploymentEffectNotStarted(
+                                `Runtime deployer "${row.runtime}" is not registered.`,
+                            );
+                        }
+                        const target = await deployer.prepare(
+                            {
+                                name: row.name,
+                                spec: parseJsonb(row.spec),
+                                storageKey: row.storageKey,
+                            },
+                            context,
+                            signal,
+                        );
+                        prepared.push({ deployer, target });
+                        units[row.name] = target;
+                    }
+                } catch (error) {
+                    if (prepared.length === 0) throw error;
+                    let rollbackFailed = false;
+                    for (let i = prepared.length - 1; i >= 0; i--) {
+                        const item = prepared[i]!;
+                        try {
+                            await item.deployer.remove(
+                                item.target,
+                                { deploymentId: context.deploymentId },
+                                AbortSignal.timeout(15_000),
+                            );
+                        } catch {
+                            rollbackFailed = true;
+                        }
+                    }
+                    if (rollbackFailed) {
+                        throw new Error(
+                            "Multi-unit preparation rollback could not be confirmed; reconciliation required.",
+                            { cause: error },
                         );
                     }
-                    units[row.name] = await deployer.prepare(
-                        { name: row.name, spec: parseJsonb(row.spec), storageKey: row.storageKey },
-                        context,
-                        signal,
-                    );
+                    throw error;
                 }
                 // Default route ordering for persisted units: prefix rules for non-static units, fallback to static or first unit.
                 const fallbackUnit =

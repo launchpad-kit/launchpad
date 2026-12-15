@@ -2,9 +2,12 @@
 
 For an instance operator preserving the controller database and stored site
 archives. Backups do **not** contain environment files, the authentication secret,
-the secrets keyring (`LAUNCHPAD_SECRETS_KEY_FILE`), external S3/RustFS buckets, the alias router
-database, any site datastore, or legacy Dokku state (for installations retaining legacy Dokku
-deployments until cutover is complete); back those up separately.
+the secrets keyring (`LAUNCHPAD_SECRETS_KEY_FILE`), the filesystem BlobStore directory
+(`<LAUNCHPAD_DATA_DIR>/blobs`, or `/data/blobs` in Compose), external S3/RustFS buckets, the alias
+router database, any site datastore, or legacy Dokku state (for installations retaining legacy
+Dokku deployments until cutover is complete); back those up separately. To recover static-site
+content after host loss, either back up the filesystem BlobStore directory separately or redeploy
+each static site from its restored archive.
 
 1. Supply `DATABASE_URL` and the controller's actual `LAUNCHPAD_DATA_DIR`
    to the admin command, and a `pg_dump` at least as new as the PostgreSQL

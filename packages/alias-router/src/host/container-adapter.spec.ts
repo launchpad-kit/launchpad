@@ -316,4 +316,89 @@ describe("ContainerRuntimeAdapter (scale-to-zero) & 3-unit hybrid worked example
         expect(await adapter.reapIdle()).toEqual(["lp-c-orphan"]);
         expect(stoppedName).toBe("lp-c-orphan");
     });
+
+    it("retries idle stop on a later reaper tick when stop rejects and discards stale reconciliation", async () => {
+        let nowMs = 1_000;
+        let stopAttempts = 0;
+        let containerState: ContainerEngineState = "running";
+        const reconcileGate = Promise.withResolvers<ContainerEngineState>();
+        let inspectCount = 0;
+        const target = {
+            runtime: "container" as const,
+            containerName: "lp-c-retry-test",
+            image: `ghcr.io/example/app:1@sha256:${"a".repeat(64)}`,
+            port: 8080,
+            scale: "zero" as const,
+            idleTimeoutMs: 10_000,
+            healthPath: "/",
+        };
+
+        const adapter = createContainerRuntimeAdapter({
+            lifecycle: {
+                async inspectState() {
+                    inspectCount++;
+                    if (inspectCount === 1) return reconcileGate.promise;
+                    return containerState;
+                },
+                async start() {
+                    containerState = "running";
+                },
+                async stop() {
+                    stopAttempts++;
+                    if (stopAttempts === 1) throw new Error("transient engine failure");
+                    containerState = "stopped";
+                },
+            },
+            fetch: (async () =>
+                new Response("ok", { status: 200 })) as unknown as typeof globalThis.fetch,
+            now: () => nowMs,
+        });
+
+        // Start a delayed startup reconciliation.
+        const pendingReconcile = adapter.reconcileTargets([target]);
+
+        // Meanwhile a real request wakes/tracks the container and completes.
+        const firstRes = await adapter.handle(
+            target,
+            new Request("http://example.test/", { method: "GET" }),
+            {
+                deploymentId: "12345678-1234-4123-8123-123456789012",
+                hostname: "example.test",
+                unitName: "jobs",
+                pathname: "/",
+                search: "",
+            },
+        );
+        expect(firstRes.status).toBe(200);
+        await firstRes.text();
+
+        // First reaper tick fails to stop -> must stay eligible for retry.
+        nowMs += 10_001;
+        expect(await adapter.reapIdle()).toEqual([]);
+        expect(stopAttempts).toBe(1);
+
+        // Next reaper tick retries without requiring another request and succeeds.
+        expect(await adapter.reapIdle()).toEqual(["lp-c-retry-test"]);
+        expect(stopAttempts).toBe(2);
+        expect(containerState).toBe("stopped");
+
+        // Delayed startup inspection now resolves "running" — must be discarded so next request wakes.
+        reconcileGate.resolve("running");
+        await pendingReconcile;
+
+        const afterStale = await adapter.handle(
+            target,
+            new Request("http://example.test/", { method: "GET" }),
+            {
+                deploymentId: "12345678-1234-4123-8123-123456789012",
+                hostname: "example.test",
+                unitName: "jobs",
+                pathname: "/",
+                search: "",
+            },
+        );
+        expect(afterStale.status).toBe(200);
+        await afterStale.text();
+        expect(containerState).toBe("running");
+    });
 });
