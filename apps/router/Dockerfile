@@ -9,8 +9,10 @@
 # - a /state volume it owns (a named volume picks up the image's 0700 ownership; a bind-mounted
 #   host directory must be owned by 10001:10001, mode 0700). Run exactly ONE router per state
 #   directory: the process lock is a kernel file lock, not reliable on NFS or across hosts.
-# - LAUNCHPAD_ROUTER_INSTANCE_ID, LAUNCHPAD_APPS_DOMAIN, LAUNCHPAD_ROUTER_CONTROL_LISTEN,
-#   LAUNCHPAD_ROUTER_DATA_LISTEN and LAUNCHPAD_APPS_PROXY_URL (see apps/router/README.md). No port is
+# - a /data volume (or S3 BlobStore settings) for serving `static` deployments directly;
+# - LAUNCHPAD_ROUTER_INSTANCE_ID, LAUNCHPAD_APPS_DOMAIN, LAUNCHPAD_ROUTER_CONTROL_LISTEN and
+#   LAUNCHPAD_ROUTER_DATA_LISTEN (plus optional LAUNCHPAD_WORKERD_URL and
+#   LAUNCHPAD_CONTAINER_ENGINE_URL / LAUNCHPAD_CONTAINER_ENGINE_SOCKET; see apps/router/README.md). No port is
 #   EXPOSEd: which addresses to bind and publish is the operator's choice. Inside a container the
 #   control listener usually binds a private-network address and needs
 #   LAUNCHPAD_ROUTER_CONTROL_PRIVATE_NETWORK=1.
@@ -49,7 +51,7 @@ ENV NODE_ENV=production LAUNCHPAD_VERSION=${LAUNCHPAD_VERSION} \
 COPY --from=build --chown=root:root /app/LICENSE /app/THIRD_PARTY_NOTICES.md /licenses/
 COPY --from=build --chown=root:root /app/apps/router/dist ./dist
 LABEL org.opencontainers.image.title="Launchpad router" \
-      org.opencontainers.image.description="Launchpad alias router: routes stable alias hostnames to deployments" \
+      org.opencontainers.image.description="Launchpad multi-runtime data-plane and alias router (static, workerd, container)" \
       org.opencontainers.image.source="https://github.com/launchpad-kit/launchpad" \
       org.opencontainers.image.url="https://github.com/launchpad-kit/launchpad" \
       org.opencontainers.image.documentation="https://github.com/launchpad-kit/launchpad/tree/main/docs" \
@@ -59,8 +61,7 @@ LABEL org.opencontainers.image.title="Launchpad router" \
       org.opencontainers.image.created="${LAUNCHPAD_CREATED}"
 USER ${LAUNCHPAD_UID}:${LAUNCHPAD_UID}
 VOLUME /state
-# Liveness of the routing state only: the control listener answers /healthz when the store does. It
-# does not prove that Dokku or the network work.
+# Liveness of the routing state only: the control listener answers /healthz when the store does.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
     CMD ["bun", "dist/index.js", "healthcheck"]
 ENTRYPOINT ["bun", "dist/index.js"]

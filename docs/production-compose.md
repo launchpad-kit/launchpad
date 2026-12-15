@@ -19,43 +19,30 @@ developer convenience with generated throwaway credentials and is not the produc
 
 ## What it defines
 
-| Service      | Role                                                                                                                                               | Published (loopback by default)              |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `postgres`   | PostgreSQL 17 on the private `database` network (`internal: true`)                                                                                 | nothing                                      |
-| `controller` | Management UI and API                                                                                                                              | 32180 → 3000                                 |
-| `worker`     | Deployment worker; holds the Docker socket and the Dokku SSH key                                                                                   | nothing                                      |
-| `dokku`      | `containers/dokku` image; holds the Docker socket; state bind-mounted from the host; on `backend` and `apps`                                       | SSH 32222 → 22, HTTP 32181 → 80, 32443 → 443 |
-| `router`     | The data-plane router (`apps/router`): alias routes plus generated deployment/preview forwarding to Dokku; control plane (3081) is never published | data plane 32182 → 3080                      |
-| `admin`      | One-off operator commands; profile `admin`, no restart policy                                                                                      | nothing                                      |
+| Service      | Role                                                                                                                                         | Published (loopback by default) |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `postgres`   | PostgreSQL 17 on the private `database` network (`internal: true`)                                                                           | nothing                         |
+| `controller` | Management UI and API                                                                                                                        | 32180 → 3000                    |
+| `worker`     | Multi-runtime deployment worker (`static`, optional `workerd`, optional `container`); no Docker socket mounted by default                    | nothing                         |
+| `router`     | Single authoritative data-plane router (`apps/router`): serves `static` from `BlobStore`, `workerd`, and `container`; control (3081) private | data plane 32182 → 3080         |
+| `admin`      | One-off operator commands; profile `admin`, no restart policy                                                                                | nothing                         |
 
-The router is the single public apps data plane. Alias hostnames are its stored routes. A hostname
-with no stored route record that matches `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` (under
-`LAUNCHPAD_APPS_DOMAIN`) is a fixed deployment pointer: the router forwards it to
-`LAUNCHPAD_APPS_PROXY_URL` with the original `Host`, and Dokku serves it. A bound alias route on a
-matching hostname takes precedence; an unbound or withdrawn tombstone still gets the fixed router
-404 and never falls through to preview forwarding. The router keeps no per-preview state, so
-deleting the Dokku app removes the preview. The router follows Dokku's vhost, not the deployment's
-verification status: a deployment that leaves a Dokku app and domain behind after a failed
-verification is reachable, as it was when previews were routed directly to Dokku. Verification-gated
-exposure and failed-app cleanup are a separate lifecycle change. Keep the template identical on
-controller, worker and router; Compose passes one value to all three. Changing the template affects
-only new allocations: existing deployment hostnames are immutable. With
-`LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` unset, the router matches both the current `-deploy` shape
-and the legacy `-preview` shape, so existing previews stay reachable after the default change. Set
-the variable explicitly to narrow matching to that one shape.
+The router is the single public apps data plane for both immutable deployment hostnames and stable
+aliases. Each deployment's immutable `DeploymentManifest` is stored in SQLite (`SCHEMA_VERSION = 2`)
+and dispatched through `RuntimeAdapterRegistry` (`static` directly from `/data/blobs` or S3/RustFS,
+optional `workerd` via `LAUNCHPAD_WORKERD_URL`, optional `container` via `LAUNCHPAD_CONTAINER_ENGINE_URL`
+or `LAUNCHPAD_CONTAINER_ENGINE_SOCKET`). Deleting a deployment tombstones it in SQLite for an
+immediate fixed `404`. No service in `docker-compose.yaml` mounts the host Docker socket.
 
 Properties the file keeps (asserted by `tooling/compose-production.ts`): explicit
 project name `launchpad-production`; no `env_file` and no fixed `container_name`;
 each service receives only its own allowlisted `environment`; every secret is a
 required `${VAR:?}` (an unset one makes Compose refuse to render); the controller,
-worker and admin share one `launchpad-data` volume at `/data` and the same archive
-limits, switches and quotas (one YAML anchor); the worker has
-`stop_grace_period: 25m` (not a drain guarantee) and the
-Docker socket's group; credential files are mounted read-only and host binds are
+worker, and admin share `launchpad-data` writable at `/data` while `router` mounts it read-only;
+the worker has `stop_grace_period: 25m`; credential files are mounted read-only and host binds are
 never auto-created; logs rotate (10 MB × 5); every long-running service has a
 healthcheck and `restart: unless-stopped`; every service has `mem_limit`, `cpus` and
-`pids_limit` ([measured](#resource-limits)); external base images are pinned by digest
-([images](#images-and-pins)).
+`pids_limit`; external base images are pinned by digest.
 
 Safe defaults: `LAUNCHPAD_DEPLOYMENTS=off`, `LAUNCHPAD_ALIASES=off`,
 `LAUNCHPAD_PUBLIC_SIGNUP=false`, `LAUNCHPAD_ENROLLMENT=operator`,

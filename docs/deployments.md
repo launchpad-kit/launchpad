@@ -1,15 +1,17 @@
-# Deploy a static site
+# Deploy apps and sites
 
 For an instance operator or automation with an API key. Deployments are **off by default**. They need
-the controller and a worker configured as in [install](install.md) (step 6), a Dokku host you own, and a
-[backup/restore rehearsal](restore.md). Nothing here authorizes starting services or changing real
-infrastructure; try it on a disposable Dokku first.
+the controller, router, and worker configured as in [install](install.md) (step 6), and a
+[backup/restore rehearsal](restore.md). Static deployments run with **0 containers** directly from `BlobStore`;
+dynamic `workerd` and scale-to-zero `container` units can be composed behind the same hostname via a
+multi-unit `DeploymentManifest`.
 
 ## Model
 
-An **app** belongs to a project. Each **deployment** is a new immutable release: its own opaque Dokku
-app (`lp-` and ten characters), its own hostname, and one recorded image identity. A deployment is never
-redeployed in place, and a failed one never touches another. An app has at most one unfinished
+An **app** belongs to a project. Each **deployment** is a new immutable release with its own permanent
+hostname and immutable `DeploymentManifest` (one or more named runtime units + ordered `prefix`,
+`filesystem`, and `fallback` route rules). A deployment is never redeployed in place, and a failed one
+never touches another. An app has at most one unfinished
 deployment; quotas limit apps and retained deployments (`LAUNCHPAD_MAX_APPS`,
 `LAUNCHPAD_MAX_DEPLOYMENTS_PER_APP`, `LAUNCHPAD_MAX_DEPLOYMENTS`). Aliases can be created
 (`POST /apps/{appId}/aliases` with `{"slug":"prod"}`, `app:alias:manage`, needs `LAUNCHPAD_ALIASES=on`)
@@ -75,7 +77,7 @@ curl -sS -H "$H" "$API/deployments/<deployment>/events?after=0"
 ```
 
 The response carries the deployment's own `hostname`; point DNS (or your private routing, see
-[access](access.md)) at the Dokku proxy. `failed`, `cancelled` and `succeeded` deployments can be deleted.
+[access](access.md)) at the router data plane (`apps/router`). `failed`, `cancelled` and `succeeded` deployments can be deleted.
 
 ## Promote an alias
 
@@ -139,14 +141,14 @@ readable). Its identity, hostnames and Dokku names stay reserved forever.
 curl -sS -X DELETE -H "$H" "$API/deployments/<deployment>"   # 202
 ```
 
-Only a finished deployment can be deleted. The worker destroys the deployment's own Dokku app (never a
-name it did not create), confirms it is gone, removes that deployment's local image, and marks it
-`deleted`. Reads then show `desiredState` `deleting` and then `deleted`. The hostname and Dokku name stay
-reserved forever.
+Only a finished deployment can be deleted. The worker tombstones the deployment in `apps/router`
+(immediate fixed `404`), removes each unit's backing storage/runtime resources (`BlobStore` prefix,
+`workerd` registration, or container), and marks it `deleted`. Reads then show `desiredState`
+`deleting` and then `deleted`. The deployment's hostname stays reserved forever.
 
 ## When the worker cannot confirm something
 
-If a Dokku or Docker step ends uncertain (a lost reply, a worker killed mid-step), the deployment becomes
+If a publish or runtime step ends uncertain (a lost reply, a worker killed mid-step), the deployment becomes
 `reconciliation-needed` and blocks its app; a held deletion keeps `desiredState` `deleting` and a
 `deletion-reconciliation-needed` event. Nothing retries these automatically. An org admin or owner
 who signed in within the last 15 minutes can select **Request operator review** on the held

@@ -28,11 +28,7 @@ ARG LAUNCHPAD_UID=10001
 # The release version, recorded in backups and shown in the operator status. Pass it at build
 # time (`--build-arg LAUNCHPAD_VERSION=<version>`); an image built without it reports `unknown`.
 ARG LAUNCHPAD_VERSION=unknown
-# openssh-client: `check-restore` asks Dokku over SSH.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssh-client \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid "${LAUNCHPAD_UID}" launchpad \
+RUN groupadd --gid "${LAUNCHPAD_UID}" launchpad \
     && useradd --uid "${LAUNCHPAD_UID}" --gid launchpad --no-create-home --shell /usr/sbin/nologin launchpad \
     && install -d -o launchpad -g launchpad -m 0700 /data
 WORKDIR /app
