@@ -30,6 +30,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createContainerDeployer, createDockerEngineDeployClient } from "../container-deployer";
 import { workDeployments } from "../deployment-worker";
 import { createLifecyclePorts } from "../lifecycle-ports";
 import { createDeployPorts, type RouterControlSettings } from "../ports";
@@ -147,7 +148,10 @@ async function upload(files: typeof SITE) {
     );
 }
 
-async function runUntil(stopOn: (entry: Record<string, unknown>) => boolean) {
+async function runUntil(
+    stopOn: (entry: Record<string, unknown>) => boolean,
+    extraDeployers?: (registry: RuntimeDeployerRegistry) => void,
+) {
     const shutdown = new AbortController();
     const deployers = new RuntimeDeployerRegistry().register(
         createStaticDeployer({
@@ -156,6 +160,7 @@ async function runUntil(stopOn: (entry: Record<string, unknown>) => boolean) {
             blobStore,
         }),
     );
+    extraDeployers?.(deployers);
     await workDeployments({
         db: source.db,
         dataDir: tmp.dir,
@@ -163,6 +168,21 @@ async function runUntil(stopOn: (entry: Record<string, unknown>) => boolean) {
         ports: createDeployPorts({
             deployers,
             router: routerSettings,
+            loadUnits: async (deploymentId) => {
+                const rows = await source.db
+                    .selectFrom("deployment_unit as u")
+                    .leftJoin("artifact as a", "a.id", "u.artifact_id")
+                    .select(["u.name", "u.runtime", "u.spec", "a.storage_key as storageKey"])
+                    .where("u.deployment_id", "=", deploymentId)
+                    .orderBy("u.name")
+                    .execute();
+                return rows.map((r) => ({
+                    name: r.name,
+                    runtime: r.runtime,
+                    spec: r.spec,
+                    storageKey: r.storageKey ?? undefined,
+                }));
+            },
             probe: {
                 proxyUrl: new URL(`http://127.0.0.1:${dataServer.port}`),
                 timeoutMs: 5000,
@@ -231,5 +251,52 @@ describe("multi-runtime static deployment acceptance", () => {
         );
         await runUntil((e) => e.event === "deployment-run-ended" && e.deploymentId === b.id);
         expect((await getDeployment(source.db, actor, org, b.id)).status).toBe("succeeded");
+    });
+
+    it("admits, persists, and dispatches multi-unit static + container deployments end-to-end", async () => {
+        const multiArtifact = (await upload(SITE)).id;
+        const createdContainers: string[] = [];
+        const engine = createDockerEngineDeployClient({
+            fetch: (async (input: URL | RequestInfo, init?: RequestInit) => {
+                const url = new URL(input.toString());
+                if (init?.method === "POST" && url.pathname === "/v1.45/containers/create") {
+                    createdContainers.push(url.searchParams.get("name")!);
+                    return Response.json({ Id: "c1" }, { status: 201 });
+                }
+                return new Response(null, { status: 204 });
+            }) as typeof globalThis.fetch,
+        });
+
+        const c = await createDeployment(
+            source.db,
+            actor,
+            org,
+            app,
+            {
+                artifactId: multiArtifact,
+                units: {
+                    ui: { runtime: "static", artifactId: multiArtifact, spa: true },
+                    jobs: {
+                        runtime: "container",
+                        image: `ghcr.io/example/jobs:1@sha256:${"a".repeat(64)}`,
+                        port: 8080,
+                        scale: "zero",
+                    },
+                },
+            },
+            deps(),
+        );
+
+        await runUntil(
+            (e) => e.event === "deployment-run-ended" && e.deploymentId === c.id,
+            (registry) =>
+                registry.register(createContainerDeployer({ engine, network: "launchpad-apps" })),
+        );
+
+        const settledC = await getDeployment(source.db, actor, org, c.id);
+        expect(settledC.status).toBe("succeeded");
+        expect(createdContainers).toHaveLength(1);
+        const stored = routerStore.readDeploymentByHostname(settledC.hostname);
+        expect(Object.keys(stored?.manifest?.units ?? {}).sort()).toEqual(["jobs", "ui"]);
     });
 });

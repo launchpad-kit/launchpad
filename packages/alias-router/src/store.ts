@@ -411,6 +411,22 @@ export class RouterStore {
         );
     }
 
+    listActiveDeployments(): DeploymentRecord[] {
+        return this.#checked(() =>
+            this.#db
+                .transaction(() => {
+                    const rows = this.#db
+                        .query<DeploymentRow, []>(
+                            "SELECT deployment_id,hostname,state,manifest FROM deployment WHERE state='active' AND manifest IS NOT NULL",
+                        )
+                        .all();
+                    this.#files.captureSidecars();
+                    return rows.map(deploymentRecord);
+                })
+                .deferred(),
+        );
+    }
+
     replaceRoute(writer: AuthenticatedWriter, input: unknown): RouteObservation {
         const operation = parse(routeWriteSchema, input);
         return this.#mutate(writer, () => {

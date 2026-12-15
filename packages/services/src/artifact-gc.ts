@@ -54,6 +54,32 @@ function eligible<O>(
                         ),
                 ),
             ),
+        )
+        .where(({ not, exists, selectFrom }) =>
+            not(
+                exists(
+                    selectFrom("deployment_unit as u")
+                        .innerJoin("deployment as d", (join) =>
+                            join
+                                .onRef("d.id", "=", "u.deployment_id")
+                                .onRef("d.organization_id", "=", "u.organization_id"),
+                        )
+                        .select("u.id")
+                        .whereRef("u.artifact_id", "=", "a.id")
+                        .whereRef("u.organization_id", "=", "a.organization_id")
+                        .where((eb) =>
+                            eb.or([
+                                eb("d.desired_state", "<>", "deleted"),
+                                eb("d.status", "in", [...UNFINISHED]),
+                                eb(
+                                    "d.deleted_at",
+                                    ">",
+                                    sql<Date>`clock_timestamp() - ${retentionSeconds} * interval '1 second'`,
+                                ),
+                            ]),
+                        ),
+                ),
+            ),
         );
 }
 

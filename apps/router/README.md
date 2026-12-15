@@ -1,9 +1,15 @@
 # @launchpad-kit/router
 
-The alias router: the private **control plane**, the public **data plane** and the operator commands.
-The data plane serves two shapes: stored alias routes (refs) and generated deployment hostnames
-(fixed pointers) that it forwards to Dokku with the original `Host`. A deployment host has no
-router state, so Dokku remains authoritative for whether the app still exists.
+The alias router: the private **control plane**, the public **data plane**, and the operator commands.
+The data plane is the single authoritative serving layer for both immutable deployment hostnames and
+stable alias routes, dispatching through its pluggable `RuntimeAdapterRegistry`:
+
+- **`static`** (`StaticRuntimeAdapter`) — serves directly from `BlobStore` (local disk or S3/RustFS) with 0 containers.
+- **`workerd`** (`WorkerdRuntimeAdapter`, enabled via `LAUNCHPAD_WORKERD_URL`) — dispatches dynamic HTTP requests with bounded bodies and timeouts to a shared self-hosted `workerd` service.
+- **`container`** (`ContainerRuntimeAdapter`, enabled via `LAUNCHPAD_CONTAINER_ENGINE_SOCKET` or `LAUNCHPAD_CONTAINER_ENGINE_URL`) — dispatches to Docker/Podman Engine containers with single-flight wake-on-request and reference-counted scale-to-zero idle reaping.
+
+Deleting a deployment tombstones it in SQLite (`POST /v1/deployments/:id/tombstone`), immediately
+returning a fixed `404` on both its preview hostname and any alias pointing to it.
 For operators and contributors. The alias-enabled worker and operator recovery commands
 use its private control API. It has an image and a prepared Compose service in
 [`docker-compose.yaml`](../../docker-compose.yaml); see
@@ -45,10 +51,10 @@ The router can terminate private control TLS natively (below).
 `init` and `rotate` read the **same settings as `serve`**, including the listen and upstream
 variables (they are validated but unused there), so one environment serves all three commands.
 Settings are `LAUNCHPAD_ROUTER_STATE_FILE`, `LAUNCHPAD_ROUTER_INSTANCE_ID`, `LAUNCHPAD_APPS_DOMAIN`,
-`LAUNCHPAD_ROUTER_CONTROL_LISTEN`, `LAUNCHPAD_ROUTER_DATA_LISTEN`, `LAUNCHPAD_APPS_PROXY_URL`,
-`LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE` (unset: matches `{slug}-{id}-deploy` and the legacy
-`{slug}-{id}-preview`; set: that template only) and
-optionally `LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE` and `LAUNCHPAD_ROUTER_CONTROL_PRIVATE_NETWORK=1`
+`LAUNCHPAD_ROUTER_CONTROL_LISTEN`, `LAUNCHPAD_ROUTER_DATA_LISTEN`, `LAUNCHPAD_DATA_DIR` / `LAUNCHPAD_BLOB_STORE`
+(`fs` default or `s3` with `LAUNCHPAD_S3_*`), `LAUNCHPAD_DEPLOYMENT_HOSTNAME_TEMPLATE`, and
+optionally `LAUNCHPAD_WORKERD_URL`, `LAUNCHPAD_CONTAINER_ENGINE_URL` / `LAUNCHPAD_CONTAINER_ENGINE_SOCKET`,
+`LAUNCHPAD_APPS_PROXY_URL` (optional legacy upstream), `LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE`, and `LAUNCHPAD_ROUTER_CONTROL_PRIVATE_NETWORK=1`
 (validated by `parseRouterHostConfig`). The control address must be loopback unless that last flag
 confirms a private network, even with TLS. Without TLS the bearer token travels
 over plain HTTP; never use bridge HTTP for production control clients.

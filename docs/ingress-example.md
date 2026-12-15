@@ -9,7 +9,7 @@ VPN or external certificate service. It is not a production configuration.
 
 Use a disposable aliases-on [Compose fixture](plans/production-compose-rehearsal.md)
 with two live deployments and an alias pointing to the second deployment.
-Keep the controller, Dokku previews, and router data ports bound to loopback.
+Keep the controller and router data ports bound to loopback.
 Keep `LAUNCHPAD_TRUSTED_PROXY=false`. Set the controller's
 `LAUNCHPAD_BASE_URL` to the exact fixture management origin
 `https://control.example.net:8443` and its apps domain to `sites.example.com`.
@@ -68,9 +68,9 @@ curl --noproxy '*' --cacert "$FIXTURE_CA" -sS -D - -o /dev/null \
   an app hostname.
 - An unlisted app hostname returns 404 without a deployment identity. After
   withdrawing the alias, the same alias hostname also returns 404 without an
-  identity. Do not fall back to Dokku on a router 404.
+  identity.
 - Only the recorded loopback listeners are open. No route can reach router
-  control, PostgreSQL, Docker or Dokku SSH.
+  control or PostgreSQL.
 
 Stop Caddy and tear down only the recorded fixture when finished.
 

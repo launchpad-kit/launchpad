@@ -4,7 +4,7 @@ import { COMPOSE_FILE, mountOf, portOf } from "../../compose-production";
 
 const imageServices = ["controller", "worker", "router", "admin"] as const;
 const volumeKeys = ["launchpad-data", "postgres-data", "router-state"] as const;
-const networkKeys = ["backend", "database"] as const;
+const networkKeys = ["apps", "backend", "database"] as const;
 const bindings = [
     ["controller", "CONTROLLER_HOST_PORT", 3000],
     ["router", "ROUTER_DATA_HOST_PORT", 3080],
@@ -42,6 +42,7 @@ export function planFixture(id: string, ports: readonly number[], socketGid = 0)
             ]),
         ),
         ...Object.fromEntries(bindings.map(([, key], index) => [key, String(ports[index])])),
+        LAUNCHPAD_APPS_NETWORK: networks.apps!,
         LAUNCHPAD_BASE_URL: "https://control.example.net",
         LAUNCHPAD_APPS_DOMAIN: "sites.example.com",
         LAUNCHPAD_DEPLOYMENTS: "on",

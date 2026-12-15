@@ -1,6 +1,6 @@
 # Plan: Composable multi-runtime deployments (static, workerd, container)
 
-Status: **proposed; awaiting review before implementation**.
+Status: **implemented (Phases 1–3 complete)**.
 Decision record: `docs/decisions/multi-runtime-deployments.md`.
 
 ---
@@ -284,4 +284,4 @@ _Delivers arbitrary workloads (Node native, Python, Go, heavy jobs) composable w
 
 ## Status
 
-- **2026-12-15:** Phase 1 merged (PR #156). Phase 2 implemented (`workerd` WinterCG `WorkerdRuntimeAdapter` + `WorkerdDeployer`, hybrid `prefix`/`filesystem`/`fallback` SSR + SPA+API routing, AES-256-GCM encrypted per-project/per-unit env vars & immutable deployment snapshots). Ready for PR 2.
+- **2026-12-15:** Phase 1 merged (PR #156). Phase 2 merged (PR #157). Phase 3 implemented (`container` runtime via direct Docker/Podman Engine HTTP API, single-flight scale-to-zero `ContainerRuntimeAdapter`, stream-aware idle reaper with restart reconciliation, `ContainerDeployer` with pull-on-missing, and unit-level 3-unit hybrid worked-example verification in `container-adapter.spec.ts`; live Docker Engine restart & restore rehearsal remains pending in Step 3.3).

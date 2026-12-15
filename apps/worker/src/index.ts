@@ -24,6 +24,7 @@ import { createPromotionPorts } from "./promotion-ports";
 import { createDeployPorts } from "./ports";
 import { createStaticDeployer, RuntimeDeployerRegistry } from "./runtime-deployer";
 import { parseProxyUrl } from "./verify";
+import { createContainerDeployer, createDockerEngineDeployClient } from "./container-deployer";
 import { createWorkerdControlClient, createWorkerdDeployer } from "./workerd-deployer";
 import { workerNameFromEnv } from "./worker-id";
 
@@ -83,10 +84,43 @@ async function main() {
                 }),
             );
         }
+        const containerEngineSocket = process.env.LAUNCHPAD_CONTAINER_ENGINE_SOCKET?.trim();
+        const containerEngineUrl = process.env.LAUNCHPAD_CONTAINER_ENGINE_URL?.trim();
+        if (containerEngineSocket || containerEngineUrl) {
+            const engine = createDockerEngineDeployClient({
+                ...(containerEngineSocket ? { socketPath: containerEngineSocket } : {}),
+                ...(containerEngineUrl ? { baseUrl: new URL(containerEngineUrl) } : {}),
+            });
+            deployers.register(
+                createContainerDeployer({
+                    engine,
+                    network: process.env.LAUNCHPAD_APPS_NETWORK?.trim() || "launchpad-apps",
+                    readUnitEnv: secretsKeyring
+                        ? (deploymentId, unitName) =>
+                              readDecryptedUnitEnv(db, deploymentId, unitName, secretsKeyring)
+                        : undefined,
+                }),
+            );
+        }
         const deletionPorts = createLifecyclePorts({ deployers, router: routing });
         const ports = createDeployPorts({
             deployers,
             router: routing,
+            loadUnits: async (deploymentId) => {
+                const rows = await db
+                    .selectFrom("deployment_unit as u")
+                    .leftJoin("artifact as a", "a.id", "u.artifact_id")
+                    .select(["u.name", "u.runtime", "u.spec", "a.storage_key as storageKey"])
+                    .where("u.deployment_id", "=", deploymentId)
+                    .orderBy("u.name")
+                    .execute();
+                return rows.map((row) => ({
+                    name: row.name,
+                    runtime: row.runtime,
+                    spec: row.spec,
+                    storageKey: row.storageKey ?? undefined,
+                }));
+            },
             probe: {
                 proxyUrl: parseProxyUrl(routing.aliasProbeUrl.href, "LAUNCHPAD_ALIAS_PROBE_URL"),
                 timeoutMs: 120_000,

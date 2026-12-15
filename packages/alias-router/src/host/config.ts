@@ -38,6 +38,8 @@ export interface RouterHostConfig {
     upstreamOrigin?: URL | null;
     upstreamCaFile?: string | null;
     workerdOrigin?: URL | null;
+    containerEngineSocket?: string | null;
+    containerEngineUrl?: URL | null;
     blobStore?: BlobStoreConfig;
 }
 
@@ -203,6 +205,31 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
             );
         }
     }
+    const rawContainerSocket = env.LAUNCHPAD_CONTAINER_ENGINE_SOCKET?.trim();
+    const containerEngineSocket = rawContainerSocket
+        ? absolutePath("LAUNCHPAD_CONTAINER_ENGINE_SOCKET", rawContainerSocket)
+        : null;
+    const rawContainerUrl = env.LAUNCHPAD_CONTAINER_ENGINE_URL?.trim();
+    let containerEngineUrl: URL | null = null;
+    if (rawContainerUrl) {
+        try {
+            containerEngineUrl = new URL(rawContainerUrl);
+        } catch {
+            throw new Error("LAUNCHPAD_CONTAINER_ENGINE_URL must be an http or https URL.");
+        }
+        if (
+            !["http:", "https:"].includes(containerEngineUrl.protocol) ||
+            containerEngineUrl.username ||
+            containerEngineUrl.password ||
+            containerEngineUrl.search ||
+            containerEngineUrl.hash ||
+            containerEngineUrl.pathname !== "/"
+        ) {
+            throw new Error(
+                "LAUNCHPAD_CONTAINER_ENGINE_URL must be an http(s) origin with no path, credentials, query or fragment.",
+            );
+        }
+    }
     const stateFile = absolutePath(
         "LAUNCHPAD_ROUTER_STATE_FILE",
         required(env, "LAUNCHPAD_ROUTER_STATE_FILE"),
@@ -220,6 +247,8 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
         upstreamOrigin: origin,
         upstreamCaFile: ca ? absolutePath("LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE", ca) : null,
         workerdOrigin,
+        containerEngineSocket,
+        containerEngineUrl,
         blobStore,
     };
 }

@@ -24,14 +24,14 @@ contract without choosing an installation's DNS, proxy or access gateway.
    `LAUNCHPAD_API_DOCS=false` if the management origin can be reached externally.
 3. **Tailscale option:** publish only the management ingress to your tailnet
    (or a private tailnet DNS name), with access limited to operators and
-   members. Keep Dokku SSH, PostgreSQL and the worker's Docker engine
+   members. Keep PostgreSQL, the router control plane, `workerd` control, and any container engine
    similarly private. Tailscale supplies network reachability, not Launchpad
    roles or API-key scopes. Configure TLS and the browser origin consistently
    with `LAUNCHPAD_BASE_URL`.
 4. **Cloudflare option:** if using Cloudflare Tunnel or Access, protect the
    management hostname with a restrictive Access policy and a trusted
    HTTPS-to-controller hop. Keep preview traffic on a **separate hostname and
-   cookie origin** with its own routing to Dokku. A wildcard preview hostname
+   cookie origin** routed to the router data plane (`apps/router`). A wildcard preview hostname
    must not route to the controller; check DNS, proxy host rules and certificate
    coverage before enabling deployments. Cloudflare policy does not replace
    Launchpad authentication, and a tunnel alone is not an authorization

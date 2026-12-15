@@ -222,8 +222,16 @@ export async function claimDeletion(db: Db, dataDir: string, owner: string) {
                 .where("id", "=", candidate.id)
                 .returningAll()
                 .executeTakeFirstOrThrow();
-            const parsedManifest = deployment.manifest
-                ? deploymentManifestSchema.safeParse(deployment.manifest)
+            let rawManifest: unknown = deployment.manifest;
+            if (typeof rawManifest === "string") {
+                try {
+                    rawManifest = JSON.parse(rawManifest);
+                } catch {
+                    rawManifest = null;
+                }
+            }
+            const parsedManifest = rawManifest
+                ? deploymentManifestSchema.safeParse(rawManifest)
                 : null;
             const manifest: DeploymentManifest | null = parsedManifest?.success
                 ? parsedManifest.data

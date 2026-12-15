@@ -14,7 +14,7 @@ import {
 const tempDirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "lp-static-adapter-"));
+    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "lp-static-adapter-")));
     tempDirs.push(dir);
     return dir;
 }

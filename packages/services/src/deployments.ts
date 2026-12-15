@@ -171,6 +171,48 @@ export async function createDeployment(
                 })
                 .returning(["id"])
                 .executeTakeFirstOrThrow();
+            if (data.units) {
+                for (const [unitName, unitSpec] of Object.entries(data.units)) {
+                    const unitArtifactId =
+                        unitSpec.runtime === "container"
+                            ? null
+                            : (unitSpec.artifactId ?? artifact.id);
+                    if (unitArtifactId !== null && unitArtifactId !== artifact.id) {
+                        const unitArtifact = await trx
+                            .selectFrom("artifact")
+                            .select("id")
+                            .where("id", "=", unitArtifactId)
+                            .where("organization_id", "=", organizationId)
+                            .where("collected_at", "is", null)
+                            .forShare()
+                            .executeTakeFirst();
+                        if (!unitArtifact) {
+                            throw new ServiceError("not-found", "Artifact not found.");
+                        }
+                        if (restrictTo) {
+                            const prov = await trx
+                                .selectFrom("artifact_project")
+                                .select("artifact_id")
+                                .where("artifact_id", "=", unitArtifact.id)
+                                .where("project_id", "=", app.project_id)
+                                .executeTakeFirst();
+                            if (!prov) throw new ServiceError("not-found", "Artifact not found.");
+                        }
+                    }
+                    await trx
+                        .insertInto("deployment_unit")
+                        .values({
+                            organization_id: organizationId,
+                            deployment_id: id,
+                            name: unitName,
+                            runtime: unitSpec.runtime,
+                            artifact_id: unitArtifactId,
+                            spec: sql`${JSON.stringify(unitSpec)}::jsonb`,
+                            status: "pending",
+                        })
+                        .execute();
+                }
+            }
             await trx
                 .insertInto("hostname_reservation")
                 .values({
