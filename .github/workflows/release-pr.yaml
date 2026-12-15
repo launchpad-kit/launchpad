@@ -106,11 +106,21 @@ jobs:
           else
             channel="${INPUT_CHANNEL:-$DEFAULT_CHANNEL}"
             node "$RUNNER_TEMP/hatsu.mjs" plan --channel "$channel" --line "$LINE" > "$RUNNER_TEMP/plan.json"
-            version=$(PLAN="$RUNNER_TEMP/plan.json" LINE="$LINE" node -e '
+            version=$(PLAN="$RUNNER_TEMP/plan.json" LINE="$LINE" OUT="$RUNNER_TEMP/hatsu/skip-reason.txt" node -e '
               const fs = require("fs");
-              const plans = JSON.parse(fs.readFileSync(process.env.PLAN, "utf8")).plans;
-              const plan = plans.find((entry) => entry.line === process.env.LINE);
-              if (plan) process.stdout.write(plan.version);
+              const data = JSON.parse(fs.readFileSync(process.env.PLAN, "utf8"));
+              const plan = (data.plans || []).find((entry) => entry.line === process.env.LINE);
+              if (plan) {
+                process.stdout.write(plan.version);
+              } else {
+                const skip = (data.skipped || []).find((entry) => entry.line === process.env.LINE);
+                if (skip && skip.message) {
+                  fs.writeFileSync(process.env.OUT, skip.message, "utf8");
+                  const title = ("No release for " + process.env.LINE).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/:/g, "%3A").replace(/,/g, "%2C");
+                  const escaped = skip.message.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+                  process.stderr.write("::notice title=" + title + "::" + escaped + "\n");
+                }
+              }
             ')
           fi
           printf '%s' "$version" > "$RUNNER_TEMP/hatsu/version"
@@ -155,14 +165,21 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           else
             echo "skip=true" >> "$GITHUB_OUTPUT"
+            if [ -s "$RUNNER_TEMP/hatsu/skip-reason.txt" ]; then
+              echo "Skipping push: $(cat "$RUNNER_TEMP/hatsu/skip-reason.txt")"
+            else
+              echo "Skipping push: no release planned"
+            fi
           fi
       - name: Check out the workflow commit
+        if: steps.plan.outputs.skip == 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch Hatsu
+        if: steps.plan.outputs.skip == 'false'
         uses: ./.github/actions/hatsu-fetch
       - name: Validate the release data
         if: steps.plan.outputs.skip == 'false'
@@ -201,14 +218,21 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           else
             echo "skip=true" >> "$GITHUB_OUTPUT"
+            if [ -s "$RUNNER_TEMP/hatsu/skip-reason.txt" ]; then
+              echo "No release PR created: $(cat "$RUNNER_TEMP/hatsu/skip-reason.txt")"
+            else
+              echo "No release PR created: no release planned"
+            fi
           fi
       - name: Check out the workflow commit
+        if: steps.plan.outputs.skip == 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch Hatsu
+        if: steps.plan.outputs.skip == 'false'
         uses: ./.github/actions/hatsu-fetch
       - name: Validate the release data
         if: steps.plan.outputs.skip == 'false'
