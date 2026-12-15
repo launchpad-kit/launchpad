@@ -60,9 +60,46 @@ export const createAppSchema = z.object({ slug: slugSchema });
 
 export const createAliasSchema = z.object({ slug: slugSchema });
 
+export const createDeploymentUnitInputSchema = z.discriminatedUnion("runtime", [
+    z.strictObject({
+        runtime: z.literal("static"),
+        artifactId: z.uuid().optional(),
+        spa: z.boolean().default(false),
+    }),
+    z.strictObject({
+        runtime: z.literal("workerd"),
+        artifactId: z.uuid(),
+        entrypoint: z.string().min(1).max(128).default("index.js"),
+        compatibilityDate: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .default("2026-12-01"),
+    }),
+    z.strictObject({
+        runtime: z.literal("container"),
+        image: z.string().min(1).max(256),
+        port: z.number().int().min(1).max(65_535).default(8080),
+        scale: z.enum(["zero", "always"]).default("zero"),
+        idleTimeoutMs: z.number().int().min(1000).max(86_400_000).default(300_000),
+        healthPath: z
+            .string()
+            .regex(/^\/[^\s?#]*$/)
+            .default("/"),
+        memoryMb: z.number().int().min(32).max(16_384).default(256),
+        cpus: z.number().min(0.1).max(16).default(0.5),
+    }),
+]);
+export type CreateDeploymentUnitInput = z.infer<typeof createDeploymentUnitInputSchema>;
+
 export const createDeploymentSchema = z.object({
     artifactId: z.uuid(),
     spa: z.boolean().optional(),
+    units: z
+        .record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/), createDeploymentUnitInputSchema)
+        .refine((units) => Object.keys(units).length >= 1 && Object.keys(units).length <= 16, {
+            message: "units must define between 1 and 16 named runtime units.",
+        })
+        .optional(),
     ttl: durationSchema.optional().meta({
         description:
             "How long the deployment is kept, such as 7d. Defaults to the instance default and cannot exceed the instance maximum.",
