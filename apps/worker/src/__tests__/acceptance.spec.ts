@@ -15,12 +15,12 @@ import {
     createDeployment,
     createOrganization,
     createProject,
+    DeploymentRecoveryError,
     getDeployment,
     markDeploymentRecoveryBlocked,
     parseDeploymentConfig,
     requestDeploymentDeletion,
     resolveLimits,
-    ServiceError,
     uploadArtifact,
     type Principal,
 } from "@launchpad-kit/services";
@@ -217,7 +217,7 @@ describe("multi-runtime static deployment acceptance", () => {
         await markDeploymentRecoveryBlocked(tmp.dir);
         await expect(
             createDeployment(source.db, actor, org, app, { artifactId: artifactX }, deps()),
-        ).rejects.toThrow(ServiceError);
+        ).rejects.toThrow(DeploymentRecoveryError);
         await blockRestoredModel(source.db);
         await clearDeploymentRecovery(source.db, tmp.dir, true);
 
