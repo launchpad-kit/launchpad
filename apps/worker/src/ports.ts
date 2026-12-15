@@ -52,6 +52,15 @@ export interface PortsDeps {
     loadUnits?: (deploymentId: string) => Promise<PersistedUnitRow[]>;
 }
 
+function parseJsonb(value: unknown): unknown {
+    if (typeof value !== "string") return value;
+    try {
+        return JSON.parse(value);
+    } catch {
+        return value;
+    }
+}
+
 export function createDeployPorts(deps: PortsDeps): DeploymentRunnerPorts {
     return {
         async prepare(context, signal): Promise<DeploymentManifest> {
@@ -68,7 +77,7 @@ export function createDeployPorts(deps: PortsDeps): DeploymentRunnerPorts {
                         );
                     }
                     units[row.name] = await deployer.prepare(
-                        { name: row.name, spec: row.spec, storageKey: row.storageKey },
+                        { name: row.name, spec: parseJsonb(row.spec), storageKey: row.storageKey },
                         context,
                         signal,
                     );

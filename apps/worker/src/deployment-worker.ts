@@ -196,8 +196,16 @@ export async function workDeployments({
             if (signal.aborted) break;
             if (claim.kind === "claimed") {
                 const { deployment: row, token, storageKey } = claim;
-                const parsedManifest = row.manifest
-                    ? deploymentManifestSchema.safeParse(row.manifest)
+                let rawManifest: unknown = row.manifest;
+                if (typeof rawManifest === "string") {
+                    try {
+                        rawManifest = JSON.parse(rawManifest);
+                    } catch {
+                        rawManifest = null;
+                    }
+                }
+                const parsedManifest = rawManifest
+                    ? deploymentManifestSchema.safeParse(rawManifest)
                     : null;
                 const manifest: DeploymentManifest | null = parsedManifest?.success
                     ? parsedManifest.data
