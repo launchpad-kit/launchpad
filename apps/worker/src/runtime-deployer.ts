@@ -18,16 +18,16 @@ export function compactId(deploymentId: string): string {
 }
 
 export function staticPrefixFor(deploymentId: string, unitName?: string): string {
-    if (!unitName || unitName === "web") {
+    if (!unitName) {
         return `sites/${compactId(deploymentId)}/`;
     }
-    return `sites/${compactId(deploymentId)}/${unitName}/`;
+    return `sites/${compactId(deploymentId)}/units/${unitName}/`;
 }
 
 export interface RuntimeDeployer<TSpec = unknown, TTarget extends UnitTarget = UnitTarget> {
     readonly runtime: TTarget["runtime"] | string;
     prepare(
-        unit: { name: string; spec: TSpec; storageKey?: string },
+        unit: { name: string; spec: TSpec; storageKey?: string; multiUnit?: boolean },
         ctx: DeployContext,
         signal: AbortSignal,
     ): Promise<TTarget>;
@@ -89,7 +89,9 @@ export function createStaticDeployer(
                     throw new DeploymentEffectNotStarted("Archive extraction failed.", { cause });
                 }
                 signal.throwIfAborted();
-                const prefix = staticPrefixFor(ctx.deploymentId, unit.name);
+                const prefix = unit.multiUnit
+                    ? staticPrefixFor(ctx.deploymentId, unit.name)
+                    : staticPrefixFor(ctx.deploymentId);
                 const uploadDir = async (dir: string, relBase: string): Promise<void> => {
                     for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
                         signal.throwIfAborted();

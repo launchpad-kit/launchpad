@@ -83,6 +83,7 @@ export function createDeployPorts(deps: PortsDeps): DeploymentRunnerPorts {
                                 name: row.name,
                                 spec: parseJsonb(row.spec),
                                 storageKey: row.storageKey,
+                                multiUnit: true,
                             },
                             context,
                             signal,

@@ -192,14 +192,14 @@ describe("createDeployPorts", () => {
         };
         const probe = { proxyUrl: new URL("http://127.0.0.1:1"), timeoutMs: 1000, intervalMs: 100 };
 
-        // 1. Two static units get distinct prefixes and never overwrite each other.
+        // 1. Two static units (including `web` + `assets`) get non-overlapping prefixes.
         const multiStaticPorts = createDeployPorts({
             deployers,
             router,
             probe,
             loadUnits: async () => [
-                { name: "a", runtime: "static", spec: { spa: false }, storageKey },
-                { name: "b", runtime: "static", spec: { spa: true }, storageKey },
+                { name: "assets", runtime: "static", spec: { spa: false }, storageKey },
+                { name: "web", runtime: "static", spec: { spa: true }, storageKey },
             ],
         });
         const staticManifest = await multiStaticPorts.prepare(
@@ -212,12 +212,12 @@ describe("createDeployPorts", () => {
             },
             new AbortController().signal,
         );
-        expect(staticManifest.units.a?.runtime === "static" && staticManifest.units.a.prefix).toBe(
-            "sites/55555555222243338444555555555555/a/",
-        );
-        expect(staticManifest.units.b?.runtime === "static" && staticManifest.units.b.prefix).toBe(
-            "sites/55555555222243338444555555555555/b/",
-        );
+        expect(
+            staticManifest.units.assets?.runtime === "static" && staticManifest.units.assets.prefix,
+        ).toBe("sites/55555555222243338444555555555555/units/assets/");
+        expect(
+            staticManifest.units.web?.runtime === "static" && staticManifest.units.web.prefix,
+        ).toBe("sites/55555555222243338444555555555555/units/web/");
 
         // 2. When a later unit fails with DeploymentEffectNotStarted, earlier unit is rolled back.
         const rollbackPorts = createDeployPorts({
