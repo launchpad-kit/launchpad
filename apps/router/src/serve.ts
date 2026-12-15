@@ -3,6 +3,7 @@ import {
     createDataHandler,
     createHttpUpstream,
     createStaticRuntimeAdapter,
+    createWorkerdRuntimeAdapter,
     openRouterState,
     RuntimeAdapterRegistry,
     type RouterHostConfig,
@@ -39,6 +40,7 @@ export function startRouter(
         | "data"
         | "upstreamOrigin"
         | "upstreamCaFile"
+        | "workerdOrigin"
         | "controlTls"
         | "blobStore"
     > & {
@@ -74,6 +76,9 @@ export function startRouter(
         const adapters = new RuntimeAdapterRegistry().register(
             createStaticRuntimeAdapter(blobStore),
         );
+        if (config.workerdOrigin) {
+            adapters.register(createWorkerdRuntimeAdapter({ origin: config.workerdOrigin }));
+        }
         const upstream = config.upstreamOrigin
             ? createHttpUpstream({
                   origin: config.upstreamOrigin,

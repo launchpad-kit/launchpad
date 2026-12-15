@@ -284,4 +284,4 @@ _Delivers arbitrary workloads (Node native, Python, Go, heavy jobs) composable w
 
 ## Status
 
-- **2026-12-15:** Phase 1 implemented (`packages/blob-store`, multi-unit manifest contracts & Postgres migration, `apps/router` v2 + `StaticRuntimeAdapter`, `apps/worker` `RuntimeDeployer` + `StaticDeployer`, Dokku removed). Ready for PR 1.
+- **2026-12-15:** Phase 1 merged (PR #156). Phase 2 implemented (`workerd` WinterCG `WorkerdRuntimeAdapter` + `WorkerdDeployer`, hybrid `prefix`/`filesystem`/`fallback` SSR + SPA+API routing, AES-256-GCM encrypted per-project/per-unit env vars & immutable deployment snapshots). Ready for PR 2.

@@ -10,11 +10,13 @@ import {
     deploymentManifestSchema,
     errorSchema,
     keyInfoSchema,
+    multiUnitConfigSchema,
     nameSchema,
     ORGANIZATION_ROLES,
     slugSchema,
     durationSchema,
     parseDuration,
+    upsertEnvVarSchema,
 } from "./index";
 
 describe("durations", () => {
@@ -170,6 +172,36 @@ describe("contracts", () => {
                 },
             }).success,
         ).toBe(false);
+    });
+
+    it("validates workerd multi-unit configs and env-var inputs", () => {
+        expect(
+            multiUnitConfigSchema.safeParse({
+                units: {
+                    ui: { runtime: "static", dir: "./dist/client", spa: true },
+                    api: {
+                        runtime: "workerd",
+                        dir: "./dist/server",
+                        entrypoint: "index.js",
+                        compatibilityDate: "2026-12-01",
+                    },
+                },
+                routes: [
+                    { type: "prefix", path: "/api", unit: "api", stripPrefix: true },
+                    { type: "filesystem", unit: "ui" },
+                    { type: "fallback", unit: "ui" },
+                ],
+            }).success,
+        ).toBe(true);
+        expect(
+            upsertEnvVarSchema.safeParse({
+                key: "API_TOKEN",
+                value: "secret",
+                secret: true,
+                unitName: "api",
+            }).success,
+        ).toBe(true);
+        expect(upsertEnvVarSchema.safeParse({ key: "lowercase", value: "x" }).success).toBe(false);
     });
 
     it("stays browser-safe: no Node, Bun, database or framework imports", async () => {

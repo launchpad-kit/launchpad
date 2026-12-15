@@ -15,6 +15,7 @@ const FIRST = "20261124_001_initial_schema";
 const SECOND = "20261126_002_worker_heartbeat";
 const THIRD = "20261128_003_app_settings";
 const FOURTH = "20261215_004_multi_runtime_deployments";
+const FIFTH = "20261215_005_env_vars_and_secrets";
 
 // Every case gets its own database, so a focused run does not depend on an earlier case.
 let testDb: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -34,21 +35,35 @@ const tableExists = async () =>
 
 describe("the worker_heartbeat migration", () => {
     it("applies on an empty database after the baseline", async () => {
-        expect((await migrationStatus(testDb.db)).pending).toEqual([FIRST, SECOND, THIRD, FOURTH]);
+        expect((await migrationStatus(testDb.db)).pending).toEqual([
+            FIRST,
+            SECOND,
+            THIRD,
+            FOURTH,
+            FIFTH,
+        ]);
         await testDb.migrate();
-        expect((await migrationStatus(testDb.db)).applied).toEqual([FIRST, SECOND, THIRD, FOURTH]);
+        expect((await migrationStatus(testDb.db)).applied).toEqual([
+            FIRST,
+            SECOND,
+            THIRD,
+            FOURTH,
+            FIFTH,
+        ]);
         expect(await tableExists()).toBe(true);
     });
 
     it("applies on a database at the baseline and leaves its rows alone", async () => {
         await testDb.migrate();
         // Back to the baseline: drop what later migrations created and forget them.
+        await sql`drop table deployment_unit_env`.execute(testDb.db);
+        await sql`drop table project_env_var`.execute(testDb.db);
         await sql`drop table deployment_unit`.execute(testDb.db);
         await sql`alter table deployment drop column manifest`.execute(testDb.db);
         await sql`drop table worker_heartbeat`.execute(testDb.db);
         await sql`drop table app_setting`.execute(testDb.db);
         await sql`drop function app_setting_touch()`.execute(testDb.db);
-        await sql`delete from launchpad_migration where name in (${SECOND}, ${THIRD}, ${FOURTH})`.execute(
+        await sql`delete from launchpad_migration where name in (${SECOND}, ${THIRD}, ${FOURTH}, ${FIFTH})`.execute(
             testDb.db,
         );
         await sql`insert into audit_event (actor, action, target_type, target_id) values ('t', 'a', 'x', '1')`.execute(
@@ -56,7 +71,7 @@ describe("the worker_heartbeat migration", () => {
         );
         const status = await migrationStatus(testDb.db);
         expect(status.applied).toEqual([FIRST]);
-        expect(status.pending).toEqual([SECOND, THIRD, FOURTH]);
+        expect(status.pending).toEqual([SECOND, THIRD, FOURTH, FIFTH]);
         await migrateToLatest(testDb.db);
         expect((await migrationStatus(testDb.db)).pending).toEqual([]);
         expect(

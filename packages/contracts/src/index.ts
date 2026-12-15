@@ -442,7 +442,40 @@ export const staticUnitTargetSchema = z.strictObject({
 });
 export type StaticUnitTarget = z.infer<typeof staticUnitTargetSchema>;
 
-export const unitTargetSchema = z.discriminatedUnion("runtime", [staticUnitTargetSchema]);
+export const workerdUnitTargetSchema = z.strictObject({
+    runtime: z.literal("workerd"),
+    workerId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+    bundleKey: z
+        .string()
+        .min(1)
+        .max(256)
+        .refine(
+            (value) =>
+                !value.startsWith("/") &&
+                !value.endsWith("/") &&
+                !value.includes("\0") &&
+                !value.includes("\\") &&
+                !value.split("/").includes(".."),
+        ),
+    compatibilityDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    entrypoint: z
+        .string()
+        .min(1)
+        .max(128)
+        .refine(
+            (value) =>
+                !value.startsWith("/") &&
+                !value.includes("\0") &&
+                !value.includes("\\") &&
+                !value.split("/").includes(".."),
+        ),
+});
+export type WorkerdUnitTarget = z.infer<typeof workerdUnitTargetSchema>;
+
+export const unitTargetSchema = z.discriminatedUnion("runtime", [
+    staticUnitTargetSchema,
+    workerdUnitTargetSchema,
+]);
 export type UnitTarget = z.infer<typeof unitTargetSchema>;
 
 export const routeRuleSchema = z.discriminatedUnion("type", [
@@ -478,3 +511,55 @@ export const deploymentManifestSchema = z
         message: "Every route rule must reference a defined unit.",
     });
 export type DeploymentManifest = z.infer<typeof deploymentManifestSchema>;
+
+export const ENV_VAR_KEY_PATTERN = /^[A-Z_][A-Z0-9_]{0,127}$/;
+export const envVarKeySchema = z.string().regex(ENV_VAR_KEY_PATTERN);
+
+export const upsertEnvVarSchema = z.strictObject({
+    key: envVarKeySchema,
+    value: z.string().max(16_384),
+    secret: z.boolean().default(true),
+    unitName: unitNameSchema.optional(),
+});
+export type UpsertEnvVarInput = z.infer<typeof upsertEnvVarSchema>;
+
+export const envVarSummarySchema = z.strictObject({
+    id: z.uuid(),
+    key: envVarKeySchema,
+    unitName: z.string(),
+    secret: z.boolean(),
+    value: z.string().nullable(),
+    updatedAt: timestamp,
+});
+export type EnvVarSummary = z.infer<typeof envVarSummarySchema>;
+
+export const multiUnitConfigSchema = z
+    .strictObject({
+        units: z.record(
+            unitNameSchema,
+            z.discriminatedUnion("runtime", [
+                z.strictObject({
+                    runtime: z.literal("static"),
+                    dir: z.string().min(1).max(256),
+                    spa: z.boolean().default(false),
+                }),
+                z.strictObject({
+                    runtime: z.literal("workerd"),
+                    dir: z.string().min(1).max(256),
+                    entrypoint: z.string().min(1).max(128).default("index.js"),
+                    compatibilityDate: z
+                        .string()
+                        .regex(/^\d{4}-\d{2}-\d{2}$/)
+                        .default("2026-12-01"),
+                }),
+            ]),
+        ),
+        routes: z.array(routeRuleSchema).min(1).max(64),
+    })
+    .refine((cfg) => Object.keys(cfg.units).length >= 1, {
+        message: "At least one unit must be defined.",
+    })
+    .refine((cfg) => cfg.routes.every((route) => route.unit in cfg.units), {
+        message: "Every route rule must reference a defined unit.",
+    });
+export type MultiUnitConfig = z.infer<typeof multiUnitConfigSchema>;

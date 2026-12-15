@@ -42,6 +42,10 @@ export {
     type RuntimeAdapter,
 } from "./host/runtime-adapter";
 export {
+    createWorkerdRuntimeAdapter,
+    type WorkerdRuntimeAdapterOptions,
+} from "./host/workerd-adapter";
+export {
     DEFAULT_DEPLOYMENT_HOSTNAME_TEMPLATE,
     DEFAULT_LEGACY_DEPLOYMENT_HOSTNAME_TEMPLATE,
     DeploymentTemplateError,

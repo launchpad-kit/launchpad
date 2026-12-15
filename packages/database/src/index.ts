@@ -371,6 +371,32 @@ export interface WorkerHeartbeatTable {
     beat_seconds: number;
 }
 
+export interface ProjectEnvVarTable {
+    id: Generated<string>;
+    organization_id: string;
+    project_id: string;
+    unit_name: Generated<string>;
+    key: string;
+    secret: Generated<boolean>;
+    key_id: string;
+    ciphertext: string;
+    created_by: string;
+    created_at: Generated<Date>;
+    updated_at: Generated<Date>;
+}
+
+export interface DeploymentUnitEnvTable {
+    id: Generated<string>;
+    organization_id: string;
+    deployment_id: string;
+    unit_name: string;
+    key: string;
+    secret: Generated<boolean>;
+    key_id: string;
+    ciphertext: string;
+    created_at: Generated<Date>;
+}
+
 export interface Database {
     verification: VerificationTable;
     organization_invitation: InvitationTable;
@@ -380,6 +406,8 @@ export interface Database {
     app: AppTable;
     deployment: DeploymentTable;
     deployment_unit: DeploymentUnitTable;
+    project_env_var: ProjectEnvVarTable;
+    deployment_unit_env: DeploymentUnitEnvTable;
     app_deployment_event: AppDeploymentEventTable;
     deployment_deletion_operation: DeploymentDeletionOperationTable;
     app_alias: AppAliasTable;
