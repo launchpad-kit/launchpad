@@ -143,6 +143,7 @@ function startsCompressed(chunk: Buffer): boolean {
 export async function validateArchive(
     filePath: string,
     limits: ArchiveLimits,
+    options: { requireIndexHtml?: boolean } = {},
 ): Promise<ArchiveSummary> {
     const tree = new Tree();
     const summary: ArchiveSummary = { entryCount: 0, fileCount: 0, expandedBytes: 0 };
@@ -249,7 +250,7 @@ export async function validateArchive(
         throw new ArchiveError("The file is not a valid gzip-compressed tar archive.");
     }
     if (!started) throw new ArchiveError("The archive is empty.");
-    if (!tree.hasFile("index.html")) {
+    if (options.requireIndexHtml !== false && !tree.hasFile("index.html")) {
         throw new ArchiveError("The archive must contain index.html at its root.");
     }
     return summary;

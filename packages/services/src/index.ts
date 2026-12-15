@@ -37,3 +37,5 @@ export * from "./reconciliation-requests";
 export * from "./drift";
 export * from "./deployment-recovery";
 export * from "./pins";
+export * from "./secrets";
+export * from "./env-vars";

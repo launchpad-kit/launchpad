@@ -37,6 +37,7 @@ export interface RouterHostConfig {
     controlTls?: ControlTls | null;
     upstreamOrigin?: URL | null;
     upstreamCaFile?: string | null;
+    workerdOrigin?: URL | null;
     blobStore?: BlobStoreConfig;
 }
 
@@ -181,6 +182,27 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
             serverName,
         };
     }
+    const rawWorkerd = env.LAUNCHPAD_WORKERD_URL?.trim();
+    let workerdOrigin: URL | null = null;
+    if (rawWorkerd) {
+        try {
+            workerdOrigin = new URL(rawWorkerd);
+        } catch {
+            throw new Error("LAUNCHPAD_WORKERD_URL must be an http or https URL.");
+        }
+        if (
+            !["http:", "https:"].includes(workerdOrigin.protocol) ||
+            workerdOrigin.username ||
+            workerdOrigin.password ||
+            workerdOrigin.search ||
+            workerdOrigin.hash ||
+            workerdOrigin.pathname !== "/"
+        ) {
+            throw new Error(
+                "LAUNCHPAD_WORKERD_URL must be an http(s) origin with no path, credentials, query or fragment.",
+            );
+        }
+    }
     const stateFile = absolutePath(
         "LAUNCHPAD_ROUTER_STATE_FILE",
         required(env, "LAUNCHPAD_ROUTER_STATE_FILE"),
@@ -197,6 +219,7 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
         controlTls,
         upstreamOrigin: origin,
         upstreamCaFile: ca ? absolutePath("LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE", ca) : null,
+        workerdOrigin,
         blobStore,
     };
 }

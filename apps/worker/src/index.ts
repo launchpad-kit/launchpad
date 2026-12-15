@@ -4,12 +4,14 @@ import path from "node:path";
 import { createDatabase } from "@launchpad-kit/database";
 import {
     artifactLimitsFromEnv,
+    loadSecretsKeyring,
     parseAliasConfig,
     parseAppRoutingConfig,
     beatHeartbeat,
     parseDeploymentConfig,
     parseHeartbeatConfig,
     pruneHeartbeats,
+    readDecryptedUnitEnv,
     resolveLimits,
     startHeartbeat,
     stopHeartbeat,
@@ -22,6 +24,7 @@ import { createPromotionPorts } from "./promotion-ports";
 import { createDeployPorts } from "./ports";
 import { createStaticDeployer, RuntimeDeployerRegistry } from "./runtime-deployer";
 import { parseProxyUrl } from "./verify";
+import { createWorkerdControlClient, createWorkerdDeployer } from "./workerd-deployer";
 import { workerNameFromEnv } from "./worker-id";
 
 const log = (line: Record<string, unknown>) => console.log(JSON.stringify(line));
@@ -50,13 +53,36 @@ async function main() {
             throw new Error("Router settings are required when deployments are on.");
         }
         const blobStore = createBlobStore(parseBlobStoreConfig(process.env, dataDir));
+        const limits = resolveLimits(artifactLimitsFromEnv(process.env));
+        const secretsKeyring = loadSecretsKeyring(process.env);
+        const db = createDatabase(databaseUrl, {
+            max: 2,
+            connectionTimeout: 5,
+            closeTimeout: 0,
+            connection: { statement_timeout: "5s", idle_in_transaction_session_timeout: "10s" },
+        });
         const deployers = new RuntimeDeployerRegistry().register(
-            createStaticDeployer({
-                dataDir,
-                limits: resolveLimits(artifactLimitsFromEnv(process.env)),
-                blobStore,
-            }),
+            createStaticDeployer({ dataDir, limits, blobStore }),
         );
+        const workerdControlUrl = process.env.LAUNCHPAD_WORKERD_CONTROL_URL?.trim();
+        if (workerdControlUrl) {
+            const workerd = createWorkerdControlClient({
+                baseUrl: new URL(workerdControlUrl),
+                tokenFile: process.env.LAUNCHPAD_WORKERD_TOKEN_FILE?.trim() || undefined,
+            });
+            deployers.register(
+                createWorkerdDeployer({
+                    dataDir,
+                    limits,
+                    blobStore,
+                    workerd,
+                    readUnitEnv: secretsKeyring
+                        ? (deploymentId, unitName) =>
+                              readDecryptedUnitEnv(db, deploymentId, unitName, secretsKeyring)
+                        : undefined,
+                }),
+            );
+        }
         const deletionPorts = createLifecyclePorts({ deployers, router: routing });
         const ports = createDeployPorts({
             deployers,
@@ -70,12 +96,6 @@ async function main() {
         const promotionPorts = parseAliasConfig(process.env).enabled
             ? createPromotionPorts({ settings: routing })
             : undefined;
-        const db = createDatabase(databaseUrl, {
-            max: 2,
-            connectionTimeout: 5,
-            closeTimeout: 0,
-            connection: { statement_timeout: "5s", idle_in_transaction_session_timeout: "10s" },
-        });
         const identity = { name: owner, runId, beatSeconds: heartbeatConfig.beatSeconds };
         const heartbeat = createHeartbeat({
             intervalMs: heartbeatConfig.beatSeconds * 1000,
