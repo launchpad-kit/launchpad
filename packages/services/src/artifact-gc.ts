@@ -249,31 +249,41 @@ export async function sweepOrphanArtifactFiles(
         graceMs?: number;
         // Upper bound on recognized files visited in one call; defaults to MAX_SWEPT_FILES.
         maxFiles?: number;
+        // Resume after the last `${owner}/${name}` key visited by a previous bounded call so
+        // unchanged prefixes of live files do not starve later orphans across runs.
+        cursor?: string | null;
         // Look only at moved-aside files (what recovery needs), not counting the rest.
         asideOnly?: boolean;
         // Test seam: runs after a file was judged removable and before it is removed, so the
         // race it stands for (an upload landing in that gap) can be reproduced.
         beforeRemove?: (file: string) => Promise<void>;
     },
-): Promise<{ removed: number; restored: number }> {
+): Promise<{ removed: number; restored: number; nextCursor: string | null }> {
     await assertModelMutationsReady(db, options.dataDir);
     const root = path.join(options.dataDir, "artifacts");
     const graceMs = options.graceMs ?? 60_000;
     const maxFiles = options.maxFiles ?? MAX_SWEPT_FILES;
+    const cursor = options.cursor ?? null;
+    const cursorOwner = cursor ? cursor.slice(0, cursor.indexOf("/")) : null;
     let removed = 0;
     let restored = 0;
     let seen = 0;
-    const owners = await fs.readdir(root).catch(() => [] as string[]);
+    let lastKey: string | null = cursor;
+    const owners = (await fs.readdir(root).catch(() => [] as string[])).sort();
     for (const owner of owners) {
         if (!KEY_DIR.test(owner)) continue;
+        if (cursorOwner && owner < cursorOwner) continue;
         // A plain directory only: a link here could point the sweep outside the data directory.
         const entry = await fs.lstat(path.join(root, owner)).catch(() => null);
         if (!entry?.isDirectory()) continue;
-        const names = await fs.readdir(path.join(root, owner)).catch(() => [] as string[]);
+        const names = (await fs.readdir(path.join(root, owner)).catch(() => [] as string[])).sort();
         for (const name of names) {
             const aside = ASIDE_FILE.test(name);
             if (!aside && (options.asideOnly || !KEY_FILE.test(name))) continue;
-            if (++seen > maxFiles) return { removed, restored };
+            const key = `${owner}/${name}`;
+            if (cursor && key <= cursor) continue;
+            if (++seen > maxFiles) return { removed, restored, nextCursor: lastKey };
+            lastKey = key;
             const file = path.join(root, owner, name);
             const base = aside ? name.slice(0, name.indexOf(".tar.gz") + ".tar.gz".length) : name;
             const baseKey = `artifacts/${owner}/${base}`;
@@ -318,7 +328,7 @@ export async function sweepOrphanArtifactFiles(
             if (outcome === "restored") restored++;
         }
     }
-    return { removed, restored };
+    return { removed, restored, nextCursor: null };
 }
 
 // For a worker's start, before it claims anything: puts back every archive a collection that

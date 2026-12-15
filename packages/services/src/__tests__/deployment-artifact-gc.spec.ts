@@ -192,4 +192,33 @@ describe("deployment artifact pins", () => {
             ).collected_at,
         ).toBeNull();
     });
+
+    it("preserves cursor progress across bounded orphan sweeps so live prefixes do not starve later orphans", async () => {
+        const live = await artifact();
+        const ownerDir = path.dirname(live.file);
+        const orphanName = `${"f".repeat(64)}.tar.gz`;
+        const orphanFile = path.join(ownerDir, orphanName);
+        await fs.writeFile(orphanFile, Buffer.from("orphan"));
+        const oldTime = new Date(Date.now() - 86_400_000);
+        await fs.utimes(orphanFile, oldTime, oldTime);
+
+        const first = await sweepOrphanArtifactFiles(source.db, {
+            dataDir,
+            retentionSeconds: 3600,
+            maxFiles: 1,
+        });
+        expect(first.removed).toBe(0);
+        expect(first.nextCursor).toBeTruthy();
+
+        const second = await sweepOrphanArtifactFiles(source.db, {
+            dataDir,
+            retentionSeconds: 3600,
+            maxFiles: 1,
+            cursor: first.nextCursor,
+        });
+        expect(second.removed).toBe(1);
+        expect(second.nextCursor).toBeNull();
+        await expect(fs.stat(orphanFile)).rejects.toMatchObject({ code: "ENOENT" });
+        expect((await fs.stat(live.file)).isFile()).toBe(true);
+    });
 });

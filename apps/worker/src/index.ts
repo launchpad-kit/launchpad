@@ -22,6 +22,7 @@ import {
     stopHeartbeat,
     sweepOrphanArtifactFiles,
 } from "@launchpad-kit/services";
+import { DeadlineExceeded, withinDeadline } from "./deadline";
 import { workDeployments } from "./deployment-worker";
 import { createHeartbeat } from "./heartbeat";
 import { DEFAULT_HEALTH_TOUCH_MS, createHealthMarker, healthFileFromEnv } from "./health";
@@ -44,6 +45,9 @@ function required(name: string) {
 
 async function main() {
     const config = parseDeploymentConfig(process.env);
+    // Validate retention prerequisites before the deployments gate so misconfigured
+    // `LAUNCHPAD_DEPLOYMENTS=off` + `LAUNCHPAD_RETENTION_EXPIRY=on` fails fast at startup.
+    const retentionConfig = parseRetentionConfig(process.env);
     const markHealthy = createHealthMarker(healthFileFromEnv(process.env));
     const shutdown = new AbortController();
     for (const name of ["SIGINT", "SIGTERM"] as const) {
@@ -136,7 +140,7 @@ async function main() {
         const promotionPorts = parseAliasConfig(process.env).enabled
             ? createPromotionPorts({ settings: routing })
             : undefined;
-        const retentionConfig = parseRetentionConfig(process.env);
+        let orphanSweepCursor: string | null = null;
         const retention = retentionConfig.enabled
             ? {
                   intervalMs: retentionConfig.sweepIntervalSeconds * 1000,
@@ -149,10 +153,12 @@ async function main() {
                           dataDir,
                           retentionSeconds: retentionConfig.artifactRetentionSeconds,
                       });
-                      const { removed, restored } = await sweepOrphanArtifactFiles(db, {
+                      const { removed, restored, nextCursor } = await sweepOrphanArtifactFiles(db, {
                           dataDir,
                           retentionSeconds: retentionConfig.artifactRetentionSeconds,
+                          cursor: orphanSweepCursor,
                       });
+                      orphanSweepCursor = nextCursor;
                       return {
                           expiredQueued: queued.length,
                           artifactsCollected: collected.length,
@@ -183,20 +189,32 @@ async function main() {
                     message: "LAUNCHPAD_WORKER_ID is deprecated; use LAUNCHPAD_WORKER_NAME.",
                 });
             }
-            if (retentionConfig.enabled) {
-                try {
-                    const { restored } = await recoverInterruptedCollections(db, { dataDir });
-                    if (restored > 0) {
-                        log({ event: "artifact-collections-recovered", restored });
+            // Repair any interrupted artifact collections before dispatching deployments, even
+            // when scheduled expiry is currently off. Bound the wait so a stalled filesystem or
+            // database cannot hang startup or ignore shutdown signals.
+            try {
+                const { restored } = await withinDeadline(
+                    () => recoverInterruptedCollections(db, { dataDir }),
+                    30_000,
+                    shutdown.signal,
+                );
+                if (restored > 0) {
+                    log({ event: "artifact-collections-recovered", restored });
+                }
+            } catch (error) {
+                if (shutdown.signal.aborted) {
+                    return;
+                }
+                if (error instanceof DeploymentRecoveryError) {
+                    log({ event: "deployment-recovery-blocked" });
+                } else {
+                    if (error instanceof DeadlineExceeded) {
+                        log({ event: "artifact-collection-recovery-timeout" });
                     }
-                } catch (error) {
-                    if (error instanceof DeploymentRecoveryError) {
-                        log({ event: "deployment-recovery-blocked" });
-                    } else {
-                        throw error;
-                    }
+                    throw error;
                 }
             }
+            if (shutdown.signal.aborted) return;
             heartbeat.start();
             await workDeployments({
                 db,
