@@ -221,4 +221,17 @@ describe("deployment artifact pins", () => {
         await expect(fs.stat(orphanFile)).rejects.toMatchObject({ code: "ENOENT" });
         expect((await fs.stat(live.file)).isFile()).toBe(true);
     });
+
+    it("stops scanning immediately when its AbortSignal is aborted", async () => {
+        await artifact();
+        const controller = new AbortController();
+        controller.abort();
+        await expect(
+            sweepOrphanArtifactFiles(source.db, {
+                dataDir,
+                retentionSeconds: 0,
+                signal: controller.signal,
+            }),
+        ).rejects.toThrow();
+    });
 });

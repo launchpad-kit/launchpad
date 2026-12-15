@@ -254,11 +254,14 @@ export async function sweepOrphanArtifactFiles(
         cursor?: string | null;
         // Look only at moved-aside files (what recovery needs), not counting the rest.
         asideOnly?: boolean;
+        // Stop scanning between entries when aborted (e.g. shutdown or startup deadline).
+        signal?: AbortSignal;
         // Test seam: runs after a file was judged removable and before it is removed, so the
         // race it stands for (an upload landing in that gap) can be reproduced.
         beforeRemove?: (file: string) => Promise<void>;
     },
 ): Promise<{ removed: number; restored: number; nextCursor: string | null }> {
+    options.signal?.throwIfAborted();
     await assertModelMutationsReady(db, options.dataDir);
     const root = path.join(options.dataDir, "artifacts");
     const graceMs = options.graceMs ?? 60_000;
@@ -271,6 +274,7 @@ export async function sweepOrphanArtifactFiles(
     let lastKey: string | null = cursor;
     const owners = (await fs.readdir(root).catch(() => [] as string[])).sort();
     for (const owner of owners) {
+        options.signal?.throwIfAborted();
         if (!KEY_DIR.test(owner)) continue;
         if (cursorOwner && owner < cursorOwner) continue;
         // A plain directory only: a link here could point the sweep outside the data directory.
@@ -278,6 +282,7 @@ export async function sweepOrphanArtifactFiles(
         if (!entry?.isDirectory()) continue;
         const names = (await fs.readdir(path.join(root, owner)).catch(() => [] as string[])).sort();
         for (const name of names) {
+            options.signal?.throwIfAborted();
             const aside = ASIDE_FILE.test(name);
             if (!aside && (options.asideOnly || !KEY_FILE.test(name))) continue;
             const key = `${owner}/${name}`;
@@ -338,7 +343,7 @@ export async function sweepOrphanArtifactFiles(
 // moved the archive or after it committed.
 export async function recoverInterruptedCollections(
     db: Db,
-    options: { dataDir: string },
+    options: { dataDir: string; signal?: AbortSignal },
 ): Promise<{ restored: number }> {
     const { restored } = await sweepOrphanArtifactFiles(db, {
         dataDir: options.dataDir,
@@ -349,6 +354,7 @@ export async function recoverInterruptedCollections(
         // a bound that stopped early could leave a live artifact without its file.
         asideOnly: true,
         maxFiles: Number.POSITIVE_INFINITY,
+        signal: options.signal,
     });
     return { restored };
 }

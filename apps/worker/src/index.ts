@@ -181,6 +181,7 @@ async function main() {
                 },
             },
         });
+        let exitAfterCleanup = false;
         try {
             log({ event: "deployment-worker-started", worker: owner, runId });
             if (deprecatedAlias) {
@@ -190,11 +191,14 @@ async function main() {
                 });
             }
             // Repair any interrupted artifact collections before dispatching deployments, even
-            // when scheduled expiry is currently off. Bound the wait so a stalled filesystem or
-            // database cannot hang startup or ignore shutdown signals.
+            // when scheduled expiry is currently off. Bound the wait and cancel the scan on
+            // timeout or shutdown so a stalled filesystem or database cannot hang startup or
+            // delay SIGTERM exit.
+            const recoveryAbort = new AbortController();
+            const recoverySignal = AbortSignal.any([shutdown.signal, recoveryAbort.signal]);
             try {
                 const { restored } = await withinDeadline(
-                    () => recoverInterruptedCollections(db, { dataDir }),
+                    () => recoverInterruptedCollections(db, { dataDir, signal: recoverySignal }),
                     30_000,
                     shutdown.signal,
                 );
@@ -202,7 +206,11 @@ async function main() {
                     log({ event: "artifact-collections-recovered", restored });
                 }
             } catch (error) {
+                recoveryAbort.abort();
                 if (shutdown.signal.aborted) {
+                    // Explicit exit after cleanup so a stalled threadpool I/O call cannot keep
+                    // the Bun process alive past SIGTERM/SIGINT.
+                    exitAfterCleanup = true;
                     return;
                 }
                 if (error instanceof DeploymentRecoveryError) {
@@ -214,7 +222,10 @@ async function main() {
                     throw error;
                 }
             }
-            if (shutdown.signal.aborted) return;
+            if (shutdown.signal.aborted) {
+                exitAfterCleanup = true;
+                return;
+            }
             heartbeat.start();
             await workDeployments({
                 db,
@@ -231,6 +242,7 @@ async function main() {
         } finally {
             await heartbeat.stop();
             await db.destroy();
+            if (exitAfterCleanup) process.exit(0);
         }
         log({ event: "stopped" });
         return;
