@@ -41,6 +41,19 @@ function toRunnerDeletionStep(step: string | null): RunnerDeletionStep | null {
     return null;
 }
 
+export interface RetentionSweepCounts {
+    expiredQueued: number;
+    artifactsCollected: number;
+    orphanFilesRemoved: number;
+    orphanFilesRestored: number;
+}
+
+export interface RetentionSweepHook {
+    intervalMs: number;
+    sweep: () => Promise<RetentionSweepCounts>;
+    now?: () => number;
+}
+
 export async function workDeployments({
     db,
     dataDir,
@@ -48,6 +61,7 @@ export async function workDeployments({
     ports,
     deletionPorts,
     promotionPorts,
+    retention,
     shutdown,
     markHealthy,
     log,
@@ -62,6 +76,8 @@ export async function workDeployments({
     deletionPorts: DeletionRunnerPorts;
     // Present only when aliases are on; with none the worker never contacts the router.
     promotionPorts?: PromotionRunnerPorts;
+    // Present only when scheduled retention expiry & artifact GC are enabled.
+    retention?: RetentionSweepHook;
     shutdown: AbortSignal;
     markHealthy: () => void;
     log: (line: Record<string, unknown>) => void;
@@ -172,6 +188,8 @@ export async function workDeployments({
     // Promotions go first, but never more than a few in a row, so a backlog (each can spend up to
     // its verification budget) cannot starve deployments and deletions.
     const MAX_PROMOTIONS_IN_ROW = 2;
+    const now = retention?.now ?? Date.now;
+    let nextRetentionAt = retention ? now() : Number.POSITIVE_INFINITY;
     let promotionsInRow = 0;
     let blocked = false;
     let turn = 0;
@@ -189,6 +207,25 @@ export async function workDeployments({
             promotionsInRow = 0;
             if (signal.aborted) break;
             if (turn++ % 2 === 1 && (await deleteOne())) continue;
+            if (signal.aborted) break;
+            if (retention && now() >= nextRetentionAt) {
+                nextRetentionAt = now() + retention.intervalMs;
+                const counts = await database(
+                    () => retention.sweep(),
+                    Math.max(databaseTimeoutMs * 4, 30_000),
+                );
+                blocked = false;
+                markHealthy();
+                if (
+                    counts.expiredQueued > 0 ||
+                    counts.artifactsCollected > 0 ||
+                    counts.orphanFilesRemoved > 0 ||
+                    counts.orphanFilesRestored > 0
+                ) {
+                    log({ event: "retention-sweep", ...counts });
+                }
+                if (counts.expiredQueued > 0) continue;
+            }
             if (signal.aborted) break;
             const claim = await database(() => claimDeployment(db, dataDir, owner));
             blocked = false;

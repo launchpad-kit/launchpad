@@ -32,6 +32,7 @@ export * from "./recovery-republish";
 export * from "./deployments";
 export * from "./deployment-claims";
 export * from "./deployment-deletion";
+export * from "./deployment-retention";
 export * from "./deployment-reconcile";
 export * from "./reconciliation-requests";
 export * from "./drift";

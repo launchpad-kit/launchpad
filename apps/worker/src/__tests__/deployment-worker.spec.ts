@@ -4,10 +4,12 @@ import { createTestDatabase } from "@launchpad-kit/database/testing";
 import {
     beginDeploymentStep,
     claimDeployment,
+    collectArtifacts,
     createApp,
     createDeployment,
     createOrganization,
     createProject,
+    enqueueExpiredDeployments,
     requestDeploymentDeletion,
     lockDeploymentRecovery,
     markDeploymentRecoveryBlocked,
@@ -15,6 +17,7 @@ import {
     parseDeploymentConfig,
     startHeartbeat,
     stopHeartbeat,
+    sweepOrphanArtifactFiles,
     uploadArtifact,
 } from "@launchpad-kit/services";
 import { SITE, tarGz } from "@launchpad-kit/services/testing";
@@ -371,4 +374,111 @@ it("keeps working, healthy and within its deadlines while the heartbeat fails, o
     expect(lines.filter((line) => line.event === "worker-heartbeat-error")).toHaveLength(1);
     expect(lines.some((line) => line.event === "deployment-worker-error")).toBe(false);
     expect(markHealthy).toHaveBeenCalled();
+}, 15_000);
+
+it("expires past-deadline deployments and collects their artifacts via the retention sweep", async () => {
+    const { db } = source;
+    const job = await enqueue();
+
+    // Mark deployment succeeded and past its preview deadline, and backdate its artifact.
+    const { app_name: appName } = await db
+        .selectFrom("deployment")
+        .select("app_name")
+        .where("id", "=", job.id)
+        .executeTakeFirstOrThrow();
+    await db
+        .updateTable("deployment")
+        .set({
+            status: "succeeded",
+            step_done: "verify",
+            image_tag: `dokku/${appName}:v1`,
+            image_id: `sha256:${"a".repeat(64)}`,
+            finished_at: new Date(Date.now() - 86_400_000),
+            preview_expires_at: new Date(Date.now() - 3600_000),
+        })
+        .where("id", "=", job.id)
+        .execute();
+    await db
+        .updateTable("artifact")
+        .set({ created_at: new Date(Date.now() - 86_400_000) })
+        .execute();
+
+    const { shutdown, ports, deletionPorts, markHealthy } = fixture();
+    const lines: Record<string, unknown>[] = [];
+    let nowMs = 1_000;
+    const log = (entry: Record<string, unknown>) => {
+        lines.push(entry);
+        if (entry.event === "deletion-run-ended") {
+            // Advance fake clock past the sweep interval so the next sweep collects the artifact.
+            nowMs += 60_000;
+        }
+        if (
+            entry.event === "retention-sweep" &&
+            typeof entry.artifactsCollected === "number" &&
+            entry.artifactsCollected > 0
+        ) {
+            shutdown.abort();
+        }
+    };
+
+    await workDeployments({
+        db,
+        dataDir: tmp.dir,
+        owner: "retention-worker",
+        ports,
+        deletionPorts,
+        retention: {
+            intervalMs: 30_000,
+            now: () => nowMs,
+            sweep: async () => {
+                const { queued } = await enqueueExpiredDeployments(db, {
+                    dataDir: tmp.dir,
+                    rollbackRetentionSeconds: 0,
+                });
+                const { collected } = await collectArtifacts(db, {
+                    dataDir: tmp.dir,
+                    retentionSeconds: 0,
+                });
+                const { removed, restored } = await sweepOrphanArtifactFiles(db, {
+                    dataDir: tmp.dir,
+                    retentionSeconds: 0,
+                });
+                return {
+                    expiredQueued: queued.length,
+                    artifactsCollected: collected.length,
+                    orphanFilesRemoved: removed,
+                    orphanFilesRestored: restored,
+                };
+            },
+        },
+        markHealthy,
+        log,
+        shutdown: shutdown.signal,
+    });
+
+    expect(deletionPorts.unpublish).toHaveBeenCalledExactlyOnceWith(
+        job.id,
+        expect.any(AbortSignal),
+    );
+    expect(deletionPorts.removeUnits).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ deploymentId: job.id }),
+        expect.any(AbortSignal),
+    );
+    expect(
+        await db
+            .selectFrom("deployment")
+            .select(["desired_state", "deleted_at"])
+            .where("id", "=", job.id)
+            .executeTakeFirstOrThrow(),
+    ).toMatchObject({ desired_state: "deleted", deleted_at: expect.any(Date) });
+    expect(
+        await db
+            .selectFrom("deployment_deletion_operation")
+            .select(["reason", "status", "requested_by"])
+            .where("deployment_id", "=", job.id)
+            .executeTakeFirstOrThrow(),
+    ).toEqual({ reason: "expired", status: "succeeded", requested_by: null });
+    expect(
+        await db.selectFrom("artifact").select("collected_at").executeTakeFirstOrThrow(),
+    ).toMatchObject({ collected_at: expect.any(Date) });
 }, 15_000);

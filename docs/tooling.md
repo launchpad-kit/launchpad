@@ -346,11 +346,11 @@ and `launchpad alias promote` are separate commands. `launchpad-admin reconcilia
 shows audit history from recent admin/owner sessions; recording a request does not reconcile
 remote state. See [deployment commands](deployments.md).
 
-**Planned, not implemented:** automatic retention expiry or extension after creation.
+**Implemented (retention & GC):** opt-in automatic retention expiry and artifact GC (`LAUNCHPAD_RETENTION_EXPIRY=on`, `LAUNCHPAD_RETENTION_SWEEP_INTERVAL`, `LAUNCHPAD_ROLLBACK_RETENTION`, `LAUNCHPAD_ARTIFACT_RETENTION`) in `packages/services/src/deployment-retention.ts` and `apps/worker`.
+
+**Planned, not implemented:** retention extension after creation.
 See [the design](design/deployment-modes.md) and
-[routing experiment](decisions/deployment-alias-routing.md). Do not configure those
-names against the current binary; the deployment change updates examples, tasks and
-this reference together.
+[routing experiment](decisions/deployment-alias-routing.md).
 
 The root `docker-compose.env.example` configures the Compose stack. The
 controller's settings (PostgreSQL, authentication, email, API docs) are documented
