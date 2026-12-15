@@ -85,6 +85,9 @@ describe("WorkerdDeployer", () => {
         );
 
         expect(target.workerId).toBe(workerdWorkerId(deploymentId, "api"));
+        expect(workerdWorkerId(deploymentId, `${"a".repeat(47)}b`)).not.toBe(
+            workerdWorkerId(deploymentId, `${"a".repeat(47)}c`),
+        );
         expect(registered.get(target.workerId)).toEqual({
             bundleKey: target.bundleKey,
             compatibilityDate: "2026-12-01",

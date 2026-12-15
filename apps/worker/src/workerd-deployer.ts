@@ -1,7 +1,7 @@
 import { contentTypeForPath, type BlobStore } from "@launchpad-kit/blob-store";
 import type { WorkerdUnitTarget } from "@launchpad-kit/contracts";
 import { resolveArtifactPath, validateArchive, type ArchiveLimits } from "@launchpad-kit/services";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { extract } from "tar";
@@ -99,7 +99,11 @@ export interface WorkerdDeployerDeps {
 }
 
 export function workerdWorkerId(deploymentId: string, unitName: string): string {
-    return `lp-${compactId(deploymentId).slice(0, 12)}-${unitName}`.slice(0, 63);
+    const hash = createHash("sha256")
+        .update(`${deploymentId}:${unitName}`)
+        .digest("hex")
+        .slice(0, 24);
+    return `lp-${compactId(deploymentId).slice(0, 12)}-${hash}`;
 }
 
 export function workerdPrefixFor(deploymentId: string, unitName: string): string {
@@ -202,9 +206,17 @@ export function createWorkerdDeployer(
         async remove(target, _ctx, signal) {
             signal.throwIfAborted();
             await deps.workerd.deleteWorker(target.workerId, signal);
-            const slash = target.bundleKey.lastIndexOf("/");
-            if (slash > 0) {
-                await deps.blobStore.deletePrefix(target.bundleKey.slice(0, slash + 1), signal);
+            // Delete the complete unit upload prefix (`workers/<compactId>/<unitName>/`),
+            // even when `entrypoint` is nested (e.g. `lib/index.js`).
+            const segments = target.bundleKey.split("/");
+            if (segments.length >= 4 && segments[0] === "workers") {
+                await deps.blobStore.deletePrefix(`${segments.slice(0, 3).join("/")}/`, signal);
+            } else if (target.bundleKey.endsWith(`/${target.entrypoint}`)) {
+                const prefix = target.bundleKey.slice(
+                    0,
+                    target.bundleKey.length - target.entrypoint.length,
+                );
+                await deps.blobStore.deletePrefix(prefix, signal);
             }
         },
 

@@ -14,7 +14,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
             key text NOT NULL CHECK (key ~ '^[A-Z_][A-Z0-9_]{0,127}$'),
             secret boolean NOT NULL DEFAULT true,
             key_id text NOT NULL CHECK (length(key_id) BETWEEN 1 AND 64),
-            ciphertext text NOT NULL CHECK (length(ciphertext) BETWEEN 1 AND 65536),
+            ciphertext text NOT NULL CHECK (length(ciphertext) BETWEEN 1 AND 131072),
             created_by text NOT NULL REFERENCES public."user"(id) ON DELETE RESTRICT,
             created_at timestamptz NOT NULL DEFAULT now(),
             updated_at timestamptz NOT NULL DEFAULT now(),
@@ -33,7 +33,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
             key text NOT NULL CHECK (key ~ '^[A-Z_][A-Z0-9_]{0,127}$'),
             secret boolean NOT NULL DEFAULT true,
             key_id text NOT NULL CHECK (length(key_id) BETWEEN 1 AND 64),
-            ciphertext text NOT NULL CHECK (length(ciphertext) BETWEEN 1 AND 65536),
+            ciphertext text NOT NULL CHECK (length(ciphertext) BETWEEN 1 AND 131072),
             created_at timestamptz NOT NULL DEFAULT now(),
             UNIQUE (deployment_id, unit_name, key),
             FOREIGN KEY (organization_id, deployment_id)

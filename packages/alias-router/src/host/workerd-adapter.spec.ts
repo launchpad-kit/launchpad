@@ -159,6 +159,36 @@ describe("WorkerdRuntimeAdapter & multi-unit hybrid routing", () => {
                 }),
             );
             expect(huge.status).toBe(413);
+
+            // 5. Protocol-relative path after prefix strip never replaces workerd origin
+            let observedOrigin = "";
+            const originCheckAdapters = new RuntimeAdapterRegistry().register(
+                createWorkerdRuntimeAdapter({
+                    origin: new URL("http://workerd.internal:8787"),
+                    fetch: (async (input: URL | RequestInfo, init?: RequestInit) => {
+                        const url = new URL(input.toString());
+                        observedOrigin = url.origin;
+                        const h = new Headers(init?.headers);
+                        expect(h.get("x-hop-secret")).toBeNull();
+                        return new Response("ok", {
+                            headers: { connection: "x-resp-hop", "x-resp-hop": "drop" },
+                        });
+                    }) as typeof globalThis.fetch,
+                }),
+            );
+            const originHandler = createDataHandler(store, { adapters: originCheckAdapters });
+            const ssrfAttempt = await originHandler(
+                new Request(`http://${hostname}/api//127.0.0.1:9999/private`, {
+                    headers: {
+                        host: hostname,
+                        connection: "x-hop-secret",
+                        "x-hop-secret": "should-not-forward",
+                    },
+                }),
+            );
+            expect(ssrfAttempt.status).toBe(200);
+            expect(observedOrigin).toBe("http://workerd.internal:8787");
+            expect(ssrfAttempt.headers.get("x-resp-hop")).toBeNull();
         } finally {
             store.close();
         }

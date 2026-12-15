@@ -1,4 +1,5 @@
 import type { WorkerdUnitTarget } from "@launchpad-kit/contracts";
+import { connectionNames, isResponseHeaderForwarded } from "./headers";
 import { text } from "./http";
 import type { RuntimeAdapter } from "./runtime-adapter";
 
@@ -16,16 +17,6 @@ export interface WorkerdRuntimeAdapterOptions {
 const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]);
-const HOP_BY_HOP = new Set([
-    "connection",
-    "keep-alive",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "te",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-]);
 
 class RequestBodyTooLarge extends Error {}
 
@@ -100,12 +91,19 @@ export function createWorkerdRuntimeAdapter(
             }
 
             const compactDeploymentId = ctx.deploymentId.replaceAll("-", "");
+            const reqConnection = connectionNames(request.headers.get("connection") ?? undefined);
             const forwardHeaders = new Headers();
             for (const [name, value] of request.headers.entries()) {
                 const lower = name.toLowerCase();
-                if (lower === "host" || HOP_BY_HOP.has(lower)) continue;
-                // Never allow callers to spoof internal worker dispatch headers.
-                if (lower.startsWith("x-launchpad-")) continue;
+                if (
+                    lower === "host" ||
+                    lower === "content-length" ||
+                    !isResponseHeaderForwarded(lower, reqConnection) ||
+                    lower.startsWith("proxy-") ||
+                    lower.startsWith("x-launchpad-")
+                ) {
+                    continue;
+                }
                 forwardHeaders.set(name, value);
             }
             forwardHeaders.set("x-launchpad-worker-id", target.workerId);
@@ -113,27 +111,34 @@ export function createWorkerdRuntimeAdapter(
             forwardHeaders.set("x-launchpad-unit", ctx.unitName);
             forwardHeaders.set("x-forwarded-host", ctx.hostname);
 
-            const targetUrl = new URL(`${ctx.pathname}${ctx.search}`, options.origin);
+            // Preserve the configured authority even if ctx.pathname starts with `//`.
+            const targetUrl = new URL(options.origin.toString());
+            targetUrl.pathname = ctx.pathname;
+            targetUrl.search = ctx.search;
+
             const timeout = AbortSignal.timeout(timeoutMs);
             const signal = AbortSignal.any([request.signal, timeout]);
 
             let upstream: Response;
             try {
+                // Keep compressed upstream bodies intact so Content-Encoding matches body bytes.
                 upstream = await send(targetUrl, {
                     method: request.method,
                     headers: forwardHeaders,
                     body: body ? new Uint8Array(body) : undefined,
                     redirect: "manual",
                     signal,
-                });
+                    decompress: false,
+                } as RequestInit);
             } catch {
                 if (timeout.aborted) return text(504, "Gateway timeout\n");
                 return text(502, "Bad gateway\n");
             }
 
+            const resConnection = connectionNames(upstream.headers.get("connection") ?? undefined);
             const responseHeaders = new Headers();
             for (const [name, value] of upstream.headers.entries()) {
-                if (HOP_BY_HOP.has(name.toLowerCase())) continue;
+                if (!isResponseHeaderForwarded(name, resConnection)) continue;
                 responseHeaders.append(name, value);
             }
             responseHeaders.set("x-launchpad-deployment", compactDeploymentId);

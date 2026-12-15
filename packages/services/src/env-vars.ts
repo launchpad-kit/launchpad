@@ -9,7 +9,7 @@ import { decryptSecret, encryptSecret, type SecretsKeyring } from "./secrets";
 type Db = Kysely<Database>;
 
 function projectEnvAad(organizationId: string, projectId: string, unitName: string, key: string) {
-    return `project-env:${organizationId}:${projectId}:${unitName}:${key}`;
+    return `project-env:${organizationId}:${projectId.toLowerCase()}:${unitName}:${key}`;
 }
 
 function deploymentEnvAad(
@@ -18,7 +18,7 @@ function deploymentEnvAad(
     unitName: string,
     key: string,
 ) {
-    return `deployment-env:${organizationId}:${deploymentId}:${unitName}:${key}`;
+    return `deployment-env:${organizationId}:${deploymentId.toLowerCase()}:${unitName}:${key}`;
 }
 
 export async function setProjectEnvVar(
@@ -160,7 +160,7 @@ export async function deleteProjectEnvVar(
  * deployment-scoped AAD so promotions and rollbacks always see the exact env from deploy time.
  */
 export async function snapshotProjectEnvForDeployment(
-    trx: Db,
+    db: Db,
     organizationId: string,
     projectId: string,
     deploymentId: string,
@@ -168,49 +168,75 @@ export async function snapshotProjectEnvForDeployment(
     keyring: SecretsKeyring,
 ): Promise<void> {
     if (unitNames.length === 0) return;
-    const rows = await trx
-        .selectFrom("project_env_var")
-        .selectAll()
-        .where("organization_id", "=", organizationId)
-        .where("project_id", "=", projectId)
-        .execute();
-    if (rows.length === 0) return;
 
-    for (const unitName of unitNames) {
-        // Project-wide defaults (`unit_name === ""`) overridden by unit-specific entries.
-        const merged = new Map<string, (typeof rows)[number]>();
-        for (const row of rows) {
-            if (row.unit_name === "") merged.set(row.key, row);
+    const run = async (trx: Db) => {
+        // Lock the deployment row so concurrent or repeated snapshot calls serialize cleanly.
+        await trx
+            .selectFrom("deployment")
+            .select("id")
+            .where("id", "=", deploymentId)
+            .where("organization_id", "=", organizationId)
+            .forUpdate()
+            .executeTakeFirstOrThrow();
+
+        // Immutable once written: if snapshot rows already exist for this deployment, do not add or modify keys.
+        const existing = await trx
+            .selectFrom("deployment_unit_env")
+            .select("id")
+            .where("deployment_id", "=", deploymentId)
+            .limit(1)
+            .executeTakeFirst();
+        if (existing) return;
+
+        const rows = await trx
+            .selectFrom("project_env_var")
+            .selectAll()
+            .where("organization_id", "=", organizationId)
+            .where("project_id", "=", projectId)
+            .execute();
+        if (rows.length === 0) return;
+
+        for (const unitName of unitNames) {
+            // Project-wide defaults (`unit_name === ""`) overridden by unit-specific entries.
+            const merged = new Map<string, (typeof rows)[number]>();
+            for (const row of rows) {
+                if (row.unit_name === "") merged.set(row.key, row);
+            }
+            for (const row of rows) {
+                if (row.unit_name === unitName) merged.set(row.key, row);
+            }
+            for (const row of merged.values()) {
+                const plaintext = decryptSecret(
+                    keyring,
+                    row.key_id,
+                    row.ciphertext,
+                    projectEnvAad(organizationId, projectId, row.unit_name, row.key),
+                );
+                const reencrypted = encryptSecret(
+                    keyring,
+                    plaintext,
+                    deploymentEnvAad(organizationId, deploymentId, unitName, row.key),
+                );
+                await trx
+                    .insertInto("deployment_unit_env")
+                    .values({
+                        organization_id: organizationId,
+                        deployment_id: deploymentId,
+                        unit_name: unitName,
+                        key: row.key,
+                        secret: row.secret,
+                        key_id: reencrypted.keyId,
+                        ciphertext: reencrypted.ciphertext,
+                    })
+                    .execute();
+            }
         }
-        for (const row of rows) {
-            if (row.unit_name === unitName) merged.set(row.key, row);
-        }
-        for (const row of merged.values()) {
-            const plaintext = decryptSecret(
-                keyring,
-                row.key_id,
-                row.ciphertext,
-                projectEnvAad(organizationId, projectId, row.unit_name, row.key),
-            );
-            const reencrypted = encryptSecret(
-                keyring,
-                plaintext,
-                deploymentEnvAad(organizationId, deploymentId, unitName, row.key),
-            );
-            await trx
-                .insertInto("deployment_unit_env")
-                .values({
-                    organization_id: organizationId,
-                    deployment_id: deploymentId,
-                    unit_name: unitName,
-                    key: row.key,
-                    secret: row.secret,
-                    key_id: reencrypted.keyId,
-                    ciphertext: reencrypted.ciphertext,
-                })
-                .onConflict((oc) => oc.columns(["deployment_id", "unit_name", "key"]).doNothing())
-                .execute();
-        }
+    };
+
+    if (db.isTransaction) {
+        await run(db);
+    } else {
+        await db.transaction().execute(run);
     }
 }
 

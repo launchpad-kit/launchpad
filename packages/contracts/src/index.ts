@@ -507,9 +507,12 @@ export const deploymentManifestSchema = z
     .refine((manifest) => Object.keys(manifest.units).length >= 1, {
         message: "A deployment manifest must define at least one unit.",
     })
-    .refine((manifest) => manifest.routes.every((route) => route.unit in manifest.units), {
-        message: "Every route rule must reference a defined unit.",
-    });
+    .refine(
+        (manifest) => manifest.routes.every((route) => Object.hasOwn(manifest.units, route.unit)),
+        {
+            message: "Every route rule must reference a defined unit.",
+        },
+    );
 export type DeploymentManifest = z.infer<typeof deploymentManifestSchema>;
 
 export const ENV_VAR_KEY_PATTERN = /^[A-Z_][A-Z0-9_]{0,127}$/;
@@ -559,7 +562,7 @@ export const multiUnitConfigSchema = z
     .refine((cfg) => Object.keys(cfg.units).length >= 1, {
         message: "At least one unit must be defined.",
     })
-    .refine((cfg) => cfg.routes.every((route) => route.unit in cfg.units), {
+    .refine((cfg) => cfg.routes.every((route) => Object.hasOwn(cfg.units, route.unit)), {
         message: "Every route rule must reference a defined unit.",
     });
 export type MultiUnitConfig = z.infer<typeof multiUnitConfigSchema>;

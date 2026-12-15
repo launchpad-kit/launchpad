@@ -202,6 +202,12 @@ describe("contracts", () => {
             }).success,
         ).toBe(true);
         expect(upsertEnvVarSchema.safeParse({ key: "lowercase", value: "x" }).success).toBe(false);
+        expect(
+            multiUnitConfigSchema.safeParse({
+                units: { ui: { runtime: "static", dir: "./dist", spa: true } },
+                routes: [{ type: "fallback", unit: "constructor" }],
+            }).success,
+        ).toBe(false);
     });
 
     it("stays browser-safe: no Node, Bun, database or framework imports", async () => {
