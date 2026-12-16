@@ -21,19 +21,12 @@ export function readInventory(out: string, previous: Deployment[]): Deployment[]
     return found;
 }
 
-export function fixtureDeploymentGone(
-    deployment: Deployment,
-    app: Result,
-    containers: Result,
-    images: Result,
-) {
+export function fixtureDeploymentGone(deployment: Deployment, containers: Result, images: Result) {
     return (
         deployment.state === "deleted" &&
         containers.code === 0 &&
         !containers.out &&
         images.code === 0 &&
-        !images.out &&
-        [1, 20].includes(app.code) &&
-        `${app.out}\n${app.err}`.includes(`App ${deployment.app} does not exist`)
+        !images.out
     );
 }

@@ -334,7 +334,7 @@ export interface HostnameReservationTable {
     released_at: Date | null;
 }
 
-export interface DokkuNameReservationTable {
+export interface AppNameReservationTable {
     app_name: string;
     owner_kind: "deployment";
     owner_id: string;
@@ -413,7 +413,7 @@ export interface Database {
     app_alias: AppAliasTable;
     promotion_operation: PromotionOperationTable;
     hostname_reservation: HostnameReservationTable;
-    dokku_name_reservation: DokkuNameReservationTable;
+    app_name_reservation: AppNameReservationTable;
     instance_state: InstanceStateTable;
     app_setting: AppSettingTable;
     idempotency_key: IdempotencyKeyTable;

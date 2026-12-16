@@ -105,7 +105,7 @@ async function nameReservation(
     org: string,
     name: string,
 ) {
-    await sql`insert into dokku_name_reservation (app_name, owner_kind, owner_id, organization_id)
+    await sql`insert into app_name_reservation (app_name, owner_kind, owner_id, organization_id)
         values (${name}, ${kind}, ${id}, ${org})`.execute(connection);
 }
 
@@ -229,7 +229,7 @@ describe("deployment model and reservations", () => {
         `.execute(db());
         expect(hosts.rows).toEqual([]);
         const names = await sql<{ app_name: string; owner_id: string }>`
-            select app_name, owner_id from dokku_name_reservation order by app_name
+            select app_name, owner_id from app_name_reservation order by app_name
         `.execute(db());
         expect(names.rows).toEqual([]);
         expect(
@@ -353,7 +353,7 @@ describe("deployment model and reservations", () => {
                             mismatch === "name" ? `lp-${token()}` : owner.name,
                         );
                     }),
-            ).rejects.toThrow(/owner and Dokku name reservation/);
+            ).rejects.toThrow(/owner and app name reservation/);
         },
     );
 
@@ -375,7 +375,7 @@ describe("deployment model and reservations", () => {
             where id = ${route.id}`.execute(db());
         await sql`update hostname_reservation set released_at = clock_timestamp()
             where hostname in (${deployed.hostname}, ${route.hostname})`.execute(db());
-        await sql`update dokku_name_reservation set released_at = clock_timestamp()
+        await sql`update app_name_reservation set released_at = clock_timestamp()
             where app_name = ${deployed.name}`.execute(db());
         await expect(allocateDeployment(parent, { name: deployed.name })).rejects.toThrow(
             /duplicate key/,
@@ -573,7 +573,7 @@ describe("deployment model and reservations", () => {
         const triggers = await sql<{ name: string; deferred: boolean }>`
             select tgname as name, tgdeferrable and tginitdeferred as deferred
             from pg_trigger where tgname in (
-                'hostname_reservation_owner', 'dokku_name_reservation_owner',
+                'hostname_reservation_owner', 'app_name_reservation_owner',
                 'deployment_reservations', 'app_alias_reservations'
             )`.execute(db());
         expect(triggers.rows).toHaveLength(4);
@@ -739,9 +739,9 @@ describe("deployment model and reservations", () => {
             "app",
             "app_alias",
             "app_deployment_event",
+            "app_name_reservation",
             "deployment",
             "deployment_deletion_operation",
-            "dokku_name_reservation",
             "hostname_reservation",
             "promotion_operation",
         ]);
@@ -801,7 +801,7 @@ describe("deployment model and reservations", () => {
                             await sql`update hostname_reservation set released_at = clock_timestamp()
                     where hostname = ${deployed.hostname}`.execute(trx);
                         } else {
-                            await sql`update dokku_name_reservation set released_at = clock_timestamp()
+                            await sql`update app_name_reservation set released_at = clock_timestamp()
                     where app_name = ${deployed.name}`.execute(trx);
                         }
                         bodyCompleted = true;
@@ -909,7 +909,7 @@ describe("deployment model under restricted roles (test-only roles)", () => {
             `grant select, insert, update on public.app, public.deployment,
                 public.app_deployment_event, public.app_alias, public.promotion_operation,
                 public.deployment_deletion_operation, public.hostname_reservation,
-                public.dokku_name_reservation to ${application}`,
+                public.app_name_reservation to ${application}`,
         );
         await grant(
             `grant select on public.artifact, public.project, public.organization, public."user"

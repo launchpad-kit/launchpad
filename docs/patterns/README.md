@@ -106,7 +106,7 @@ The opt-in restore mode uses `acceptance/restore.ts` for fixture admin commands,
 managed router rotation and the real recovery wait; assertions and evidence stay
 in `scenarios.ts`.
 
-The health endpoint reports static metadata, not PostgreSQL/Dokku readiness.
+The health endpoint reports static metadata, not PostgreSQL readiness.
 Key administration is a dedicated organization-page component in
 `apps/controller/src/components/api-keys.tsx`. It imports only browser-safe
 contracts, issues through the cookie-authenticated HTTP API, and keeps reveals

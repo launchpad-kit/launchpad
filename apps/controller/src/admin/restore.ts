@@ -245,7 +245,7 @@ export async function restoreBackup(options: RestoreOptions): Promise<RestoreRes
     if (!options.workersStopped) {
         throw new RestoreError(
             "Restore needs your confirmation that the controller, every worker and every admin job that " +
-                "could write are stopped, and that Dokku operations they dispatched have settled " +
+                "could write are stopped, and that any runtime operations they dispatched have settled " +
                 "(--i-have-stopped-the-workers).",
         );
     }

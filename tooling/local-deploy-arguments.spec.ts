@@ -118,7 +118,7 @@ describe("local-deploy process", () => {
 // The option block of HELP as it was written by hand, before it was generated.
 const OLD_OPTION_BLOCK = `  --project <name>    project name (default launchpad-local-<8 hex of this checkout's path>;
                       must match ^launchpad-local-[a-z0-9-]{1,40}$)
-  --port-base <n>     first of the five host ports (default 32180; offsets 0, 1, 2, 42, 263; up only)
+  --port-base <n>     first of the two host ports (default 32180; offsets 0 and 2; up only)
   --new-key           up only: issue a replacement key for the local-deploy profile (needed if its
                       saved key lacks the scopes deploying needs, or was revoked)
   --help              show this text`;

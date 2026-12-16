@@ -1,5 +1,5 @@
 // An in-memory machine for the local deployment tests: a file system, a Docker engine with
-// Compose and a Dokku, and the host commands the tool runs. Nothing here starts a process.
+// Compose, and the host commands the tool runs. Nothing here starts a process.
 import { COMPOSE_FILE } from "./compose-production";
 import {
     DOCKER_HOST,
@@ -63,14 +63,9 @@ export class FakeHost {
     networks = new Map<string, { project: string; members: string[] }>();
     images = new Map<string, string>(); // ref -> id
     pulled = new Set<string>([PG_IMAGE]);
-    dokkuApps = new Set<string>();
-    dokkuContainers = new Map<string, string[]>(); // app -> container ids
     deployments: Deployment[] = [];
     dbUp = true;
     dbSchema = true;
-    dokkuProcesses: string[] = ["/usr/sbin/sshd -D", "nginx: master process"];
-    settleAfter = 0; // `top` calls that still show a build
-    topCalls = 0;
     unhealthy = new Set<string>();
     failures: ((args: string[]) => RunResult | undefined)[] = [];
     // Throws once `n` matching calls have run, as if the process had been killed.
@@ -206,21 +201,13 @@ export class FakeHost {
         return args[args.indexOf("-p") + 1]!;
     }
     // Adds a deployed site the way Dokku and the worker would leave it.
-    deploySite(
-        project: string,
-        d: Deployment,
-        opts: { tags?: string[]; inDb?: boolean; dokku?: boolean } = {},
-    ) {
+    deploySite(project: string, d: Deployment, opts: { inDb?: boolean } = {}) {
         if (opts.inDb !== false) this.deployments.push(d);
-        this.dokkuApps.add(d.app);
         const c = this.add(`${d.app}.web.1`, "", "web", {
-            labels: { [LABEL_APP]: d.app },
+            labels: { [LABEL_APP]: d.id },
             networks: [`${project}-apps`],
         });
-        this.dokkuContainers.set(d.app, [c.id]);
         this.networks.get(`${project}-apps`)?.members.push(c.name);
-        for (const tag of opts.tags ?? ["latest"])
-            this.images.set(`dokku/${d.app}:${tag}`, this.id().slice(0, 12));
         this.images.set(imageTagFor(d.id), this.id().slice(0, 12));
     }
     projectContainers(project: string) {
@@ -308,10 +295,6 @@ export class FakeHost {
                     );
                 }
                 return this.ignored ? ok() : fail("", 1);
-            case "stat":
-                return ok("988\n");
-            case "ssh-keygen":
-                return this.hostSsh(rest);
             case "openssl":
                 return this.hostOpenssl(rest);
             case "docker":
@@ -320,12 +303,6 @@ export class FakeHost {
         return fail(`${cmd}: not found`, 127);
     };
 
-    private hostSsh(args: string[]) {
-        const f = args[args.indexOf("-f") + 1]!;
-        this.addFile(f, "PRIVATE", 0o600);
-        this.addFile(`${f}.pub`, "ssh-ed25519 AAAAWORKERKEY worker", 0o644);
-        return ok();
-    }
     private hostOpenssl(args: string[]) {
         for (const flag of ["-keyout", "-out"]) {
             const at = args.indexOf(flag);
@@ -379,10 +356,6 @@ export class FakeHost {
                 return ok();
             case "run":
                 return this.helper(args.slice(1));
-            case "exec":
-                return this.dokku(args.slice(1));
-            case "top":
-                return this.top();
         }
         return fail(`unexpected docker ${args.join(" ")}`, 125);
     }
@@ -517,48 +490,6 @@ export class FakeHost {
         return fail("unexpected image command", 125);
     }
 
-    private top(): RunResult {
-        const busy = this.topCalls++ < this.settleAfter;
-        const rows = [...this.dokkuProcesses, ...(busy ? ["docker build -t x ."] : [])];
-        return ok(
-            ["PID COMMAND COMMAND", ...rows.map((r, i) => `${i + 1} ${r.split(" ")[0]} ${r}`)].join(
-                "\n",
-            ),
-        );
-    }
-
-    private dokkuContainer(project?: string) {
-        return this.containers.find(
-            (c) =>
-                c.labels[LABEL_SERVICE] === "dokku" &&
-                (!project || c.labels[LABEL_PROJECT] === project),
-        );
-    }
-
-    // `docker exec <id> dokku ...`
-    private dokku(args: string[]): RunResult {
-        const id = args[0]!;
-        const c = this.containers.find((x) => x.id === id);
-        if (!c || c.state !== "running" || args[1] !== "dokku") return fail("exec failed");
-        const rest = args.slice(2).filter((a) => a !== "--quiet");
-        if (rest[0] === "apps:list") return ok([...this.dokkuApps, ...this.strangeApps].join("\n"));
-        if (rest[0] === "apps:exists")
-            return this.dokkuApps.has(rest[1]!) ? ok() : fail("does not exist", 20);
-        if (rest[0] === "apps:destroy") {
-            const app = rest[1]!;
-            if (!this.dokkuApps.has(app)) return fail(`App ${app} does not exist`, 20);
-            if (rest[2] !== "--force") return fail("needs --force");
-            this.dokkuApps.delete(app);
-            for (const cid of this.dokkuContainers.get(app) ?? []) this.removeContainer(cid);
-            this.dokkuContainers.delete(app);
-            for (const name of Array.from(this.images.keys()))
-                if (name.startsWith(`dokku/${app}:`)) this.images.delete(name);
-            return ok();
-        }
-        return fail(`unexpected dokku ${rest.join(" ")}`, 125);
-    }
-    strangeApps: string[] = [];
-
     // The root helper and the chown helper.
     private helper(args: string[]): RunResult {
         const entry = args[args.indexOf("--entrypoint") + 1];
@@ -615,16 +546,14 @@ export class FakeHost {
             );
         switch (sub[0]) {
             case "build":
-                for (const s of ["controller", "worker", "dokku", "router", "admin"]) {
+                for (const s of ["controller", "worker", "router", "admin"]) {
                     this.images.set(`${project}/${s}:local`, this.id().slice(0, 12));
                 }
                 return ok();
             case "up": {
                 const wanted = sub.filter((x) => !x.startsWith("-")).slice(1);
                 const services =
-                    wanted.length > 0
-                        ? wanted
-                        : ["postgres", "dokku", "controller", "worker", "router"];
+                    wanted.length > 0 ? wanted : ["postgres", "controller", "worker", "router"];
                 for (const name of services) {
                     const existing = svc(name);
                     if (existing) {
@@ -637,8 +566,8 @@ export class FakeHost {
                         ports:
                             name === "controller"
                                 ? `127.0.0.1:${this.envPort(envFile, "CONTROLLER_HOST_PORT")}->3000/tcp`
-                                : name === "dokku"
-                                  ? `127.0.0.1:${this.envPort(envFile, "PREVIEW_HTTP_HOST_PORT")}->80/tcp`
+                                : name === "router"
+                                  ? `127.0.0.1:${this.envPort(envFile, "ROUTER_DATA_HOST_PORT")}->3080/tcp`
                                   : "",
                     });
                     c.networks = [`${project}_backend`];

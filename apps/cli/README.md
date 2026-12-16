@@ -1,7 +1,7 @@
 # CLI
 
 The `launchpad` command talks to a controller with an organization API key. It never
-talks to Dokku. Keep this page current when commands change.
+talks to the router or runtime directly. Keep this page current when commands change.
 
 Packed as `@launchpad-kit/cli` (Node `>=22.12` or Bun, POSIX only; nothing is published yet):
 `npm install @launchpad-kit/cli` installs the command and its dependencies, none of which are

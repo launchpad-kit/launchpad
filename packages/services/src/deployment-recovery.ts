@@ -27,7 +27,7 @@ export const MODEL_TABLES = [
     "promotion_operation",
     "deployment_deletion_operation",
     "hostname_reservation",
-    "dokku_name_reservation",
+    "app_name_reservation",
 ] as const;
 const BLOCKED = "deployment-recovery-blocked";
 const SEEN = "model-writer-seen";
@@ -513,7 +513,7 @@ async function requiredEvidence<T>(name: string, read: () => Promise<T>): Promis
 export async function clearDeploymentRecovery(
     db: Db,
     dataDir: string,
-    checkedDokkuHost: boolean,
+    checkedHost: boolean,
     // Reads the router's routes. Required once the database holds any alias: a restore can leave
     // the router ahead of it, and clearing would let new operations reuse a generation.
     router: RouterView | undefined,
@@ -525,9 +525,9 @@ export async function clearDeploymentRecovery(
         accept?: readonly string[];
     },
 ) {
-    if (!checkedDokkuHost) {
+    if (!checkedHost) {
         throw new DeploymentRecoveryError(
-            "Clearing recovery requires --i-have-checked-the-dokku-host: confirm that no Dokku work dispatched before restore is still running (docs/restore.md).",
+            "Clearing recovery requires --i-have-checked-the-host: confirm that no runtime work dispatched before restore is still running (docs/restore.md).",
         );
     }
     return withDeploymentRecoveryMaintenance(db, async (connection) => {
@@ -715,7 +715,7 @@ export async function clearDeploymentRecovery(
                     target_type: "instance",
                     target_id: "self",
                     organization_id: null,
-                    detail: `attested=checked-dokku-host${epochAudit}`,
+                    detail: `attested=checked-host${epochAudit}`,
                 })
                 .execute();
             if (accepted.length) {

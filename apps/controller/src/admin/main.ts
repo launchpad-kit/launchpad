@@ -180,7 +180,7 @@ program
     .argument("<dir>", "the backup directory")
     .option(
         "--i-have-stopped-the-workers",
-        "confirm every writer is stopped and the Dokku operations they dispatched have settled (required)",
+        "confirm every writer is stopped and any runtime operations they dispatched have settled (required)",
     )
     .option(
         "--replace <host:port/database>",
@@ -246,8 +246,8 @@ program
     .command("recovery-clear")
     .description("Verify recovery evidence and reopen model mutations after a restore")
     .option(
-        "--i-have-checked-the-dokku-host",
-        "confirm no Dokku work dispatched before the restore is still running",
+        "--i-have-checked-the-host",
+        "confirm no runtime work dispatched before the restore is still running",
     )
     .option(
         "--router-epoch-unrecorded",
@@ -265,7 +265,7 @@ program
             clearDeploymentRecovery(
                 db,
                 dataDir,
-                options.iHaveCheckedTheDokkuHost === true,
+                options.iHaveCheckedTheHost === true,
                 router?.view,
                 {
                     routerEpochUnrecorded: options.routerEpochUnrecorded === true,
@@ -302,7 +302,7 @@ program
     )
     .option(
         "--withdraw-unservable-target",
-        "audited override: withdraw the alias only if its committed Dokku app is gone and the target is not served",
+        "audited override: withdraw the alias only if its committed target is unservable and not served",
     )
     .action(async (options) => {
         const env = process.env;
@@ -482,16 +482,16 @@ program
 program
     .command("deployment-reconcile")
     .description(
-        "Record what you observed on Dokku for a deployment or deletion the worker held as reconciliation-needed. Never calls Dokku",
+        "Record what you observed for a deployment or deletion the worker held as reconciliation-needed. Never calls any runtime",
     )
     .requiredOption("--deployment <id>", "the deployment's ID")
     .requiredOption(
         "--outcome <outcome>",
-        "succeeded (deployment: it serves its recorded image; deletion: the app is gone), failed-clean (deployment: nothing of it exists; deletion: the app was not destroyed), failed-owned (deployment only: its app exists and deletion may destroy it), or abandon (deployment only; nothing unrecorded is ever destroyed)",
+        "succeeded (deployment: it serves its recorded manifest; deletion: its runtime resources are gone), failed-clean (deployment: nothing of it exists; deletion: resources were not removed), failed-owned (deployment only: resources exist and deletion may remove them), or abandon (deployment only; nothing unrecorded is ever destroyed)",
     )
     .option(
-        "--i-have-verified-dokku-by-exact-name",
-        "attest: you checked Dokku for this deployment's exact app name and image",
+        "--i-have-verified-by-exact-name",
+        "attest: you verified this deployment's exact name and runtime state",
     )
     .action(async (options) => {
         if (!["succeeded", "failed-clean", "failed-owned", "abandon"].includes(options.outcome)) {
@@ -515,7 +515,7 @@ program
                         | "failed-clean"
                         | "failed-owned"
                         | "abandon",
-                    attested: options.iHaveVerifiedDokkuByExactName === true,
+                    attested: options.iHaveVerifiedByExactName === true,
                 },
             ),
         );
@@ -524,10 +524,7 @@ program
 
 program
     .command("drift")
-    .description(
-        "Read-only: compare deployments, aliases, archives, Dokku and the router; never repair",
-    )
-    .option("--no-dokku", "skip Dokku (reported as skipped)")
+    .description("Read-only: compare deployments, aliases, archives and the router; never repair")
     .option("--no-router", "skip the router (reported as skipped)")
     .option(
         "--probe",
@@ -598,9 +595,8 @@ program
 
 program
     .command("check-restore")
-    .description("Read-only: list missing archives and deployment apps")
-    .option("--no-dokku", "skip the Dokku check (otherwise DOKKU_SSH_* settings are required)")
-    .action(async (options) => {
+    .description("Read-only: list missing archives and passed deployment preview deadlines")
+    .action(async () => {
         const env = process.env;
         let report;
         try {
@@ -629,10 +625,9 @@ program
             );
         }
         console.log(
-            `${report.missingFiles.length} archive(s) missing; ` +
-                (report.dokkuChecked
-                    ? `${report.missingApps.length} of ${report.appsChecked} deployment(s) have no app`
-                    : "Dokku was not checked"),
+            report.dokkuChecked
+                ? `${report.missingFiles.length} archive(s) missing; ${report.missingApps.length} of ${report.appsChecked} deployment(s) have no app`
+                : `${report.missingFiles.length} archive(s) missing`,
         );
         process.exitCode = report.missingFiles.length + report.missingApps.length > 0 ? 1 : 0;
         if (report.expired.length > 0) {

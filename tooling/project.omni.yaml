@@ -115,7 +115,7 @@ tasks:
     exec: sh -c 'cd "$(git rev-parse --show-toplevel)" && bun tooling/experiments/compose/preflight.ts'
 
   test:compose:rehearsal:
-    description: Opt-in disposable aliases-on Compose baseline (local Docker, host OpenSSL, ssh-keygen and tar)
+    description: Opt-in disposable aliases-on Compose baseline (local Docker, host OpenSSL and tar)
     exec: sh -c 'cd "$(git rev-parse --show-toplevel)" && bun tooling/experiments/compose/run.ts'
 
   check:versions:

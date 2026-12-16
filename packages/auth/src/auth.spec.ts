@@ -36,6 +36,12 @@ describe("authentication configuration", () => {
         expect(() => loadAuthConfig({ ...base, LAUNCHPAD_SMTP_URL: "smtp://x" })).toThrow(
             /together/,
         );
+        expect(
+            loadAuthConfig({ ...base, LAUNCHPAD_SMTP_URL: "", LAUNCHPAD_EMAIL_FROM: "" }).smtp,
+        ).toBeNull();
+        expect(() =>
+            loadAuthConfig({ ...base, LAUNCHPAD_SMTP_URL: "smtp://x", LAUNCHPAD_EMAIL_FROM: "" }),
+        ).toThrow(/together/);
         expect(loadAuthConfig(base).publicSignup).toBe(false);
     });
 

@@ -113,16 +113,14 @@ describe("docs/local-deploy.md", () => {
     });
 
     it("states the default ports the script uses", () => {
-        expect(guide).toContain(String(DEFAULT_PORT_BASE + PORT_OFFSETS.http));
-        expect(guide).toContain(`${DEFAULT_PORT_BASE}`);
-        expect(guide).toContain(String(DEFAULT_PORT_BASE + PORT_OFFSETS.https));
+        expect(guide).toContain(String(DEFAULT_PORT_BASE + PORT_OFFSETS.controller));
+        expect(guide).toContain(String(DEFAULT_PORT_BASE + PORT_OFFSETS.router));
     });
 
     it("carries the warnings, in order", () => {
         const order = [
-            "root-equivalent",
             "binds `127.0.0.1`",
-            "unpinned packages",
+            "mounts the host Docker socket",
             "`.local-deploy/`",
             "`down` deletes the database",
             "dashboard does not work",
@@ -136,8 +134,8 @@ describe("docs/local-deploy.md", () => {
         }
         expect(guide).toContain("Host: ");
         expect(guide).toContain("/etc/hosts");
-        expect(guide).toContain("3.1 GiB");
-        expect(guide).toContain("3.6 GiB");
+        expect(guide).toContain("1.6 GiB");
+        expect(guide).toContain("2.1 GiB");
     });
 
     it("links only to files and headings that exist", () => {
@@ -170,7 +168,7 @@ describe("docs/local-deploy.md", () => {
         const found = [...guide.matchAll(/docker compose [^`\n]*/g)]
             .map((m) => m[0])
             .filter((t) => !t.startsWith("docker compose version"));
-        expect(found.length).toBeGreaterThan(3);
+        expect(found.length).toBeGreaterThanOrEqual(3);
         for (const text of found) {
             expect(text, text).toMatch(
                 /-p <project> --env-file \.local-deploy\/compose\.env -f docker-compose\.yaml -f \.local-deploy\/override\.json/,

@@ -1,0 +1,63 @@
+[
+    {
+        "name": "Fixture images built under unique tags",
+        "observations": {
+            "source": {
+                "revision": "4e4efe1807f9f176dbf7c184a82e1d4596ee7c74",
+                "dirty": true,
+                "version": "0.1.0-rc.5"
+            },
+            "images": {
+                "lp-compose-ba91a1290f8f5d066f32ebc0/controller:test": "sha256:1333514f32c973ae82475faa837623ab5eb4247a7e664e77f837cb17ca82e8b3",
+                "lp-compose-ba91a1290f8f5d066f32ebc0/worker:test": "sha256:a8096fdaabf869c3542b4934d301a806f1fc704c75c9b3876ca0d0f0035872fe",
+                "lp-compose-ba91a1290f8f5d066f32ebc0/router:test": "sha256:cc97202a649d5535b44d6e3b643f9ed8c2d41cd6ba368ae7a0f57c8a78f61dfc",
+                "lp-compose-ba91a1290f8f5d066f32ebc0/admin:test": "sha256:c54bb475770af9ff711ea1de562be98932a8057f4ce926a2df0edc9a4c714f74"
+            }
+        }
+    },
+    {
+        "name": "Aliases-on services healthy after explicit operator bootstrap",
+        "observations": {
+            "readOnly": false
+        }
+    },
+    {
+        "name": "Control probe trusted",
+        "observations": {
+            "outcome": "200"
+        }
+    },
+    {
+        "name": "Control probe untrusted",
+        "observations": {
+            "outcome": "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+        }
+    },
+    {
+        "name": "Control probe wrong-name",
+        "observations": {
+            "outcome": "ERR_TLS_CERT_ALTNAME_INVALID"
+        }
+    },
+    {
+        "name": "Control probe plaintext",
+        "observations": {
+            "outcome": "ECONNRESET"
+        }
+    },
+    {
+        "name": "Private HTTPS verified; untrusted CA, wrong name and plaintext refused"
+    },
+    {
+        "name": "Two immutable deployments served by the router"
+    },
+    {
+        "name": "Alias bound to A and promoted to B; data identity matched"
+    },
+    {
+        "name": "Alias withdrawal returned 404 without a deployment identity"
+    },
+    {
+        "name": "Both deployments deleted through the API"
+    }
+]

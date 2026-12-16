@@ -78,7 +78,6 @@ describe("docs/local-dev-infra.md", () => {
     it("states the default ports and variables the tool and the Compose file use", () => {
         for (const [name, port] of Object.entries(PORT_DEFAULTS)) {
             const variable = PORT_KEYS[name as keyof typeof PORT_KEYS];
-            if (variable.includes("DOKKU")) continue;
             expect(guide, name).toContain(String(port));
             expect(guide, variable).toContain(variable);
             expect(devCompose, variable).toContain(`\${${variable}:-${port}}`);
@@ -87,9 +86,8 @@ describe("docs/local-dev-infra.md", () => {
 
     it("carries the warnings, in order", () => {
         const order = [
-            "root-equivalent",
             "binds `127.0.0.1`",
-            "unpinned packages",
+            "mounts the host Docker socket",
             "`.dev-infra/`",
             "`dev:infra:destroy` deletes",
             "Mailpit keeps mail in memory",

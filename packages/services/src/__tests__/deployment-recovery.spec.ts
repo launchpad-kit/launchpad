@@ -237,13 +237,13 @@ describe("deployment model recovery gate", () => {
         await markDeploymentRecoveryBlocked(dataDir);
         await blockRestoredModel(source.db);
         await expect(clearDeploymentRecovery(source.db, dataDir, false)).rejects.toThrow(
-            /i-have-checked-the-dokku-host/,
+            /i-have-checked-the-host/,
         );
         expect((await fs.stat(marker())).isFile()).toBe(true);
         await expect(assertModelMutationsReady(source.db, dataDir)).rejects.toThrow(/blocked/);
         await recordModelWriterSeen(dataDir);
         await expect(clearDeploymentRecovery(source.db, dataDir, false)).rejects.toThrow(
-            /i-have-checked-the-dokku-host/,
+            /i-have-checked-the-host/,
         );
         expect((await fs.stat(marker())).isFile()).toBe(true);
     });
@@ -263,7 +263,7 @@ describe("deployment model recovery gate", () => {
             {
                 actor: "operator-cli",
                 action: "deployment.recovery-cleared",
-                detail: "attested=checked-dokku-host",
+                detail: "attested=checked-host",
             },
         ]);
     });
@@ -354,7 +354,7 @@ describe("deployment model recovery gate", () => {
         await markDeploymentRecoveryBlocked(dataDir);
         await blockRestoredModel(source.db);
         await expect(clearDeploymentRecovery(source.db, dataDir, false)).rejects.toThrow(
-            /i-have-checked-the-dokku-host/,
+            /i-have-checked-the-host/,
         );
         expect((await fs.stat(marker())).isFile()).toBe(true);
     });

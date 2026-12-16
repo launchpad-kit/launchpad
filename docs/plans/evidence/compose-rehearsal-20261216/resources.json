@@ -1,0 +1,72 @@
+{
+    "project": "lp-compose-ba91a1290f8f5d066f32ebc0",
+    "directory": "/tmp/opencode/lp-compose-ba91a1290f8f5d066f32ebc0",
+    "ports": {
+        "CONTROLLER_HOST_PORT": "35677",
+        "ROUTER_DATA_HOST_PORT": "35157"
+    },
+    "containers": [
+        "lp-compose-ba91a1290f8f5d066f32ebc0-controller-1",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-worker-1",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-postgres-1",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-router-1"
+    ],
+    "containerIds": {
+        "lp-compose-ba91a1290f8f5d066f32ebc0-postgres-1": "0d811efd70a9a16edd628dad57812aa588f7614b010d080763f3e8e079dd3670",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-worker-1": "248bc5208a8cdd99961f881d671d6657be3c2770df1997cda8a734ae9a313370",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-controller-1": "33705744a73421e799407097dc84b89a6116ecbeb870e397789c93a6d136b4b8",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-router-1": "148ccfcf10999583695fb744b3e977a2a9f5b27e3810d74295374522cace5570"
+    },
+    "images": [
+        "lp-compose-ba91a1290f8f5d066f32ebc0/controller:test",
+        "lp-compose-ba91a1290f8f5d066f32ebc0/worker:test",
+        "lp-compose-ba91a1290f8f5d066f32ebc0/router:test",
+        "lp-compose-ba91a1290f8f5d066f32ebc0/admin:test"
+    ],
+    "imageIds": {
+        "lp-compose-ba91a1290f8f5d066f32ebc0/controller:test": "sha256:1333514f32c973ae82475faa837623ab5eb4247a7e664e77f837cb17ca82e8b3",
+        "lp-compose-ba91a1290f8f5d066f32ebc0/worker:test": "sha256:a8096fdaabf869c3542b4934d301a806f1fc704c75c9b3876ca0d0f0035872fe",
+        "lp-compose-ba91a1290f8f5d066f32ebc0/router:test": "sha256:cc97202a649d5535b44d6e3b643f9ed8c2d41cd6ba368ae7a0f57c8a78f61dfc",
+        "lp-compose-ba91a1290f8f5d066f32ebc0/admin:test": "sha256:c54bb475770af9ff711ea1de562be98932a8057f4ce926a2df0edc9a4c714f74"
+    },
+    "source": {
+        "revision": "4e4efe1807f9f176dbf7c184a82e1d4596ee7c74",
+        "dirty": true,
+        "version": "0.1.0-rc.5"
+    },
+    "networks": [
+        "lp-compose-ba91a1290f8f5d066f32ebc0_apps",
+        "lp-compose-ba91a1290f8f5d066f32ebc0_backend",
+        "lp-compose-ba91a1290f8f5d066f32ebc0_database"
+    ],
+    "volumes": [
+        "lp-compose-ba91a1290f8f5d066f32ebc0_launchpad-data",
+        "lp-compose-ba91a1290f8f5d066f32ebc0_postgres-data",
+        "lp-compose-ba91a1290f8f5d066f32ebc0_router-state"
+    ],
+    "helpers": [
+        "lp-compose-ba91a1290f8f5d066f32ebc0-ownership",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-cleanup",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-init",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-migrate",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-status",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-operator",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-owner",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-capback",
+        "lp-compose-ba91a1290f8f5d066f32ebc0-capverify"
+    ],
+    "deployments": [
+        {
+            "id": "8f58ebd8-4793-45e9-b422-a07040f8e62c",
+            "app": "lp-vm6evmjfaf",
+            "image": "launchpad/site:8f58ebd8479345e9b422a07040f8e62c",
+            "state": "deleted"
+        },
+        {
+            "id": "07516cb4-88a7-4ff0-ab40-4838a72e04f9",
+            "app": "lp-2xzwezztjw",
+            "image": "launchpad/site:07516cb488a74ff0ab404838a72e04f9",
+            "state": "deleted"
+        }
+    ]
+}

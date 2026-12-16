@@ -8,10 +8,8 @@ and aliases off. [Later runs](plans/deployment-p7-acceptance.md#aliases-on-compo
 verified aliases, private router-control TLS, certificate rotation and recovery.
 Its shape is checked by `omni -i run check:compose`; see
 [What is NOT production-ready](#what-is-not-production-ready) for the remaining gates.
-Targeting `dokku` starts only that service, but Compose still requires the full
-environment to render the file. This is not an in-place migration from the old
-Dokku-only file: the project and default ports changed, and existing Dokku data
-is not adopted automatically. Leave legacy state in place pending a separate cutover.
+Dokku has been removed from this stack: static sites are served directly from `BlobStore` by the
+router with zero per-deployment containers, and no service mounts the host Docker socket by default.
 To try the same stack on your own machine, [deploy a site locally](local-deploy.md); that tool is a
 developer convenience with generated throwaway credentials and is not the production procedure.
 `docker-compose.dev.yaml` is a separate development file for running the apps on the host
@@ -58,23 +56,18 @@ Check that no port is occupied before use; never stop whatever owns a port.
    domain** ([access](access.md)) when preparing an actual installation.
    The [disposable ingress example](ingress-example.md) verifies the contract
    without a real domain, gateway, or DNS change.
-2. Create, as host directories you own: Dokku state (`DOKKU_DATA_DIR`) and the backup
-   directory (`LAUNCHPAD_BACKUP_DIR`, owned by `10001:10001`, outside every cleanup
-   target). Use absolute physical paths: Dokku's host-path settings are derived from
-   `DOKKU_DATA_DIR` and must equal what the host engine sees. Only chown a directory
+2. Create, as a host directory you own: the backup directory
+   (`LAUNCHPAD_BACKUP_DIR`, owned by `10001:10001`, outside every cleanup
+   target). Use an absolute physical path. Only chown a directory
    you just created; never recursively on an existing user path.
-   The root of the new Dokku state bind must be traversable by Dokku's
-   unprivileged user inside the container. Use mode `0755` for that new mount
-   root, not `0700`: Dokku cannot create `/home/dokku/VHOST` otherwise. Keep
-   credentials outside this directory with their own restrictive modes.
+   Keep credentials outside this directory with their own restrictive modes.
 3. Copy `docker-compose.env.example` to `docker-compose.env` (ignored by
    Git) and replace every placeholder. Generate secrets through your secret workflow,
    never in chat or Git; use only URL-safe characters in `POSTGRES_PASSWORD` (it is
-   embedded in `DATABASE_URL`). `DOCKER_SOCKET_GID` is `stat -c %g /var/run/docker.sock`.
-4. Create the SSH key pair for the worker, and later the pinned `known_hosts` (see below),
-   and the router token (64 lowercase hex characters) and epoch files. The worker
-   requires the token file to be a regular file owned by 10001 with mode 0600; because
-   these are bind mounts, set that ownership on the host files
+   embedded in `DATABASE_URL`).
+4. Create the router control token (64 lowercase hex characters) and epoch files.
+   The worker and admin require the token file to be a regular file owned by 10001
+   with mode 0600; because these are bind mounts, set that ownership on the host files
    ([install](install.md), step 6).
    Provision the router's certificate, private key and public CA bundle per
    [router control certificates](#router-control-certificates). These files are
@@ -92,12 +85,11 @@ Check that no port is occupied before use; never stop whatever owns a port.
 
 ## Images: pull a release or build locally
 
-The five Launchpad services run `ghcr.io/launchpad-kit/launchpad-<name>` (`controller`, `worker`,
-`router`, `admin`, `dokku`). `LAUNCHPAD_IMAGE_TAG` is **required** and has no default, and
+The four Launchpad services run `ghcr.io/launchpad-kit/launchpad-<name>` (`controller`, `worker`,
+`router`, `admin`). `LAUNCHPAD_IMAGE_TAG` is **required** and has no default, and
 `latest` is rejected by `check:compose`: set it to the release version you mean to run, for
-example `LAUNCHPAD_IMAGE_TAG=0.1.0`. No release image is published yet (see
-[releasing](releasing.md)), so until one is, build locally. The `build:` sections are for that
-only. From the repository root, with BuildKit, using a local tag (nothing is pushed):
+example `LAUNCHPAD_IMAGE_TAG=0.1.0-rc.5`. To build locally instead of pulling a release, use the
+`build:` sections from the repository root with BuildKit and a local tag (nothing is pushed):
 
 ```sh
 export LAUNCHPAD_VERSION="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' package.json | head -n 1)"
@@ -114,32 +106,24 @@ labels (`org.opencontainers.image.source`, `licenses`, `version`, ...) and `/lic
 
 Each step is a deliberate operator action. `up` never starts `admin`.
 
-1. Start the database and Dokku only:
-   `docker compose --env-file docker-compose.env -f docker-compose.yaml up -d postgres dokku`.
-2. Wait for `dokku` to be `healthy`: its first start (an empty `DOKKU_DATA_DIR`) installs
-   packages and took about 4.5 minutes, a later start about one minute (the healthcheck
-   requires the HTTP proxy to listen). Tell Dokku to put app containers on the `apps`
-   network (Compose cannot attach it to the default bridge): `docker compose ... exec -T dokku
-   dokku network:set --global initial-network <LAUNCHPAD_APPS_NETWORK>` (default
-   `launchpad-apps`; the network's name has no project prefix). Then read Dokku's host key out of band and write the pinned `known_hosts` entry for the
-   host `dokku` port 22; register the worker's **public** key with
-   `docker compose ... exec -T dokku dokku ssh-keys:add launchpad-worker < key.pub`.
-3. Migrate (first install expects an empty data volume: `migrate` refuses an empty database next to
+1. Start the database only:
+   `docker compose --env-file docker-compose.env -f docker-compose.yaml up -d postgres`.
+2. Migrate (first install expects an empty data volume: `migrate` refuses an empty database next to
    stored archives, see [restore](restore.md)), then confirm: `docker compose ... run --rm admin migrate`, then
    `... run --rm admin migrate --status` (`pending: 0`).
-4. Create the first operator:
+3. Create the first operator:
    `... run --rm admin setup --email <address> --password-file <mode-0600 file>`. The
    password file must be mode 0600 **and owned by uid 10001** (the command refuses
    otherwise; a bind-mounted file keeps its host owner, so create it as root or chown it once).
    Mount it only into that one invocation, e.g. with `-v`.
-5. Initialize the router state once with the token on standard input:
+4. Initialize the router state once with the token on standard input:
    `... run --rm -T router init --token-stdin`; it prints the **epoch** (not a secret).
-   Write it to the epoch file. The router refuses to serve without state, and the worker
-   waits for a healthy router. Compose prints its own status lines on standard error; the
-   epoch is the one line on standard output.
-6. Start everything else: `... up -d`. Verify `/api/health` and `/api/ready` on `127.0.0.1:32180` and
+   Write it to the epoch file (owned by `10001:10001`). The router refuses to serve without state,
+   and the worker waits for a healthy router. Compose prints its own status lines on standard error;
+   the epoch is the one line on standard output.
+5. Start everything else: `... up -d`. Verify `/api/health` and `/api/ready` on `127.0.0.1:32180` and
    the signed-in `GET /api/v1/status` (see [Health, readiness and worker status](#health-readiness-and-worker-status)).
-7. Leave `LAUNCHPAD_DEPLOYMENTS` off until private routing and a
+6. Leave `LAUNCHPAD_DEPLOYMENTS` off until private routing and a
    [backup/restore rehearsal](restore.md) have passed; then enable deployments in
    `docker-compose.env` and recreate the controller and worker **together** (they must
    agree). Keep `LAUNCHPAD_ALIASES=off` until you verify private `https://router:3081`
@@ -163,7 +147,7 @@ ownership on existing user directories.
 
 Compose mounts server certificate/key only into the router. The public CA bundle
 goes only to worker, admin and the router's own health client, not controller,
-PostgreSQL, Dokku or app containers. The CA **private key stays offline/outside
+PostgreSQL or app containers. The CA **private key stays offline/outside
 the stack**. Each control client trusts that bundle only for router-control
 requests, with hostname verification still enabled; there is no global TLS
 override or plaintext fallback. The router health client dials the configured
@@ -201,8 +185,8 @@ authenticated API (`GET /api/v1/status` and the deployment list) before `docker 
 
 If it is stopped mid-run, the process ends that run as `authority-lost` immediately (the 25-minute
 `stop_grace_period` only bounds how long Docker waits before killing the container; the worker does
-not use it to finish the work). The Dokku or Docker step it dispatched may still be running on the
-host. The deployment stays in its step until its lease expires (about 170 s in the 2026-11-21
+not use it to finish the work). Any runtime step it dispatched may still be running.
+The deployment stays in its step until its lease expires (about 170 s in the 2026-11-21
 rehearsal) and is then held as `reconciliation-needed`. Recovery is an operator action: wait for the
 host to settle, then run `deployment-reconcile` (see [deployments](deployments.md)); do not retry by
 hand. Starting the worker again does resume work that had no step in flight, and holds work that had one
@@ -220,7 +204,9 @@ What the 2026-11-26 [rehearsal](plans/evidence/rehearsal-db-worker-restore-20261
   (`deploying`) until a worker claims it after the 300 s lease.
 - **The worker healthcheck proves liveness and database access only.** It is `unhealthy` within about two minutes
   of a database outage, while recovery is blocking claims (after `restore`), and at once while the container is
-  paused; it stays `healthy` while Dokku is down (a queued deployment then fails with `step-failed`). Nothing
+  paused; it stays `healthy` while external runtimes or the router are down (a refused router connection leaves
+  the control client outcome uncertain, so the worker records `reconciliation-needed` with `step-outcome-unknown`
+  rather than `step-failed`, and operators must reconcile that deployment). Nothing
   restarts an unhealthy container: `restart: unless-stopped` restarts a container that exits (a crash), not one that
   is `unhealthy` and not one that was stopped or killed by hand. This is deliberate and unchanged: the healthcheck
   means "can this worker do work", which is not "is the process alive" (that is the heartbeat in status).
@@ -298,14 +284,16 @@ docker compose ... run --rm admin verify-backup /backups/launchpad-<date>
 
 Copy the whole directory to private storage. Restore and its recovery steps are in
 [restore](restore.md); preserve its full remote-settling wait. The backup does **not**
-cover Dokku state (`DOKKU_DATA_DIR`) or the router state volume.
+cover the filesystem BlobStore directory (`/data/blobs`), external S3/RustFS buckets,
+or the router state volume (`router-state`).
 
-For separate Dokku and router-state copies, stop and settle the writers, stop
-Dokku and the router, and take private offline archives that preserve numeric
-owners and permissions. Store their checksums separately and verify extraction
-into fresh destinations before any replacement. Treat the archives as secrets:
-Dokku state includes SSH host keys. Keep the source state offline while testing
-the replacement; never run two authorities for the same fixture.
+For separate BlobStore and router-state copies, keep writers stopped continuously
+from the database backup through completion of both separate copies (resuming writes
+only after all copies finish), stop the router, and take private offline archives
+that preserve numeric owners and permissions. Store their checksums separately and
+verify extraction into fresh destinations before any replacement. Keep the source
+state offline while testing the replacement; never run two authorities for the same
+fixture.
 
 The [disposable state drill](plans/production-state-backup-rehearsal.md#result-2026-11-23)
 verified a same-host restore using the existing Docker apps network, images and
@@ -316,69 +304,42 @@ generation and epoch handling.
 
 ## Images and pins
 
-The development file `docker-compose.dev.yaml` has its own pins (PostgreSQL, Adminer, Mailpit and the Dokku and
-router builds); `tooling/compose-dev.ts` asserts that they are digest-pinned and that its PostgreSQL
-image and the Dokku and router parts equal this file's.
+The development file `docker-compose.dev.yaml` has its own pins (PostgreSQL, Adminer, Mailpit and the
+router build); `tooling/compose-dev.ts` asserts that they are digest-pinned and that its PostgreSQL
+image and router parts equal this file's.
 
 Base images are pinned by tag **and** index digest; `check:compose` fails on an unpinned
-`FROM`, a malformed digest, a Dokku plugin that is not a 40-hex commit, or an unpinned
-`postgres`. Digests were read on 2026-11-21 with `docker buildx imagetools inspect <image>`
-(the manifest-list digest):
+`FROM`, a malformed digest, or an unpinned `postgres`. Digests were read with
+`docker buildx imagetools inspect <image>` (the manifest-list digest):
 
 | Image                 | Digest                                                                    | Used by                                    |
 | --------------------- | ------------------------------------------------------------------------- | ------------------------------------------ |
 | `oven/bun:1.4.4`      | `sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d` | build stages of controller, worker, router |
 | `oven/bun:1.4.4-slim` | `sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4` | runtime stages                             |
-| `docker:28-cli`       | `sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d` | the worker's `docker` client               |
 | `postgres:17-alpine`  | `sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32` | `postgres` service (`POSTGRES_IMAGE`)      |
-| `dokku/dokku:0.38.34` | `sha256:70c09c7f5badff1b0a7077fe899db269255a22aed08571f4da605bfcb50fd8a8` | `containers/dokku`                         |
 
-`dokku-http-auth` is installed from upstream commit `9c3e2636eda583ac667fbdca2b565b3dd6e8107e`
-(master, committed 2026-11-09, read with `git ls-remote https://github.com/dokku/dokku-http-auth.git`
-on 2026-11-21; there is no release tag newer than 0.14.1). The build uses
-`dokku plugin:install <url> --committish <commit>`, and the installed plugin reports that commit.
 To change a pin, change the tag and its digest together (the Dockerfile `ARG`s; overriding only
-`BUN_VERSION`, `DOCKER_CLI_VERSION` or `DOKKU_VERSION` makes the digest mismatch and the build fail
-closed), review the upstream diff, and re-run `check:compose`.
+`BUN_VERSION` makes the digest mismatch and the build fail closed), review the upstream diff,
+and re-run `check:compose`.
 
-The app base (`LAUNCHPAD_BASE_IMAGE`) defaults, in this file, to
-`nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10`
-(the index digest read with `docker buildx imagetools inspect nginx:1.27-alpine` on 2026-11-23;
-`check:compose` fails if the default is not a tag plus digest). The worker passes the
-reference to Docker unchanged. To change it, read and verify the new digest the same way,
-set both the tag and digest, and rebuild; existing deployments keep the image they were
-built from. The worker's own code default stays the bare tag, which matters only when it
-runs outside this file. nginx 1.27 is an older mainline line: moving to a supported
-version is a separate, deliberate change to the tag and digest together.
-
-**OS packages are not pinned.** The admin image's PostgreSQL client tools and Dokku's first
-start install the distribution's current packages, so two builds can differ. This is an
-accepted, documented gap: record the resulting `pg_dump --version` and `dokku version`
-with each release, and prefer rebuilding the admin image when you restore so the client is
-at least as new as the server. Pinning them would need a mirrored package snapshot, which
-this repository does not operate.
+**OS packages are not pinned.** The admin image's PostgreSQL client tools install the
+distribution's current packages, so two builds can differ. This is an accepted, documented gap:
+record the resulting `pg_dump --version` with each release, and prefer rebuilding the admin image
+when you restore so the client is at least as new as the server. Pinning them would need a
+mirrored package snapshot, which this repository does not operate.
 
 ## Resource limits
 
-Set from one rehearsal ([evidence](plans/evidence/p7-compose-20261121/README.md), `docker stats`
-every 2 s during an idle period and two fixture deploys), deliberately several times the peaks
-seen. They are not capacity planning: Docker builds and Dokku's `docker` commands run in the
-**host engine**, outside these cgroups.
+Current limits in `docker-compose.yaml` (static sites deploy straight to `BlobStore` with zero
+per-deployment containers):
 
-| Service    | `mem_limit` | `cpus` | `pids_limit` | Idle / peak memory seen           | Peak CPU seen |
-| ---------- | ----------- | ------ | ------------ | --------------------------------- | ------------- |
-| postgres   | 512m        | 1.0    | 256          | 53 / 62 MiB                       | 22 %          |
-| controller | 512m        | 1.0    | 256          | 49 / 56 MiB                       | 12 %          |
-| worker     | 1g          | 1.0    | 256          | 23 / 433 MiB (two runs: 421, 433) | 97 %          |
-| dokku      | 1g          | 2.0    | 1024         | 22 / 74 MiB                       | 171 %         |
-| router     | 128m        | 0.5    | 128          | 11 / 15 MiB                       | 12 %          |
-| admin      | 512m        | 1.0    | 256          | not measured                      | not measured  |
-
-The stack ran with these limits through a second deploy and delete with no OOM kill and no
-restart. The worker limit was raised from 512m to 1g after the measurement below. Nothing was
-killed: the worker reached 421 MiB and 433 MiB (two runs) while building the largest archive the
-default limits allow, which is about 85 % of the old limit, so the larger limit is a margin chosen
-on that evidence, not a fix for an observed failure.
+| Service    | `mem_limit` | `cpus` | `pids_limit` |
+| ---------- | ----------- | ------ | ------------ |
+| postgres   | 512m        | 1.0    | 256          |
+| controller | 512m        | 1.0    | 256          |
+| worker     | 512m        | 1.0    | 256          |
+| router     | 128m        | 0.5    | 128          |
+| admin      | 512m        | 1.0    | 256          |
 
 ### Measured at the default limits (2026-11-23)
 
@@ -414,13 +375,13 @@ expanded-size limit that was already enforced.
 
 Assessed 2026-11-23; each item is adopted or deferred with its reason.
 
-| Item                                                               | Decision                                    | Reason and evidence                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read-only root filesystem for controller, worker, router and admin | **Adopted** (with a 64 MiB tmpfs at `/tmp`) | The full alias baseline passed with it, and so did uploads and builds up to the default limits: all state lives in volumes and the worker's build scratch is under `/data`, not `/tmp`. `check:compose` enforces it.                                                                                                                                        |
-| Read-only root filesystem for PostgreSQL and Dokku                 | Deferred                                    | Dokku installs packages on first start and writes across `/etc` and `/var`; PostgreSQL would need its own tmpfs paths. Neither was tested, and `check:compose` fails if either is switched on unverified.                                                                                                                                                   |
-| Database password in a file instead of `DATABASE_URL`              | Deferred                                    | The controller, worker and admin read the URL only from the environment, so a file would be a code change in all three. Whoever can `docker inspect` the stack already holds the root-equivalent Docker socket the worker and Dokku mount, so a file secret protects little in this single-host model. Keep `docker-compose.env` mode 0600 and outside Git. |
-| SMTP                                                               | Not configured                              | Email is optional. Invitation enrollment needs it; with operator enrollment (the default here) it is not used, and account recovery uses `reset-password` on the host. Configure it, with a TLS-verifying server, only if invitations are wanted.                                                                                                           |
-| Docker socket and single-host threat model                         | Needs your decision                         | Not changed: see [What is NOT production-ready](#what-is-not-production-ready).                                                                                                                                                                                                                                                                             |
+| Item                                                               | Decision                                    | Reason and evidence                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read-only root filesystem for controller, worker, router and admin | **Adopted** (with a 64 MiB tmpfs at `/tmp`) | The full alias baseline passed with it, and so did uploads and builds up to the default limits: all state lives in volumes and the worker's build scratch is under `/data`, not `/tmp`. `check:compose` enforces it.                              |
+| Read-only root filesystem for PostgreSQL                           | Deferred                                    | PostgreSQL would need its own tmpfs paths; it was not tested, and `check:compose` fails if switched on unverified.                                                                                                                                |
+| Database password in a file instead of `DATABASE_URL`              | Deferred                                    | The controller, worker and admin read the URL only from the environment, so a file would be a code change in all three. Keep `docker-compose.env` mode 0600 and outside Git.                                                                      |
+| SMTP                                                               | Not configured                              | Email is optional. Invitation enrollment needs it; with operator enrollment (the default here) it is not used, and account recovery uses `reset-password` on the host. Configure it, with a TLS-verifying server, only if invitations are wanted. |
+| Host Docker socket                                                 | **Removed by default**                      | No service in `docker-compose.yaml` mounts the host Docker socket. Enabling the optional `container` runtime over a Unix socket requires an explicit Compose override.                                                                            |
 
 ## What is NOT production-ready
 
@@ -443,19 +404,9 @@ for the remaining decisions and their verification criteria.
   restore into a fresh database, managed router rotation, the full 25-minute gate,
   republish, `recovery-clear` and a resumed promotion. Public ingress and the
   full S1–S14 matrix are not covered on this topology.
-- **Dokku is not on the engine's default bridge.** Compose cannot attach a service to it (the engine
-  rejects the aliases Compose sends), so app containers live on the `apps` network. Without the
-  `initial-network` setting (kept in `DOKKU_DATA_DIR`) apps would land on the default bridge, where
-  Dokku's proxy cannot reach them (not tested).
-- **A database replaced under a running controller is noticed within the check interval, not instantly.** After the
-  database volume was deleted and Postgres came back empty, the rehearsal controller kept `/api/health` at `200` and
-  answered a raw "Internal Server Error" until restarted. Now every other route answers `503` `schema-mismatch`
-  within `LAUNCHPAD_SCHEMA_CHECK_INTERVAL` (and `/api/health` the same `503`, as it always did after a restart), the
-  dashboard shows an unavailable page, and it recovers by itself after `migrate` or a restore. A replacement with
-  the same schema is not detected.
 - **Do not run `migrate` on a database that was lost.** On an empty database it succeeds and yields a ready,
-  empty instance with no recovery marker, over the intact data directory and Dokku apps (they then show as
-  orphans in `drift`). Restore the backup into it with `--replace`, as in [restore](restore.md).
+  empty instance with no recovery marker, over the intact data directory and router state.
+  Restore the backup into it with `--replace`, as in [restore](restore.md).
 - **A stopped worker abandons its run.** Stopping the worker during a deploy ended the run
   `authority-lost` immediately, and the deployment became `reconciliation-needed` after the lease
   expired (about 170 s); the 25-minute grace did not make it finish. Stop the worker only when
@@ -466,9 +417,9 @@ for the remaining decisions and their verification criteria.
   separate registrable domain before deployments can be enabled for real users.
   The [disposable ingress example](ingress-example.md) verifies the routing and isolation
   contract with synthetic hostnames; it is not a production configuration.
-- **One host, one engine.** The worker and Dokku share the host's Docker engine.
-  Access to its socket is root-equivalent on that host; the stack gives no isolation
-  from hostile uploaded sites beyond Dokku's own.
+- **No host Docker socket by default.** Static sites run with zero containers directly from
+  `BlobStore`. Optional `container` runtimes require configuring `LAUNCHPAD_CONTAINER_ENGINE_URL`
+  or an explicit Compose override mounting a socket.
 - **Resource limits come from the [2026-11-23 measurements](#measured-at-the-default-limits-2026-11-23).**
   Load beyond the default 10-app quota is not rehearsed. Database loss, worker liveness and failed restores were
   rehearsed on the aliases-on Compose topology on 2026-11-26

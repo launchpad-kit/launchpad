@@ -347,7 +347,7 @@ export async function spawnExec(
 export const LABEL_PROJECT = "com.docker.compose.project";
 export const LABEL_SERVICE = "com.docker.compose.service";
 export const LABEL_ONEOFF = "com.docker.compose.oneoff";
-export const LABEL_APP = "com.dokku.app-name";
+export const LABEL_APP = "launchpad.deployment";
 // Templates are fixed strings so every Docker query has one shape.
 export const PS_FORMAT = `{{.ID}} {{.State}} {{.Label "${LABEL_SERVICE}"}}`;
 export const LABEL_TEMPLATE = (key: string) => `{{index .Config.Labels "${key}"}}`;
@@ -579,7 +579,7 @@ async function removeImages(c: Ctx, images: { ref: string }[]): Promise<void> {
 }
 
 async function siteImages(c: Ctx, site: Site) {
-    const images = await repositoryImages(c, `dokku/${site.app}`);
+    const images: { ref: string; id: string }[] = [];
     if (site.tag) {
         const [repository, tag] = site.tag.split(":") as [string, string];
         images.push(...(await repositoryImages(c, repository, tag)));
@@ -588,18 +588,21 @@ async function siteImages(c: Ctx, site: Site) {
 }
 
 async function siteContainers(c: Ctx, site: Site): Promise<string[]> {
+    if (!site.id) return [];
     const result = must(
-        await docker(c, ["ps", "-aq", "--no-trunc", "--filter", `label=${LABEL_APP}=${site.app}`]),
+        await docker(c, ["ps", "-aq", "--no-trunc", "--filter", `label=${LABEL_APP}=${site.id}`]),
         "Listing a site's containers",
     );
     const ids = lines(outOf(result));
     for (const id of ids) {
         if (!/^[0-9a-f]{64}$/.test(id)) throw new DeployError("Unexpected container listing.");
-        if ((await inspectLabel(c, id, LABEL_APP)) !== site.app) {
-            throw new DeployError(`A container for ${site.app} does not carry its app label.`);
+        if ((await inspectLabel(c, id, LABEL_APP)) !== site.id) {
+            throw new DeployError(
+                `A container for ${site.app} does not carry its deployment label.`,
+            );
         }
     }
-    // Another Compose project's container with the same app label is not ours to remove.
+    // Another Compose project's container with the same label is not ours to remove.
     const mine: string[] = [];
     for (const id of ids) {
         const looked = must(
@@ -607,8 +610,6 @@ async function siteContainers(c: Ctx, site: Site): Promise<string[]> {
             `Reading the project label of a container of ${site.app}`,
         );
         const owner = outOf(looked).trim();
-        // Dokku creates site containers itself, so they carry no Compose project label: an empty
-        // label is accepted, another project's label is not.
         if (owner === "" || owner === c.project) mine.push(id);
     }
     return mine;
@@ -871,19 +872,6 @@ export async function writeInventory(c: Ctx, sites: Site[]): Promise<void> {
     await c.d.fs.rename(next, c.layout.file("inventory.json"));
 }
 
-// A copy of the acceptance harness's check: `docker top` shows no build or Dokku command.
-export function dokkuIdle(result: RunResult): boolean {
-    const [header, ...commands] = outOf(result).split("\n");
-    return (
-        result.code === 0 &&
-        /^PID\s+COMMAND\s+COMMAND$/.test(header ?? "") &&
-        commands.length > 0 &&
-        !commands.some((line) =>
-            /(?:^|[\s/])(?:dokku|docker|sshcommand)(?=\s|$)|sshd:\s+dokku\b/.test(line),
-        )
-    );
-}
-
 export const APP_CONTAINER = /^(lp-[a-z0-9]{10})\.[a-z0-9_-]+\.[0-9]+$/;
 
 function postgresImage(): string {
@@ -898,7 +886,7 @@ function postgresImage(): string {
 }
 
 // Deleting inventory.json is safe: it only records sites for a resumed down, which rediscovers
-// them from the database, Dokku and the apps network.
+// them from the database and the apps network.
 function inventoryHint(c: Ctx, error: Error): string {
     return /belongs to another project/.test(error.message)
         ? ` Run status to rewrite it, or delete ${c.profile.stateDir}/inventory.json.`
@@ -907,7 +895,6 @@ function inventoryHint(c: Ctx, error: Error): string {
 
 export async function discover(
     c: Ctx,
-    dokkuId: string | null,
 ): Promise<{ sites: Site[]; ignored: string[]; databaseReadable: boolean }> {
     const ignored: string[] = [];
     let database: Site[] = [];
@@ -928,16 +915,6 @@ export async function discover(
         }
         throw error;
     }
-    const fromDokku: Site[] = [];
-    if (dokkuId) {
-        const listed = await docker(c, ["exec", dokkuId, "dokku", "--quiet", "apps:list"]);
-        if (listed.code === 0) {
-            for (const name of lines(outOf(listed))) {
-                if (NAME.app.test(name)) fromDokku.push({ id: null, app: name, tag: null });
-                else ignored.push(name);
-            }
-        }
-    }
     const fromNetwork: Site[] = [];
     const network = appsNetwork(c.project);
     if ((await networkOwner(c, network)) === "ours") {
@@ -955,7 +932,7 @@ export async function discover(
         }
     }
     return {
-        sites: mergeSites(database, fromFile, fromDokku, fromNetwork),
+        sites: mergeSites(database, fromFile, fromNetwork),
         ignored,
         databaseReadable,
     };
@@ -976,39 +953,8 @@ export async function stopWriters(c: Ctx): Promise<void> {
     }
 }
 
-export async function waitForDokkuToSettle(c: Ctx, dokkuId: string): Promise<void> {
-    try {
-        await waitFor(c, "Dokku to finish its running commands", 60_000, async () =>
-            dokkuIdle(await docker(c, ["top", dokkuId, "-eo", "pid,comm,args"])),
-        );
-    } catch (error) {
-        if (error instanceof DeployError && /Timed out/.test(error.message)) {
-            throw new DeployError(
-                "A build or Dokku command is still running in Dokku. Nothing was removed and " +
-                    `${c.profile.stateDir}/ is kept; run ${c.profile.removeCommand} again in a minute.`,
-            );
-        }
-        throw error;
-    }
-}
-
-export async function destroySite(c: Ctx, dokkuId: string | null, site: Site): Promise<void> {
+export async function destroySite(c: Ctx, site: Site): Promise<void> {
     checkSiteName(site);
-    if (dokkuId) {
-        const result = await docker(c, [
-            "exec",
-            dokkuId,
-            "dokku",
-            "apps:destroy",
-            site.app,
-            "--force",
-        ]);
-        if (result.code !== 0) {
-            const exists = await docker(c, ["exec", dokkuId, "dokku", "apps:exists", site.app]);
-            if (exists.code === 0)
-                throw new DeployError(`Could not destroy the Dokku app ${site.app}.`);
-        }
-    }
     for (const id of await siteContainers(c, site)) {
         must(await docker(c, ["rm", "-f", id]), `Removing a container of ${site.app}`);
     }
@@ -1089,9 +1035,6 @@ async function removeProjectImage(c: Ctx, tag: string): Promise<void> {
 }
 
 export interface TeardownHooks {
-    // Called when the Dokku container exists but is not running; it must start it and wait until
-    // it is healthy. Without it the teardown refuses.
-    startDokku?(c: Ctx): Promise<void>;
     // Called after the images are removed, before the final check of what remains.
     afterImages?(c: Ctx, record: State | null): Promise<void>;
 }
@@ -1106,8 +1049,7 @@ export const recoveryByHand = (layout: Layout, project?: string): string =>
               "the one starting with the dev prefix and matching this checkout is yours), then "
     }remove the project's resources by exact name ` +
     `(docker ps -a --filter label=${LABEL_PROJECT}=${project ?? "<project>"}, then docker rm -f, docker volume rm, ` +
-    `docker network rm and docker image rm on what it lists), then delete ${layout.dir} ` +
-    "(its dokku/ child is root-owned: sudo rm -rf).";
+    `docker network rm and docker image rm on what it lists), then delete ${layout.dir}.`;
 
 // Removes everything the tool created for this checkout; see the module comment. Every removal is
 // gated by a label check or an exact name derived from the recorded project.
@@ -1181,27 +1123,13 @@ export async function teardown(
                 `${profile.removeCommand} refuses. Nothing was removed. ${recoveryByHand(layout, project)}`,
         );
     }
-    let dokku = resources.containers.find((x) => x.service === "dokku");
-    if (dokku && dokku.state !== "running") {
-        if (!hooks.startDokku) {
-            throw new DeployError(
-                `The Dokku container exists but is not running. Nothing was removed; run: ` +
-                    `${composeHint(c, "start dokku postgres")}, then ${profile.removeCommand} again.`,
-            );
-        }
-        await hooks.startDokku(c);
-        resources = await projectResources(c);
-        dokku = resources.containers.find((x) => x.service === "dokku");
-    }
-
     let sites: Site[] = [];
     if (resources.containers.length > 0) {
         if (profile.writers.length > 0) {
             d.log(`Stopping ${profile.writers.join(" and ")}...`);
             await stopWriters(c);
         }
-        if (dokku) await waitForDokkuToSettle(c, dokku.id);
-        const found = await discover(c, dokku?.id ?? null);
+        const found = await discover(c);
         for (const name of found.ignored) d.log(`Ignoring ${name}: not a Launchpad site name.`);
         sites = found.sites;
         if (!found.databaseReadable)
@@ -1210,7 +1138,7 @@ export async function teardown(
         d.log(`Removing ${sites.length} deployed site${sites.length === 1 ? "" : "s"}...`);
         for (const site of sites) {
             aborted(c, true);
-            await destroySite(c, dokku?.id ?? null, site);
+            await destroySite(c, site);
         }
         for (const site of sites.filter((x) => x.tag === null)) {
             d.log(
@@ -1218,7 +1146,7 @@ export async function teardown(
                     "if one remains, find it with: docker image ls launchpad/site",
             );
         }
-        const again = await discover(c, dokku?.id ?? null);
+        const again = await discover(c);
         // A tag the first pass could not derive may be known now (the database was unreadable
         // before): remove that image too, so success never leaves it behind.
         for (let i = 0; i < sites.length; i++) {
@@ -1255,10 +1183,10 @@ export async function teardown(
 
     if (resources.containers.length === 0) {
         // The project's containers are gone, but a site container may still sit on the apps
-        // network: the same ownership-checked cleanup, without a Dokku to ask.
+        // network: run the same ownership-checked cleanup.
         for (const site of sites) {
             aborted(c, true);
-            await destroySite(c, null, site);
+            await destroySite(c, site);
         }
     }
     aborted(c, true);

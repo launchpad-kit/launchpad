@@ -255,16 +255,13 @@ Restoring is a procedure, not one command. The current step-by-step
       `public` schema has only the default grants.
     - A backup with the v1 baseline and only known migrations can be restored.
       If the restore reports pending migrations, run `migrate` afterwards.
-3. `check-restore` (read-only): lists live archives whose file is missing and non-deleted immutable
-   deployments beyond queued whose Dokku app is gone (it asks Dokku with `apps:exists` over
-   `DOKKU_SSH_*` settings, or
-   pass `--no-dokku` to skip that; an unreachable Dokku is an error, not "missing"), and deployments
-   whose deployment preview deadline has passed. It exits 1 if an archive or an app is missing.
+3. `check-restore` (read-only): lists live archives whose file is missing and deployments
+   whose deployment preview deadline has passed. It exits 1 if an archive is missing.
 4. Follow the [restore guide](../../docs/restore.md) for restricted maintenance startup,
    credential reconciliation and `recovery-clear`. Model mutations remain blocked by an
    fsynced external marker even if the restored dump said `ready`. Clearing always
-   requires `recovery-clear --i-have-checked-the-dokku-host` after the 25-minute stop
-   grace, plus verified database, archive, Dokku and applicable router evidence.
+   requires `recovery-clear --i-have-checked-the-host` after the 25-minute stop
+   grace, plus verified database, archive and applicable router evidence.
    Never remove these files manually.
    A crashed import also retains `deployment-import-in-progress`; another restore and clear
    refuse until the exact importer/wrappers and database backend have exited and an explicit

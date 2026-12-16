@@ -7,8 +7,7 @@
 //
 // State lives in <repo>/.local-deploy/ (git-ignored, mode 700). Secrets are only in mode-600
 // files there: no password, key or token is ever in an argument, the environment or the output.
-// The Docker socket is mounted into the worker and Dokku by docker-compose.yaml, which is
-// root-equivalent on this machine. See docs/local-deploy.md.
+// No service in docker-compose.yaml mounts the host Docker socket by default. See docs/local-deploy.md.
 import { randomBytes } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
@@ -141,16 +140,16 @@ export const TOOL_VERSION = "1";
 export const STATE_DIR = ".local-deploy";
 export const PROFILE = "local-deploy";
 export const DEFAULT_PORT_BASE = 32180;
-// Offsets from the port base: controller, Dokku HTTP, router data, Dokku SSH, Dokku HTTPS. The
-// default base reproduces docker-compose.yaml's defaults.
-export const PORT_OFFSETS = { controller: 0, http: 1, router: 2, ssh: 42, https: 263 } as const;
-export const MAX_OFFSET = 263;
+// Offsets from the port base: controller and router data plane. The default base reproduces
+// docker-compose.yaml's defaults (32180 and 32182).
+export const PORT_OFFSETS = { controller: 0, router: 2 } as const;
+export const MAX_OFFSET = 2;
 export const SERVICE_UID = 10001;
 export const PROJECT_PATTERN = /^launchpad-local-[a-z0-9-]{1,40}$/;
 export const BASE_URL = "https://control.localhost:8443";
 export const APPS_DOMAIN = "apps.localhost";
-export const IMAGE_SERVICES = ["controller", "worker", "dokku", "router", "admin"] as const;
-export const FIXED_CHILDREN = ["dokku", "backups", "credentials", "tls"] as const;
+export const IMAGE_SERVICES = ["controller", "worker", "router", "admin"] as const;
+export const FIXED_CHILDREN = ["backups", "credentials", "tls"] as const;
 export const STATE_FILES = [
     "compose.env",
     "override.json",
@@ -160,10 +159,7 @@ export const STATE_FILES = [
 
 export interface Ports {
     controller: number;
-    http: number;
     router: number;
-    ssh: number;
-    https: number;
 }
 
 export function checkPortBase(base: number): number {
@@ -179,10 +175,7 @@ export function portsFor(base: number): Ports {
     checkPortBase(base);
     return {
         controller: base + PORT_OFFSETS.controller,
-        http: base + PORT_OFFSETS.http,
         router: base + PORT_OFFSETS.router,
-        ssh: base + PORT_OFFSETS.ssh,
-        https: base + PORT_OFFSETS.https,
     };
 }
 
@@ -195,7 +188,6 @@ export function composeEnv(
     project: string,
     ports: Ports,
     secrets: Secrets,
-    socketGid: number,
     version: string,
 ): Record<string, string> {
     const f = layout.file;
@@ -207,11 +199,7 @@ export function composeEnv(
         LAUNCHPAD_APPS_DOMAIN: APPS_DOMAIN,
         LAUNCHPAD_DEPLOYMENTS: "on",
         LAUNCHPAD_ALIASES: "off",
-        DOCKER_SOCKET_GID: String(socketGid),
-        DOKKU_DATA_DIR: f("dokku"),
         LAUNCHPAD_BACKUP_DIR: f("backups"),
-        LAUNCHPAD_DOKKU_SSH_KEY_FILE: f("credentials/id_ed25519"),
-        LAUNCHPAD_DOKKU_KNOWN_HOSTS_FILE: f("credentials/known_hosts"),
         LAUNCHPAD_ROUTER_TOKEN_FILE: f("credentials/token"),
         LAUNCHPAD_ROUTER_EPOCH_FILE: f("credentials/epoch"),
         LAUNCHPAD_ROUTER_TLS_CA_FILE: f("tls/ca.pem"),
@@ -219,10 +207,7 @@ export function composeEnv(
         LAUNCHPAD_ROUTER_TLS_KEY_FILE: f("tls/server.key"),
         LAUNCHPAD_APPS_NETWORK: appsNetwork(project),
         CONTROLLER_HOST_PORT: String(ports.controller),
-        PREVIEW_HTTP_HOST_PORT: String(ports.http),
         ROUTER_DATA_HOST_PORT: String(ports.router),
-        DOKKU_SSH_HOST_PORT: String(ports.ssh),
-        PREVIEW_HTTPS_HOST_PORT: String(ports.https),
         LAUNCHPAD_VERSION: version,
         // The override names project-local images; the variable only satisfies the required tag.
         LAUNCHPAD_IMAGE_TAG: "local",
@@ -250,28 +235,17 @@ export function hostnamePattern() {
 }
 
 export interface CredentialCommands {
-    sshKeygen: string[];
     caKey: string[];
     serverCsr: string[];
     serverCert: string[];
     extensions: string;
 }
 
-// Host `ssh-keygen` and `openssl`, as the rehearsal runner does. No secret is an argument: keys
-// are written to files, the passphrase is empty.
+// Host `openssl`, as the rehearsal runner does. No secret is an argument: keys are written to
+// files, the passphrase is empty.
 export function credentialCommands(layout: Layout): CredentialCommands {
     const f = layout.file;
     return {
-        sshKeygen: [
-            "ssh-keygen",
-            "-q",
-            "-t",
-            "ed25519",
-            "-N",
-            "",
-            "-f",
-            f("credentials/id_ed25519"),
-        ],
         caKey: [
             "openssl",
             "req",
@@ -330,10 +304,8 @@ export function credentialCommands(layout: Layout): CredentialCommands {
 // Files the 10001 service user must own (relative to the state directory).
 export const OWNED_BY_SERVICE = [
     "tls/server.key",
-    "credentials/id_ed25519",
     "credentials/token",
     "credentials/epoch",
-    "credentials/known_hosts",
     "backups",
 ] as const;
 
@@ -345,7 +317,7 @@ const CLEAN_EXTRAS = new Set([
     "state.json.next",
 ]);
 
-const SERVICES = ["postgres", "dokku", "controller", "worker", "router"] as const;
+const SERVICES = ["postgres", "controller", "worker", "router"] as const;
 
 export const DEPLOY_PROFILE: Profile = {
     stateDir: STATE_DIR,
@@ -363,7 +335,7 @@ export const DEPLOY_PROFILE: Profile = {
     portAdvice: (persisted) =>
         persisted
             ? "Run down, then up again with --port-base <n> to move."
-            : "Pass --port-base <n> to choose another range (offsets 0, 1, 2, 42 and 263).",
+            : "Pass --port-base <n> to choose another range (offsets 0 and 2).",
 };
 
 export const projectNameFor = (repoPath: string) =>
@@ -385,10 +357,7 @@ export interface UpOptions {
 
 const PORT_KEYS = {
     controller: "CONTROLLER_HOST_PORT",
-    http: "PREVIEW_HTTP_HOST_PORT",
     router: "ROUTER_DATA_HOST_PORT",
-    ssh: "DOKKU_SSH_HOST_PORT",
-    https: "PREVIEW_HTTPS_HOST_PORT",
 } as const;
 
 function portsFromEnv(env: Record<string, string>): Ports {
@@ -409,10 +378,7 @@ function portsFromEnv(env: Record<string, string>): Ports {
 // been initialised the files are in use, so a partial set is refused instead.
 const GENERATED = [
     "credentials/epoch",
-    "credentials/known_hosts",
     "credentials/token",
-    "credentials/id_ed25519",
-    "credentials/id_ed25519.pub",
     "tls/extensions",
     "tls/ca.key",
     "tls/ca.pem",
@@ -431,7 +397,6 @@ async function generateCredentials(c: Ctx): Promise<void> {
             "The credentials are incomplete but the router was already initialised; run down, then up again.",
         );
     }
-    await ensureDirectory(c, "dokku", 0o755);
     for (const name of ["backups", "tls", "credentials"]) await ensureDirectory(c, name, 0o700);
     for (const name of GENERATED) {
         try {
@@ -450,14 +415,12 @@ async function generateCredentials(c: Ctx): Promise<void> {
         }
     };
     await d.fs.writeFile(f("credentials/epoch"), "", 0o600, true);
-    await d.fs.writeFile(f("credentials/known_hosts"), "", 0o600, true);
     await d.fs.writeFile(
         f("credentials/token"),
         `${randomBytes(32).toString("hex")}\n`,
         0o600,
         true,
     );
-    await gen(cmds.sshKeygen, "Generating the worker's SSH key");
     await gen(cmds.caKey, "Generating the throwaway CA");
     await gen(cmds.serverCsr, "Generating the router key");
     await d.fs.writeFile(f("tls/extensions"), cmds.extensions, 0o600, true);
@@ -474,9 +437,6 @@ async function verifyCredentials(c: Ctx): Promise<void> {
     await checkOwnDirectory(c, "credentials", 0o700);
     const problems: string[] = [];
     for (const [name, secret] of [
-        ["credentials/id_ed25519", true],
-        ["credentials/id_ed25519.pub", false],
-        ["credentials/known_hosts", false],
         ["credentials/token", true],
         ["credentials/epoch", false],
         ["tls/ca.pem", false],
@@ -487,11 +447,9 @@ async function verifyCredentials(c: Ctx): Promise<void> {
         if (!stat || !stat.isFile) problems.push(`${name} is missing or not a file`);
         else if (secret && (stat.mode & 0o077) !== 0) problems.push(`${name} must be mode 600`);
     }
-    for (const name of ["dokku", "backups"]) {
-        const stat = await c.d.fs.stat(f(name));
-        if (!stat || stat.isSymlink || !stat.isDirectory) {
-            problems.push(`${name} is missing or not a real directory`);
-        }
+    const backups = await c.d.fs.stat(f("backups"));
+    if (!backups || backups.isSymlink || !backups.isDirectory) {
+        problems.push("backups is missing or not a real directory");
     }
     if (problems.length > 0) {
         throw new DeployError(`${problems.join("; ")}. Run down, then up again.`);
@@ -523,37 +481,9 @@ async function ownedByServiceUser(c: Ctx): Promise<void> {
     );
 }
 
-async function bootstrapDokkuAndRouter(c: Ctx): Promise<void> {
+async function bootstrapRouter(c: Ctx): Promise<void> {
     const { d, layout } = c;
     const f = layout.file;
-    must(
-        await compose(c, [
-            "exec",
-            "-T",
-            "dokku",
-            "dokku",
-            "network:set",
-            "--global",
-            "initial-network",
-            appsNetwork(c.project),
-        ]),
-        "Setting Dokku's initial network",
-    );
-    const key =
-        must(
-            await compose(c, ["exec", "-T", "dokku", "cat", "/etc/ssh/ssh_host_ed25519_key.pub"]),
-            "Reading Dokku's host key",
-        ).stdout?.trim() ?? "";
-    const hostKey = /ssh-ed25519 [A-Za-z0-9+/=]+/.exec(key)?.[0];
-    if (!hostKey) throw new DeployError("Unexpected Dokku host key.");
-    await d.fs.writeFile(f("credentials/known_hosts"), `dokku ${hostKey}\n`, 0o600);
-    const pub = await d.fs.readFile(f("credentials/id_ed25519.pub"));
-    if (!pub) throw new DeployError("The worker's public key is missing.");
-    await compose(c, ["exec", "-T", "dokku", "dokku", "ssh-keys:remove", "launchpad-worker"]);
-    must(
-        await compose(c, ["exec", "-T", "dokku", "dokku", "ssh-keys:add", "launchpad-worker"], pub),
-        "Registering the worker's key with Dokku",
-    );
     const token = await d.fs.readFile(f("credentials/token"));
     if (!token) throw new DeployError("The router token is missing.");
     const init = must(
@@ -657,12 +587,7 @@ export async function up(d: Deps, options: UpOptions = {}): Promise<Summary> {
     if (envText === null) {
         ports = portsFor(options.portBase ?? DEFAULT_PORT_BASE);
         await freePorts(c, ports, false);
-        const gid = parseSocketGid(
-            outOf(
-                must(await d.run(["stat", "-c", "%g", DOCKER_SOCKET]), "Reading the socket group"),
-            ),
-        );
-        const env = composeEnv(layout, project, ports, generateSecrets(), gid, d.version);
+        const env = composeEnv(layout, project, ports, generateSecrets(), d.version);
         const missing = missingVariables(env);
         if (missing.length > 0) throw new DeployError(`Missing settings: ${missing.join(", ")}.`);
         await d.fs.writeFile(layout.file("compose.env"), renderEnv(env), 0o600, true);
@@ -692,7 +617,7 @@ export async function up(d: Deps, options: UpOptions = {}): Promise<Summary> {
     }
     await verifyCredentials(c);
 
-    d.log("Building the five images (the slow part on a first run)...");
+    d.log("Building the four images (the slow part on a first run)...");
     must(
         await d.run([
             ...composePrefix(layout, project),
@@ -705,18 +630,14 @@ export async function up(d: Deps, options: UpOptions = {}): Promise<Summary> {
         "Building the images",
         `See: ${composeHint(layout, project, "--profile admin build")}`,
     );
-    d.log("Starting PostgreSQL and Dokku (Dokku's first start takes minutes)...");
-    must(
-        await compose(c, ["up", "-d", "--no-build", "postgres", "dokku"]),
-        "Starting PostgreSQL and Dokku",
-    );
+    d.log("Starting PostgreSQL...");
+    must(await compose(c, ["up", "-d", "--no-build", "postgres"]), "Starting PostgreSQL");
     await waitHealthy(c, "postgres", 7 * 60_000);
-    await waitHealthy(c, "dokku", 11 * 60_000);
 
     const epoch = await d.fs.stat(layout.file("credentials/epoch"));
     if (!epoch || epoch.size === 0) {
-        d.log("Pinning Dokku's host key, registering the worker's key, initialising the router...");
-        await bootstrapDokkuAndRouter(c);
+        d.log("Initialising the router...");
+        await bootstrapRouter(c);
     } else {
         // An earlier run may have stopped part-way through the chown: every entry must be ours to
         // the service user, not just the first one it reaches.
@@ -788,10 +709,9 @@ function printSummary(d: Deps, s: Summary): void {
     d.log("");
     d.log(`Project ${s.project} is up. Everything listens on 127.0.0.1 only:`);
     d.log(`  controller     http://127.0.0.1:${s.ports.controller}`);
-    d.log(`  Dokku HTTP     http://127.0.0.1:${s.ports.http}  (send a Host header, see the guide)`);
-    d.log(`  Dokku SSH      127.0.0.1:${s.ports.ssh}`);
-    d.log(`  Dokku HTTPS    127.0.0.1:${s.ports.https}`);
-    d.log(`  router (data)  127.0.0.1:${s.ports.router}`);
+    d.log(
+        `  router (data)  http://127.0.0.1:${s.ports.router}  (send a Host header, see the guide)`,
+    );
     d.log(`CLI profile: ${s.profile}; organization ${s.organization}, project ${s.projectSlug}.`);
     d.log("Next: deploy examples/hello with the launchpad CLI (docs/local-deploy.md).");
     d.log(`To stop without deleting: ${s.stopHint}. To remove everything: down.`);
@@ -834,9 +754,7 @@ export async function status(d: Deps, options: UpOptions = {}): Promise<void> {
         }
         d.log(`  ${service.padEnd(11)} ${health}`);
     }
-    d.log(
-        `Ports (127.0.0.1): controller ${ports.controller}, Dokku HTTP ${ports.http}, SSH ${ports.ssh}`,
-    );
+    d.log(`Ports (127.0.0.1): controller ${ports.controller}, router ${ports.router}`);
     d.log(`CLI profile: ${PROFILE}`);
     const query = await compose(c, DB_QUERY);
     const dbState = classifyDbQuery(query);
@@ -894,7 +812,7 @@ export const OPTIONS: Opt[] = [
     {
         flag: "--port-base",
         arg: "n",
-        help: `first of the five host ports (default ${DEFAULT_PORT_BASE}; offsets 0, 1, 2, 42, 263; up only)`,
+        help: `first of the two host ports (default ${DEFAULT_PORT_BASE}; offsets 0 and 2; up only)`,
     },
     {
         flag: "--new-key",
@@ -915,8 +833,8 @@ Usage: omni -i run local:deploy -a "options=<command> [flags]"
 
 ${optionHelp(OPTIONS, 20)}
 
-This mounts the host Docker socket into the worker and Dokku, which is root-equivalent on this
-machine. Secrets stay in ${STATE_DIR}/ (mode 700, git-ignored) and are never printed.
+No service in docker-compose.yaml mounts the host Docker socket by default. Secrets stay in
+${STATE_DIR}/ (mode 700, git-ignored) and are never printed.
 `;
 
 export interface Parsed {

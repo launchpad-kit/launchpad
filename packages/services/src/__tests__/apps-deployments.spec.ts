@@ -691,7 +691,7 @@ describe("creating a deployment", () => {
         expect(days).toBeLessThan(7.1);
         const reservations = await sql<{ n: number }>`
             select (select count(*) from hostname_reservation where owner_id = ${deployment.id})
-                 + (select count(*) from dokku_name_reservation where owner_id = ${deployment.id}) as n`.execute(
+                 + (select count(*) from app_name_reservation where owner_id = ${deployment.id}) as n`.execute(
             testDb.db,
         );
         expect(Number(reservations.rows[0]!.n)).toBe(2);
@@ -1359,7 +1359,7 @@ describe("deployment deletion", () => {
         ).toEqual({ released_at: null });
         expect(
             await testDb.db
-                .selectFrom("dokku_name_reservation")
+                .selectFrom("app_name_reservation")
                 .select("released_at")
                 .where("app_name", "=", row.app_name)
                 .executeTakeFirstOrThrow(),

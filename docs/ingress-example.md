@@ -26,8 +26,8 @@ Pass the CA to the test client using `--cacert`; do not install it globally.
 Export these settings in the disposable guest. Replace the preview and alias
 examples with the actual fixture hostnames. The example uses the Compose
 loopback ports by default; if the fixture uses different ports, set
-`FIXTURE_CONTROLLER_UPSTREAM`, `FIXTURE_DOKKU_UPSTREAM` and
-`FIXTURE_ROUTER_UPSTREAM` to the respective loopback addresses.
+`FIXTURE_CONTROLLER_UPSTREAM` and `FIXTURE_ROUTER_UPSTREAM` to the respective
+loopback addresses (the router data plane serves both deployment previews and aliases).
 
 ```sh
 export FIXTURE_MANAGEMENT_HOST=control.example.net

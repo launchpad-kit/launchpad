@@ -820,7 +820,7 @@ fi
         );
         // The writer-seen file no longer matters: the attestation is what clears, and it is required.
         await expect(clearDeploymentRecovery(target.db, options.dataDir, false)).rejects.toThrow(
-            /i-have-checked-the-dokku-host/,
+            /i-have-checked-the-host/,
         );
         await clearDeploymentRecovery(target.db, options.dataDir, true);
         await assertModelMutationsReady(target.db, options.dataDir);
@@ -881,7 +881,7 @@ describe("checkRestore", () => {
                     })
                     .execute();
                 await trx
-                    .insertInto("dokku_name_reservation")
+                    .insertInto("app_name_reservation")
                     .values({
                         app_name: app,
                         owner_kind: "deployment",

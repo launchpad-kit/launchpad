@@ -164,12 +164,12 @@ export async function aliasScenario(options: {
                 throw new Error(`Fixture deployment ended ${row.status}.`);
             return row.status === "succeeded";
         });
-        await probe("PREVIEW_HTTP_HOST_PORT", deployment.hostname, deployment.id);
+        await probe("ROUTER_DATA_HOST_PORT", deployment.hostname, deployment.id);
         return deployment;
     };
     const a = await deploy();
     const b = await deploy();
-    await record("Two immutable deployments served by Dokku");
+    await record("Two immutable deployments served by the router");
     const alias = await api<{ id: string; hostname: string }>(
         "POST",
         `/apps/${app.id}/aliases`,

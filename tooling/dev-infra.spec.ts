@@ -17,10 +17,8 @@ import {
     destroy,
     down,
     HELP,
-    knownHostsLine,
     layoutFor,
     logsArgs,
-    nginxBaseImage,
     OPTIONS,
     parseArgs,
     PORT_DEFAULTS,
@@ -35,7 +33,7 @@ import {
     type Deps,
     type Preset,
 } from "./dev-infra";
-import { appsNetwork, classifyDbQuery, DeployError, parseEnv } from "./local-docker";
+import { classifyDbQuery, DeployError, parseEnv } from "./local-docker";
 
 let host: DevHost;
 let project: string;
@@ -65,7 +63,7 @@ describe("arguments", () => {
             preset: "deploy",
             aliases: false,
         });
-        expect(parseArgs(["logs", "--service", "dokku"])).toMatchObject({ service: "dokku" });
+        expect(parseArgs(["logs", "--service", "router"])).toMatchObject({ service: "router" });
         expect(parseArgs(["--help"]).help).toBe(true);
         expect(parseArgs(["up", "--project", "launchpad-dev-x1"]).project).toBe("launchpad-dev-x1");
         for (const command of COMMANDS) expect(HELP).toContain(command);
@@ -80,7 +78,7 @@ describe("arguments", () => {
         expect(() => parseArgs(["up", "--preset", "x"])).toThrow(/--preset/);
         expect(() => parseArgs(["up", "--aliases", "on"])).toThrow(/--preset deploy/);
         expect(() => parseArgs(["down", "--preset", "deploy"])).toThrow(/only apply to up/);
-        expect(() => parseArgs(["up", "--service", "dokku"])).toThrow(/only applies to logs/);
+        expect(() => parseArgs(["up", "--service", "router"])).toThrow(/only applies to logs/);
         expect(() => parseArgs(["logs", "--service", "nope"])).toThrow(/--service/);
         expect(() => parseArgs(["up", "--new-key"])).toThrow(/only applies to seed/);
     });
@@ -94,16 +92,14 @@ describe("planning", () => {
             adminer: 38080,
             smtp: 31025,
             mailpit: 38025,
-            ssh: 33222,
-            http: 33181,
             routerData: 33182,
             routerControl: 33183,
         });
         expect(portsFrom({ DEV_POSTGRES_PORT: "40000" }).postgres).toBe(40000);
         expect(() => portsFrom({ DEV_POSTGRES_PORT: "80" })).toThrow(/DEV_POSTGRES_PORT/);
         expect(() => portsFrom({ DEV_POSTGRES_PORT: "x" })).toThrow(/whole number/);
-        expect(() => portsFrom({ DEV_POSTGRES_PORT: "33181" })).toThrow(
-            /DEV_POSTGRES_PORT and DEV_DOKKU_HTTP_PORT/,
+        expect(() => portsFrom({ DEV_POSTGRES_PORT: "33182" })).toThrow(
+            /DEV_POSTGRES_PORT and DEV_ROUTER_DATA_PORT/,
         );
         for (const reserved of ["3000", "5432", "55432", "32180", "32443"]) {
             expect(() => portsFrom({ DEV_POSTGRES_PORT: reserved })).toThrow(/reserved/);
@@ -115,16 +111,9 @@ describe("planning", () => {
         expect(project).toMatch(/^launchpad-dev-[0-9a-f]{8}$/);
         expect(projectNameFor("/a")).not.toBe(projectNameFor("/b"));
         expect(projectImages(project)).toEqual({
-            dokku: `${project}/dokku:local`,
             router: `${project}/router:local`,
         });
         expect(DEV_PROFILE.composeFiles(layoutFor(host.repo))).toEqual(["-f", DEV_COMPOSE_FILE]);
-    });
-
-    it("writes known_hosts the way the worker looks a non-default port up", () => {
-        expect(knownHostsLine(33222, "ssh-ed25519 AAAA")).toBe(
-            "[127.0.0.1]:33222 ssh-ed25519 AAAA\n",
-        );
     });
 
     it("renders a compose.env that satisfies the Compose file", () => {
@@ -137,8 +126,6 @@ describe("planning", () => {
             "1",
         );
         expect(env.DEV_PROJECT).toBe(project);
-        expect(env.LAUNCHPAD_APPS_NETWORK).toBe(appsNetwork(project));
-        expect(env.DOKKU_DATA_DIR).toBe(`${host.repo}/.dev-infra/dokku`);
         expect(env.DEV_ROUTER_CONTROL_PORT).toBe("33183");
     });
 });
@@ -169,7 +156,6 @@ describe("generated app settings against the real parsers", () => {
         "LAUNCHPAD_BASE_URL",
         "LAUNCHPAD_ALIAS_INSTANCE_ID",
         "LAUNCHPAD_ALIAS_CONTROL_URL",
-        "LAUNCHPAD_APPS_PROXY_URL",
         "LAUNCHPAD_ALIAS_PROBE_URL",
         "LAUNCHPAD_ALIAS_CONTROL_TOKEN_FILE",
         "LAUNCHPAD_ALIAS_ROUTER_EPOCH_FILE",
@@ -242,12 +228,12 @@ describe("generated app settings against the real parsers", () => {
         expect(text).not.toContain("pw@127.0.0.1:35432/launchpad\n\n");
     });
 
-    it("uses absolute paths and the pinned base image", () => {
+    it("uses absolute paths for data and router credentials", () => {
         const { worker } = render("deploy", true);
-        expect(worker!.DOKKU_SSH_KEY_PATH).toBe(`${host.repo}/.dev-infra/credentials/id_ed25519`);
         expect(worker!.LAUNCHPAD_DATA_DIR).toBe(`${host.repo}/.dev-infra/data`);
-        expect(worker!.LAUNCHPAD_BASE_IMAGE).toBe(nginxBaseImage());
-        expect(worker!.DOKKU_SSH_PORT).toBe("33222");
+        expect(worker!.LAUNCHPAD_ALIAS_CONTROL_TOKEN_FILE).toBe(
+            `${host.repo}/.dev-infra/credentials/token`,
+        );
     });
 
     it("chooses the key scopes from the controller settings", () => {
@@ -262,10 +248,8 @@ describe("up", () => {
         const summary = await up(deps());
         expect(summary.preset).toBe("app");
         const order = [
-            "compose build --builder default dokku router",
-            "compose up -d --no-build postgres mailpit dokku",
-            "network:set --global initial-network",
-            "ssh-keys:add launchpad-worker",
+            "compose build --builder default router",
+            "compose up -d --no-build postgres mailpit",
             "compose run --rm --no-deps --pull never -T router init --token-stdin",
             "compose up -d --no-build",
         ];
@@ -275,19 +259,15 @@ describe("up", () => {
             expect(at).toBeGreaterThanOrEqual(from);
             from = at + 1;
         }
-        expect(host.text(`${host.dir}/credentials/known_hosts`)).toBe(
-            "[127.0.0.1]:33222 ssh-ed25519 AAAADOKKUHOSTKEY\n",
-        );
         expect(host.text(`${host.dir}/credentials/epoch`)).toBe(
             "d9a4ff5b-d607-41ac-84aa-b0d64c4c4cba\n",
         );
         expect(host.text(`${host.dir}/env/controller.env`)).toContain("LAUNCHPAD_DEPLOYMENTS=off");
         expect(host.text(`${host.dir}/env/worker.env`)).toBeNull();
         expect(host.children(host.dir)).toEqual(
-            ["compose.env", "credentials", "data", "dokku", "env", "state.json"].sort(),
+            ["compose.env", "credentials", "data", "env", "state.json"].sort(),
         );
         expect(host.nodes.get(`${host.dir}/env/controller.env`)).toMatchObject({ mode: 0o600 });
-        expect(host.nodes.get(`${host.dir}/dokku`)).toMatchObject({ mode: 0o755 });
         expect(host.nodes.get(host.dir)).toMatchObject({ mode: 0o700 });
         // The app's own settings are never written.
         expect(host.files(host.repo).some((f) => f.includes(".env.local"))).toBe(false);
@@ -308,7 +288,7 @@ describe("up", () => {
         expect(summary.workerEnv).toBe(`${host.dir}/env/worker.env`);
         const worker = host.text(`${host.dir}/env/worker.env`)!;
         expect(worker).toContain("LAUNCHPAD_ALIASES=off");
-        expect(worker).toContain("DOKKU_SSH_PORT=33222");
+        expect(worker).toContain("LAUNCHPAD_ALIAS_CONTROL_URL=http://127.0.0.1:33183");
         const compose = parseEnv(host.text(`${host.dir}/compose.env`)!);
         const secrets = [
             compose.POSTGRES_PASSWORD!,
@@ -393,11 +373,11 @@ describe("up", () => {
 
     it("upgrades a record missing more than one port key", async () => {
         await up(deps());
-        const recorded = stripPorts("DEV_ADMINER_PORT", "DEV_DOKKU_SSH_PORT");
+        const recorded = stripPorts("DEV_ADMINER_PORT", "DEV_ROUTER_DATA_PORT");
         await up(deps());
         const after = parseEnv(host.text(`${host.dir}/compose.env`)!);
         expect(after.DEV_ADMINER_PORT).toBe("38080");
-        expect(after.DEV_DOKKU_SSH_PORT).toBe("33222");
+        expect(after.DEV_ROUTER_DATA_PORT).toBe("33182");
         expect(after.POSTGRES_PASSWORD).toBe(recorded.POSTGRES_PASSWORD!);
     });
 
@@ -564,37 +544,23 @@ describe("up", () => {
 });
 
 describe("down", () => {
-    it("stops the services and the site containers and keeps everything else", async () => {
+    it("stops the services and keeps everything else", async () => {
         await up(deps());
-        host.deploySite(project, site);
         host.calls.length = 0;
         host.events.length = 0;
         const before = host.snapshot();
         await down(deps());
-        expect(has("stop --time 30 lp-abcdefghij.web.1")).toHaveLength(1);
         expect(has("compose stop")).toHaveLength(1);
         expect(host.snapshot()).toEqual(before);
         expect(host.containers.every((c) => c.state === "exited")).toBe(true);
         expect(host.nodes.has(`${host.dir}/credentials/token`)).toBe(true);
         expect(host.nodes.has(`${host.dir}/compose.env`)).toBe(true);
-        expect(host.logs.join("\n")).toContain("Stopped 1 site container");
         // up starts it all again without bootstrapping.
         host.calls.length = 0;
         host.events.length = 0;
         await up(deps());
         expect(has("router init")).toEqual([]);
         expect(host.projectContainers(project).every((c) => c.state === "running")).toBe(true);
-    });
-
-    it("does not stop a container that only looks like a site", async () => {
-        await up(deps());
-        host.deploySite(project, site);
-        const impostor = host.add("lp-zzzzzzzzzz.web.1", "", "web", {
-            labels: { "com.dokku.app-name": "something-else" },
-        });
-        host.networks.get(appsNetwork(project))!.members.push(impostor.name);
-        await down(deps());
-        expect(impostor.state).toBe("running");
     });
 
     it("says so when there is nothing here", async () => {
@@ -608,7 +574,6 @@ describe("destroy", () => {
         host.add("cloudflare-connector", "", "", { labels: {} });
         host.add("launchpad-test-db", "", "", { labels: {} });
         host.images.set("cloudflare/cloudflared:latest", "aaaaaaaaaaaa");
-        host.images.set("launchpad/dokku:0.38.34", "bbbbbbbbbbbb");
         host.volumes.set("their-volume", "someone-else");
         host.networks.set("their-network", { project: "someone-else", members: [] });
         return host.snapshot();
@@ -617,32 +582,26 @@ describe("destroy", () => {
     it("removes everything it created and nothing else, after a down", async () => {
         const mine = protectedThings();
         await up(deps());
-        host.deploySite(project, site);
         await down(deps());
         await destroy(deps());
         expect(host.snapshot()).toEqual(mine);
         expect(host.nodes.has(host.dir)).toBe(false);
-        // Dokku was started again to destroy the site, then everything was removed.
-        expect(has("apps:destroy lp-abcdefghij --force")).toHaveLength(1);
-        expect(has("image rm launchpad/site:")).toHaveLength(1);
     });
 
-    it("removes a running stack with a site, in the planned order", async () => {
+    it("removes a running stack in the planned order", async () => {
         const mine = protectedThings();
         await up(deps());
-        host.deploySite(project, site);
         host.events.length = 0;
         await destroy(deps());
         expect(host.snapshot()).toEqual(mine);
         expect(host.nodes.has(host.dir)).toBe(false);
         const at = (needle: string) => host.events.findIndex((e) => e.includes(needle));
-        expect(at("apps:destroy")).toBeGreaterThan(-1);
-        expect(at("apps:destroy")).toBeLessThan(at("compose down --volumes"));
+        expect(at("compose down --volumes")).toBeGreaterThan(-1);
         expect(at("compose down --volumes")).toBeLessThan(at("--entrypoint rm"));
-        expect(at("--entrypoint rm")).toBeLessThan(at(`image rm ${project}/dokku:local`));
+        expect(at("--entrypoint rm")).toBeLessThan(at(`image rm ${project}/router:local`));
     });
 
-    it("removes the root-owned children by exact name with the pinned helper", async () => {
+    it("removes the state children by exact name with the pinned helper", async () => {
         await up(deps());
         await destroy(deps());
         const helper = host.calls.find((a) => a.includes("--entrypoint"))!;
@@ -650,7 +609,6 @@ describe("destroy", () => {
             "rm",
             PG_IMAGE,
             "-rf",
-            "/state/dokku",
             "/state/credentials",
             "/state/data",
             "/state/env",
@@ -669,7 +627,7 @@ describe("destroy", () => {
     });
 
     it("refuses a project that has resources but no record, and a foreign directory", async () => {
-        host.add("x", project, "dokku");
+        host.add("x", project, "router");
         expect(await fails(destroy(deps()))).toContain("does not exist");
         host.containers = [];
         host.addDir(host.dir, 0o700);
@@ -708,23 +666,9 @@ describe("refusals remove nothing", () => {
         const message = await fails(destroy(deps()));
         expect(message).toContain("unreadable");
         expect(message).toContain("docker rm -f");
-        expect(message).toContain("sudo rm -rf");
         expect(host.snapshot()).toEqual(before);
         expect(host.nodes.has(`${host.dir}/credentials/token`)).toBe(true);
         expect(has("compose stop")).toEqual([]);
-    });
-
-    it("starts a stopped Dokku through the hook before destroying", async () => {
-        await up(deps());
-        host.deploySite(project, site);
-        await down(deps());
-        host.events.length = 0;
-        await destroy(deps());
-        const start = host.events.findIndex((e) => e.includes("up -d --no-build postgres dokku"));
-        expect(start).toBeGreaterThan(-1);
-        expect(start).toBeLessThan(host.events.findIndex((e) => e.includes("apps:destroy")));
-        expect(start).toBeLessThan(host.events.findIndex((e) => e.includes("compose down")));
-        expect(host.nodes.has(host.dir)).toBe(false);
     });
 
     it("refuses down with a missing compose.env and removes nothing", async () => {
@@ -743,11 +687,6 @@ describe("refusals remove nothing", () => {
 });
 
 describe("review findings", () => {
-    const failing = (match: (a: string[]) => boolean) =>
-        host.failures.push((args) =>
-            match(args) ? { code: 1, output: "boom", stdout: "" } : undefined,
-        );
-
     it("reuses the recorded project on a plain up", async () => {
         await up(deps(), { project: "launchpad-dev-custom" });
         await up(deps());
@@ -757,47 +696,12 @@ describe("review findings", () => {
         );
     });
 
-    it("regenerates a key pair whose public half is missing, before the router exists", async () => {
+    it("regenerates credentials when token is missing before the router exists", async () => {
         await up(deps());
-        host.nodes.delete(`${host.dir}/credentials/id_ed25519.pub`);
+        host.nodes.delete(`${host.dir}/credentials/token`);
         host.addFile(`${host.dir}/credentials/epoch`, "", 0o600);
         await up(deps());
-        expect(host.nodes.has(`${host.dir}/credentials/id_ed25519.pub`)).toBe(true);
-    });
-
-    it("stops nothing when the network members cannot be listed", async () => {
-        await up(deps());
-        host.deploySite(project, site);
-        failing(
-            (a) =>
-                a.includes("network") &&
-                a.includes("inspect") &&
-                a.some((x) => x.includes("Containers")),
-        );
-        expect(await fails(down(deps()))).toContain("Listing the members");
-        expect(has("compose stop")).toEqual([]);
-        expect(host.containers.every((c) => c.state === "running")).toBe(true);
-    });
-
-    it("does not stop when the Dokku container cannot be looked up", async () => {
-        await up(deps());
-        failing((a) => a.includes("ps") && a.includes("{{.ID}}"));
-        expect(await fails(down(deps()))).toContain("Looking for the Dokku container");
-        expect(has("compose stop")).toEqual([]);
-    });
-
-    it("removes no site container whose project label cannot be read", async () => {
-        await up(deps());
-        host.deploySite(project, site);
-        failing(
-            (a) =>
-                a.includes("inspect") &&
-                a.some((x) => x.includes("com.docker.compose.project")) &&
-                a.at(-1)!.length === 64,
-        );
-        expect(await fails(destroy(deps()))).toContain("project label");
-        expect(has("rm -f")).toEqual([]);
-        expect(host.nodes.has(`${host.dir}/state.json`)).toBe(true);
+        expect(host.nodes.has(`${host.dir}/credentials/token`)).toBe(true);
     });
 
     it("refuses a record-less directory when the project image exists", async () => {
@@ -810,33 +714,12 @@ describe("review findings", () => {
 
     it("checks compose.env before removing anything in destroy", async () => {
         await up(deps());
-        host.deploySite(project, site);
         host.nodes.delete(`${host.dir}/compose.env`);
         const before = host.snapshot();
         const message = await fails(destroy(deps()));
         expect(message).toContain("compose.env is missing");
         expect(message).toContain("docker rm -f");
-        expect(message).toContain("sudo rm -rf");
         expect(host.snapshot()).toEqual(before);
-        expect(has("apps:destroy")).toEqual([]);
-    });
-
-    it("removes the site image found only by the second discovery", async () => {
-        await up(deps());
-        host.deploySite(project, site, { inDb: false });
-        let psqlCalls = 0;
-        host.failures.push((args) => {
-            if (args.includes("psql") && ++psqlCalls === 1)
-                return { code: 1, output: "down", stdout: "" };
-            if (args.includes("psql") && psqlCalls >= 2) {
-                host.deployments = [site];
-            }
-            return undefined;
-        });
-        host.deployments = [];
-        await destroy(deps());
-        expect([...host.images.keys()].some((k) => k.startsWith("launchpad/site:"))).toBe(false);
-        expect(host.nodes.has(host.dir)).toBe(false);
     });
 });
 
@@ -851,11 +734,11 @@ describe("status and logs", () => {
 
     it("reports health, ports and the recorded sites", async () => {
         await up(deps());
-        host.deploySite(project, site);
+        host.deployments = [site];
         host.logs.length = 0;
         await status(deps());
         const text = host.logs.join("\n");
-        for (const service of ["postgres", "adminer", "mailpit", "dokku", "router"]) {
+        for (const service of ["postgres", "adminer", "mailpit", "router"]) {
             expect(text).toContain(service);
         }
         expect(text).toContain("running healthy");

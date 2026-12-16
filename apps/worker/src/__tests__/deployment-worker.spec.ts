@@ -316,7 +316,7 @@ it("deletes a finished deployment through the real store and keeps its names res
     ).toMatchObject({ desired_state: "deleted", deleted_at: expect.any(Date) });
     expect(
         await db
-            .selectFrom("dokku_name_reservation")
+            .selectFrom("app_name_reservation")
             .select("released_at")
             .where("app_name", "=", appName)
             .executeTakeFirstOrThrow(),
