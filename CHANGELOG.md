@@ -3,6 +3,18 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.3] - 2026-12-16
+
+#### Bug Fixes
+- (**tooling**) remove the scratch directories tests create (#149) - (e520332) - Clarence Delmacio Manuel
+- (**generator**) emit direct dist exports for published ts-package scaffolds (#163) - (27ba2c6) - Clarence Delmacio Manuel
+
+#### Features
+- (**release**) migrate release automation from Cocogitto to Hatsu (#150) - (781e6a3) - Clarence Delmacio Manuel
+- add multi-runtime core, BlobStore, static runtime, and remove Dokku (#156) - (ca1ed2a) - Clarence Delmacio Manuel
+- add workerd runtime, multi-unit routing, and encrypted env/secrets (#157) - (cd966dd) - Clarence Delmacio Manuel
+- add container runtime with direct Engine API and scale-to-zero (#158) - (050e8d0) - Clarence Delmacio Manuel
+- add opt-in scheduled retention expiry and artifact GC for expired deployments (#159) - (a77d87f) - Clarence Delmacio Manuel
 
 ## core-v0.1.0-rc.2 - 2026-11-29
 
