@@ -47,19 +47,23 @@
     },
     {% endif %}
     {% if inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or (inputs.package_type == 'script' and inputs.script_can_be_used_as_lib) %}
+    {% if inputs.published %}
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.mjs",
+            "default": "./dist/index.mjs"
+        }
+    },
+    {% else %}
     "exports": {
         ".": {
             "types": "./src/index.ts",
-            "import": {
-                "development": "./src/index.ts",
-                "default": "./src/index.ts"
-            },
-            "require": {
-                "development": "./src/index.ts",
-                "default": "./src/index.ts"
-            }
+            "import": "./src/index.ts",
+            "default": "./src/index.ts"
         }
     },
+    {% endif %}
     {% endif %}
     {% if inputs.published %}
     "publishConfig": {
