@@ -86,7 +86,7 @@ export function buildArgsFor(
     if (image.target) args.push("--target", image.target);
     if (image.platforms?.length) args.push("--platform", image.platforms.join(","));
     for (const arg of image.buildArgs ?? []) args.push("--build-arg", arg);
-    if (options.attest) args.push("--provenance=mode=max", "--sbom");
+    if (options.attest) args.push("--provenance=mode=max", "--sbom=true");
     args.push(image.context);
     return args;
 }
