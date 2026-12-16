@@ -17,7 +17,7 @@ launchpad org list | use <slug-or-id>
 launchpad projects list
 launchpad artifact upload <project-id> <archive-or-directory> [--directory]
 launchpad app list | create <project-id> <slug>
-launchpad app deploy <app-id> --artifact <id> [--spa] [--ttl <duration>]
+launchpad app deploy <app-id> --artifact <id> [--spa] [--ttl <duration>] [--runtime <static|workerd|container> [--unit <name>] ...] [--units-file <path>]
 launchpad app deployments <app-id> | shutdown <app-id> --confirm
 launchpad deployment get <id> | events <id> [--after <sequence>] | delete <id> --confirm
 launchpad alias list <app-id> | create <app-id> <slug> | operations <id>

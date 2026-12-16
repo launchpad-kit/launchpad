@@ -9,8 +9,120 @@ import {
     workspaceContext,
     type Context,
 } from "@launchpad-kit/client-core";
-import { lstat, realpath } from "node:fs/promises";
+import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
+
+const UNIT_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const COMPAT_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const HEALTH_PATH = /^\/[^\s?#]*$/;
+const MAX_UNITS_FILE_BYTES = 1024 * 1024;
+
+type UnitInput =
+    | { runtime: "static"; artifactId?: string; spa?: boolean }
+    | { runtime: "workerd"; artifactId: string; entrypoint?: string; compatibilityDate?: string }
+    | {
+          runtime: "container";
+          image: string;
+          port?: number;
+          scale?: "zero" | "always";
+          idleTimeoutMs?: number;
+          healthPath?: string;
+          memoryMb?: number;
+          cpus?: number;
+      };
+
+function parseIntOption(name: string, raw: string, min: number, max: number): number {
+    if (!/^\d+$/.test(raw)) {
+        throw new ClientCoreError(
+            "bad-input",
+            `${name} must be an integer between ${min} and ${max}.`,
+        );
+    }
+    const n = Number(raw);
+    if (!Number.isSafeInteger(n) || n < min || n > max) {
+        throw new ClientCoreError(
+            "bad-input",
+            `${name} must be an integer between ${min} and ${max}.`,
+        );
+    }
+    return n;
+}
+
+function parseFloatOption(name: string, raw: string, min: number, max: number): number {
+    const n = Number(raw);
+    if (!raw.trim() || !Number.isFinite(n) || n < min || n > max) {
+        throw new ClientCoreError(
+            "bad-input",
+            `${name} must be a number between ${min} and ${max}.`,
+        );
+    }
+    return n;
+}
+
+async function loadUnitsFile(
+    workingDir: string,
+    filePath: string,
+    storeDirectory: string,
+): Promise<Record<string, UnitInput>> {
+    const resolved = path.resolve(workingDir, filePath);
+    let info;
+    try {
+        info = await lstat(resolved);
+    } catch {
+        throw new ClientCoreError("bad-input", `Units file not found: ${filePath}`);
+    }
+    if (info.isSymbolicLink() || !info.isFile()) {
+        throw new ClientCoreError("bad-input", "Units file must be a regular file, not a symlink.");
+    }
+    if (info.size > MAX_UNITS_FILE_BYTES) {
+        throw new ClientCoreError("bad-input", "Units file exceeds the 1 MiB size limit.");
+    }
+    const real = await realpath(resolved);
+    const store = await realpath(storeDirectory).catch(() => storeDirectory);
+    checkLocation(real, [store, "/proc", "/sys"]);
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(await readFile(real, "utf8"));
+    } catch {
+        throw new ClientCoreError("bad-input", "Units file must contain valid JSON.");
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new ClientCoreError("bad-input", "Units file must be a JSON object.");
+    }
+    const root = parsed as Record<string, unknown>;
+    const rawUnits =
+        "units" in root &&
+        root.units &&
+        typeof root.units === "object" &&
+        !Array.isArray(root.units)
+            ? (root.units as Record<string, unknown>)
+            : root;
+    const entries = Object.entries(rawUnits);
+    if (entries.length < 1 || entries.length > 16) {
+        throw new ClientCoreError(
+            "bad-input",
+            "units must define between 1 and 16 named runtime units.",
+        );
+    }
+    const units: Record<string, UnitInput> = {};
+    for (const [name, spec] of entries) {
+        if (!UNIT_NAME.test(name)) {
+            throw new ClientCoreError("bad-input", `Invalid unit name "${name}".`);
+        }
+        if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+            throw new ClientCoreError("bad-input", `Unit "${name}" must be a JSON object.`);
+        }
+        const runtime = (spec as Record<string, unknown>).runtime;
+        if (runtime !== "static" && runtime !== "workerd" && runtime !== "container") {
+            throw new ClientCoreError(
+                "bad-input",
+                `Unit "${name}" runtime must be static, workerd, or container.`,
+            );
+        }
+        units[name] = spec as UnitInput;
+    }
+    return units;
+}
 
 export function addAppCommands(
     program: Command<any, any, any>,
@@ -36,17 +148,173 @@ export function addAppCommands(
         show(await client.apps.create(organizationId, projectId, { slug }));
     });
     app.command("deploy <app-id>")
-        .description("Deploy an uploaded archive to its own URL. Never promotes.")
+        .description("Deploy an uploaded archive or runtime unit(s) to a new URL. Never promotes.")
         .requiredOption("--artifact <id>", "uploaded artifact ID")
         .option("--spa", "enable single-page application fallback")
         .option("--ttl <duration>", "retention deadline, such as 7d")
+        .option("--runtime <kind>", "runtime for a single unit: static, workerd, or container")
+        .option("--unit <name>", "unit name when --runtime is set (default web)")
+        .option("--units-file <path>", "JSON file defining 1-16 named runtime units")
+        .option("--entrypoint <file>", "workerd entrypoint file (with --runtime workerd)")
+        .option(
+            "--compatibility-date <date>",
+            "workerd compatibility date YYYY-MM-DD (with --runtime workerd)",
+        )
+        .option("--image <ref>", "container image reference (required with --runtime container)")
+        .option("--port <number>", "container listening port 1-65535 (with --runtime container)")
+        .option("--scale <mode>", "container scale mode: zero or always (with --runtime container)")
+        .option("--idle-timeout-ms <ms>", "container idle timeout in ms (with --runtime container)")
+        .option("--health-path <path>", "container health check path (with --runtime container)")
+        .option("--memory-mb <mb>", "container memory limit in MiB (with --runtime container)")
+        .option("--cpus <number>", "container CPU limit (with --runtime container)")
         .action(async (appId, options, command) => {
+            const hasWorkerdOpts =
+                options.entrypoint !== undefined || options.compatibilityDate !== undefined;
+            const hasContainerOpts =
+                options.image !== undefined ||
+                options.port !== undefined ||
+                options.scale !== undefined ||
+                options.idleTimeoutMs !== undefined ||
+                options.healthPath !== undefined ||
+                options.memoryMb !== undefined ||
+                options.cpus !== undefined;
+
+            if (
+                options.unitsFile &&
+                (options.runtime || options.unit || hasWorkerdOpts || hasContainerOpts)
+            ) {
+                throw new ClientCoreError(
+                    "bad-input",
+                    "--units-file cannot be combined with --runtime, --unit, or runtime-specific flags.",
+                );
+            }
+            if (options.unit && !options.runtime) {
+                throw new ClientCoreError("bad-input", "--unit requires --runtime.");
+            }
+            if (hasWorkerdOpts && options.runtime !== "workerd") {
+                throw new ClientCoreError(
+                    "bad-input",
+                    "--entrypoint and --compatibility-date require --runtime workerd.",
+                );
+            }
+            if (hasContainerOpts && options.runtime !== "container") {
+                throw new ClientCoreError(
+                    "bad-input",
+                    "Container options (--image, --port, --scale, --idle-timeout-ms, --health-path, --memory-mb, --cpus) require --runtime container.",
+                );
+            }
+
+            let units: Record<string, UnitInput> | undefined;
+            if (options.unitsFile) {
+                units = await loadUnitsFile(workingDir, options.unitsFile, context.store.directory);
+            } else if (options.runtime) {
+                const unitName = options.unit ?? "web";
+                if (!UNIT_NAME.test(unitName)) {
+                    throw new ClientCoreError("bad-input", `Invalid unit name "${unitName}".`);
+                }
+                if (options.runtime === "static") {
+                    units = {
+                        [unitName]: {
+                            runtime: "static",
+                            artifactId: options.artifact,
+                            spa: options.spa ?? false,
+                        },
+                    };
+                } else if (options.runtime === "workerd") {
+                    if (
+                        options.compatibilityDate !== undefined &&
+                        !COMPAT_DATE.test(options.compatibilityDate)
+                    ) {
+                        throw new ClientCoreError(
+                            "bad-input",
+                            "--compatibility-date must be YYYY-MM-DD.",
+                        );
+                    }
+                    units = {
+                        [unitName]: {
+                            runtime: "workerd",
+                            artifactId: options.artifact,
+                            ...(options.entrypoint !== undefined
+                                ? { entrypoint: options.entrypoint }
+                                : {}),
+                            ...(options.compatibilityDate !== undefined
+                                ? { compatibilityDate: options.compatibilityDate }
+                                : {}),
+                        },
+                    };
+                } else if (options.runtime === "container") {
+                    if (!options.image?.trim()) {
+                        throw new ClientCoreError(
+                            "bad-input",
+                            "--image is required with --runtime container.",
+                        );
+                    }
+                    if (
+                        options.scale !== undefined &&
+                        options.scale !== "zero" &&
+                        options.scale !== "always"
+                    ) {
+                        throw new ClientCoreError("bad-input", "--scale must be zero or always.");
+                    }
+                    if (options.healthPath !== undefined && !HEALTH_PATH.test(options.healthPath)) {
+                        throw new ClientCoreError(
+                            "bad-input",
+                            "--health-path must start with / and contain no spaces, query, or fragment.",
+                        );
+                    }
+                    units = {
+                        [unitName]: {
+                            runtime: "container",
+                            image: options.image.trim(),
+                            ...(options.port !== undefined
+                                ? { port: parseIntOption("--port", options.port, 1, 65_535) }
+                                : {}),
+                            ...(options.scale !== undefined
+                                ? { scale: options.scale as "zero" | "always" }
+                                : {}),
+                            ...(options.idleTimeoutMs !== undefined
+                                ? {
+                                      idleTimeoutMs: parseIntOption(
+                                          "--idle-timeout-ms",
+                                          options.idleTimeoutMs,
+                                          1000,
+                                          86_400_000,
+                                      ),
+                                  }
+                                : {}),
+                            ...(options.healthPath !== undefined
+                                ? { healthPath: options.healthPath }
+                                : {}),
+                            ...(options.memoryMb !== undefined
+                                ? {
+                                      memoryMb: parseIntOption(
+                                          "--memory-mb",
+                                          options.memoryMb,
+                                          32,
+                                          16_384,
+                                      ),
+                                  }
+                                : {}),
+                            ...(options.cpus !== undefined
+                                ? { cpus: parseFloatOption("--cpus", options.cpus, 0.1, 16) }
+                                : {}),
+                        },
+                    };
+                } else {
+                    throw new ClientCoreError(
+                        "bad-input",
+                        "--runtime must be static, workerd, or container.",
+                    );
+                }
+            }
+
             const { client, organizationId } = await open(command);
             show(
                 await client.deployments.create(organizationId, appId, {
                     artifactId: options.artifact,
                     spa: options.spa,
                     ttl: options.ttl,
+                    ...(units ? { units } : {}),
                 }),
             );
         });
