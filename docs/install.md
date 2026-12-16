@@ -21,10 +21,11 @@ to deploy to an immutable preview URL and separately choose whether to promote.
     [ -n "$version" ] || { echo "could not read the version from package.json" >&2; false; }
     docker build --build-arg LAUNCHPAD_VERSION="$version" -f apps/controller/Dockerfile -t ghcr.io/launchpad-kit/launchpad-controller:local .
     docker build --build-arg LAUNCHPAD_VERSION="$version" -f apps/worker/Dockerfile -t ghcr.io/launchpad-kit/launchpad-worker:local .
+    docker build --build-arg LAUNCHPAD_VERSION="$version" -f apps/router/Dockerfile -t ghcr.io/launchpad-kit/launchpad-router:local .
     docker build --target admin --build-arg LAUNCHPAD_VERSION="$version" -f apps/controller/Dockerfile -t ghcr.io/launchpad-kit/launchpad-admin:local .
     ```
 
-    The third image is the one-off **operator image**: the controller's program and user plus
+    The fourth image is the one-off **operator image**: the controller's program and user plus
     the PostgreSQL 17 client tools that `backup` and `restore` need. Run it with
     `docker run --rm --env DATABASE_URL ... ghcr.io/launchpad-kit/launchpad-admin:local migrate --status`; it is never a service.
     The build argument records the version in backups and in the operator status; an image
@@ -67,7 +68,11 @@ to deploy to an immutable preview URL and separately choose whether to promote.
    `10001`; a host-owned `0600` file with another UID will not work). The health endpoint reports
    static metadata, **not** database or router readiness; use the signed-in
    operator-only `GET /api/v1/status` for runtime state.
-6. Leave `LAUNCHPAD_DEPLOYMENTS=off` (the default) until private [routing](access.md)
+6. Initialize the router state (`ghcr.io/launchpad-kit/launchpad-router:local`, see
+   [the router guide](../apps/router/README.md)) once to create the control token file (mode 0600,
+   owned by uid 10001), state directory, and epoch file before starting the router and enabling
+   deployments.
+7. Leave `LAUNCHPAD_DEPLOYMENTS=off` (the default) until private [routing](access.md)
    and a [backup/restore rehearsal](restore.md) have been checked. Keep router credentials available
    to the admin host for verified recovery. Off workers can stay stopped; they do not connect to
    PostgreSQL or the router. For an enabled worker set `LAUNCHPAD_DEPLOYMENTS=on`, the controller's
@@ -76,9 +81,10 @@ to deploy to an immutable preview URL and separately choose whether to promote.
    dynamic runtime endpoints (`LAUNCHPAD_WORKERD_CONTROL_URL`, `LAUNCHPAD_CONTAINER_ENGINE_URL`).
    Allow at least 30 seconds for shutdown so the worker can signal and reap local work. Configure a
    supervisor to restart the worker if it exits after a stalled database operation. Each dispatch
-   has at most 290 seconds; work that cannot be confirmed by then is held for reconciliation. An
-   interrupted effect may still be running; do not retry it by hand. See
-   [deployments](deployments.md) for the API and reconcile commands.
+   has a 290-second signal/lease deadline; an operation that does not observe the abort signal may
+   remain active beyond that deadline before entering reconciliation, and work that cannot be
+   confirmed is held for reconciliation. An interrupted effect may still be running; do not retry it
+   by hand. See [deployments](deployments.md) for the API and reconcile commands.
    Router settings (`LAUNCHPAD_ALIAS_INSTANCE_ID`, `LAUNCHPAD_ALIAS_CONTROL_URL`,
    `LAUNCHPAD_ALIAS_PROBE_URL`, `LAUNCHPAD_ALIAS_CONTROL_TOKEN_FILE`,
    `LAUNCHPAD_ALIAS_ROUTER_EPOCH_FILE`) are used to publish deployment manifests and (when

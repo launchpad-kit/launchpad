@@ -24,7 +24,7 @@ https://:9443 {
 
 	@previews host {$FIXTURE_PREVIEW_A} {$FIXTURE_PREVIEW_B}
 	handle @previews {
-		reverse_proxy {$FIXTURE_DOKKU_UPSTREAM:127.0.0.1:32181}
+		reverse_proxy {$FIXTURE_ROUTER_UPSTREAM:127.0.0.1:32182}
 	}
 
 	@alias host {$FIXTURE_ALIAS}

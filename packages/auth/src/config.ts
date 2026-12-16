@@ -27,7 +27,11 @@ export interface AuthConfig {
 }
 
 export function loadAuthConfig(env: Record<string, string | undefined>): AuthConfig {
-    const parsed = schema.safeParse(env);
+    const parsed = schema.safeParse({
+        ...env,
+        LAUNCHPAD_SMTP_URL: env.LAUNCHPAD_SMTP_URL || undefined,
+        LAUNCHPAD_EMAIL_FROM: env.LAUNCHPAD_EMAIL_FROM || undefined,
+    });
     if (!parsed.success) {
         const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
         throw new Error(`Invalid authentication configuration: ${issues.join("; ")}`);

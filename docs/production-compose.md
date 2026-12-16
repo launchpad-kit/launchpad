@@ -204,7 +204,9 @@ What the 2026-11-26 [rehearsal](plans/evidence/rehearsal-db-worker-restore-20261
   (`deploying`) until a worker claims it after the 300 s lease.
 - **The worker healthcheck proves liveness and database access only.** It is `unhealthy` within about two minutes
   of a database outage, while recovery is blocking claims (after `restore`), and at once while the container is
-  paused; it stays `healthy` while external runtimes or the router are down (a queued deployment then fails with `step-failed`). Nothing
+  paused; it stays `healthy` while external runtimes or the router are down (a refused router connection leaves
+  the control client outcome uncertain, so the worker records `reconciliation-needed` with `step-outcome-unknown`
+  rather than `step-failed`, and operators must reconcile that deployment). Nothing
   restarts an unhealthy container: `restart: unless-stopped` restarts a container that exits (a crash), not one that
   is `unhealthy` and not one that was stopped or killed by hand. This is deliberate and unchanged: the healthcheck
   means "can this worker do work", which is not "is the process alive" (that is the heartbeat in status).
@@ -285,11 +287,13 @@ Copy the whole directory to private storage. Restore and its recovery steps are 
 cover the filesystem BlobStore directory (`/data/blobs`), external S3/RustFS buckets,
 or the router state volume (`router-state`).
 
-For separate BlobStore and router-state copies, stop and settle the writers, stop
-the router, and take private offline archives that preserve numeric
-owners and permissions. Store their checksums separately and verify extraction
-into fresh destinations before any replacement. Keep the source state offline while testing
-the replacement; never run two authorities for the same fixture.
+For separate BlobStore and router-state copies, keep writers stopped continuously
+from the database backup through completion of both separate copies (resuming writes
+only after all copies finish), stop the router, and take private offline archives
+that preserve numeric owners and permissions. Store their checksums separately and
+verify extraction into fresh destinations before any replacement. Keep the source
+state offline while testing the replacement; never run two authorities for the same
+fixture.
 
 The [disposable state drill](plans/production-state-backup-rehearsal.md#result-2026-11-23)
 verified a same-host restore using the existing Docker apps network, images and

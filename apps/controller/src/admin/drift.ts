@@ -196,7 +196,7 @@ export async function readDriftProbes(
             )
             .map((d) => ({
                 hostname: d.hostname,
-                origin: env.LAUNCHPAD_APPS_PROXY_URL,
+                origin: env.LAUNCHPAD_APPS_PROXY_URL || env.LAUNCHPAD_ALIAS_PROBE_URL,
             })),
         ...db.aliases
             .filter((a) => recovery || ["bound", "unbound", "withdrawn"].includes(a.state))
