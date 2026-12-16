@@ -7,8 +7,9 @@ derived scaffold, while generated packages default to `Apache-2.0` (`package_lic
 not an automatically updated vendor snapshot.
 
 Launchpad changes: default scope/version/runtime, private workspace manifests,
-explicit package scripts, source type exports, and Hatsu release configuration
-(`hatsu.config.ts`). `release_group=core` appends the package's trigger glob and
+explicit package scripts, source exports for private workspace packages and
+direct `./dist/index.{mjs,d.ts}` exports (without `"development"` conditions)
+for published libraries, and Hatsu release configuration (`hatsu.config.ts`). `release_group=core` appends the package's trigger glob and
 manifest to the shared `core` group (and registers it in the npm publisher when
 `published` is set); `binding` and `tooling` register independent driver groups
 in `hatsu.config.ts`. The default `none` leaves release configuration unchanged.
