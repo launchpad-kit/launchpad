@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.4] - 2026-12-16
+
+#### Bug Fixes
+- (**ci**) bump Hatsu to v0.7.1, pass --sbom=true in build-oci, and abandon v0.1.0-rc.3 (#167) - (abd3754) - Clarence Delmacio Manuel
+
 ## [v0.1.0-rc.3] - 2026-12-16
 
 #### Bug Fixes
