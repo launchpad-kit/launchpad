@@ -1,1 +1,6 @@
-[]
+[
+    {
+        "version": "0.1.0-rc.3",
+        "reason": "OCI build failed because tooling/build-oci.ts passed --sbom without a value instead of --sbom=true"
+    }
+]
