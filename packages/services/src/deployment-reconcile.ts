@@ -21,7 +21,7 @@ export async function reconcileDeployment(
     if (!input.attested) {
         throw new ServiceError(
             "invalid",
-            "Reconciling needs --i-have-verified-dokku-by-exact-name: check Dokku for this deployment's exact app name first.",
+            "Reconciling needs --i-have-verified-by-exact-name: verify the runtime state for this deployment's exact name first.",
         );
     }
     return withModelMutation(db, dataDir, async (trx) => {

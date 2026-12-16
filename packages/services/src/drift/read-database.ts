@@ -84,7 +84,7 @@ export async function readDriftDatabase(db: Kysely<Database>): Promise<DriftData
             );
             const names = bounded(
                 await trx
-                    .selectFrom("dokku_name_reservation")
+                    .selectFrom("app_name_reservation")
                     .select("app_name")
                     .orderBy("app_name")
                     .limit(MAX_ROWS + 1)

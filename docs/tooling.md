@@ -87,9 +87,8 @@ Rules that keep the graph correct:
   needed) and asserts it fails without required settings; `tooling/compose-production.spec.ts`
   (in `test`, no Docker) runs the same assertions on the raw YAML after interpolating the
   example settings. Both are uncached like every `tooling` task, so the cache-key rules are
-  unaffected. The same task asserts that every external base image in the application and Dokku
-  Dockerfiles is pinned by digest and the Dokku plugin by commit, and that every service has
-  memory, CPU and process limits. It also asserts that `LAUNCHPAD_WORKER_STALE_AFTER` is the same on
+  unaffected. The same task asserts that every external base image in the application
+  Dockerfiles is pinned by digest, and that every service has memory, CPU and process limits. It also asserts that `LAUNCHPAD_WORKER_STALE_AFTER` is the same on
   the controller and the worker, that the schema-check settings reach the controller only, and that the
   controller healthcheck waits longer than the 2 s liveness deadline. They prove the configuration's shape, not that the stack runs
   (a one-time disposable run is recorded in `docs/plans/evidence/p7-compose-20261121/`). See
@@ -157,19 +156,19 @@ Rules that keep the graph correct:
   runs the production Compose stack on this machine (Linux, native Docker) under a project named
   `launchpad-local-<8 hex>`, deploys nothing itself, seeds an organization, project and a six-scope key
   through the seed's Compose mode, and `down` removes everything the run created by exact name, never
-  with a wildcard or `prune`. It mounts the Docker socket into the worker and Dokku (root-equivalent).
+  with a wildcard or `prune`. No service mounts the host Docker socket by default.
   Its tests use a fake runner, file system and `fetch` (`tooling/local-deploy-fake.ts`); the guide
   ([deploy a site on your machine](local-deploy.md)) is guarded by `tooling/local-deploy-docs.spec.ts`.
   The real-Docker proof is recorded in [the plan](plans/local-deploy-quickstart.md#status).
 - **Local dev infrastructure.** `omni -i run dev:infra:up` (`tooling/dev-infra.ts`; `status`, `down`,
   `destroy`, `logs` and `seed` are the other tasks) runs `docker-compose.dev.yaml` (PostgreSQL, Adminer, Mailpit,
-  Dokku, the alias router; all on `127.0.0.1`) under a project named `launchpad-dev-<8 hex>` so that
+  the router; all on `127.0.0.1`) under a project named `launchpad-dev-<8 hex>` so that
   the controller, worker and CLI run on the host. It writes the host apps' settings to
   `.dev-infra/env/` (git-ignored, mode 700) and never to an app's `.env.local`. `down` keeps the data,
   `destroy` removes everything by exact name through the same ownership-checked teardown as
   `local:deploy`: both tools share `tooling/local-docker.ts`, parameterised by a profile. The file is
   rendered and checked by `tooling/compose-dev.ts` (part of `check:compose`, with the production file's
-  Dokku, PostgreSQL and router parts compared to it). The tests use the fake machine of
+  PostgreSQL and router parts compared to it). The tests use the fake machine of
   `tooling/dev-infra-fake.ts`, and the generated settings must pass the real config parsers; the guide
   ([develop against local infrastructure](local-dev-infra.md)) is guarded by
   `tooling/dev-infra-docs.spec.ts`.
@@ -312,8 +311,8 @@ The controller checks an optional `LAUNCHPAD_APPS_DOMAIN` against `LAUNCHPAD_BAS
 
 **Implemented (P3c):** `LAUNCHPAD_DEPLOYMENTS=on|off` (default off) and, when on, the apps domain,
 limits, TTLs and hostname template (`parseDeploymentConfig`) gate the app, upload and deployment
-routes. An enabled worker processes queued deployments and requires the Dokku
-proxy origin (`LAUNCHPAD_APPS_PROXY_URL`); see [install](install.md#install-a-private-launchpad-instance-from-built-artifacts).
+routes. An enabled worker processes queued deployments across the configured runtimes (`static` via
+`BlobStore`, optional `workerd`, optional `container`); see [install](install.md#install-a-private-launchpad-instance-from-built-artifacts).
 
 **Implemented (P4a):** `LAUNCHPAD_ALIASES=on|off` (default off; needs deployments on),
 `LAUNCHPAD_MAX_ALIASES_PER_APP` (5), `LAUNCHPAD_MAX_ALIASES` (50) and
@@ -334,8 +333,7 @@ checks instance and epoch on every page.
 
 **Implemented (P5b):** `launchpad-admin drift` reads two consistent database
 snapshots around the external reads and feeds the pure drift comparer. It checks
-archives, Dokku's allowlisted `apps:list` / exact-name `domains:report`, and all
-router pages (tombstones included); served-identity probes are opt-in. It never
+archives and all router pages (tombstones included); served-identity probes are opt-in. It never
 repairs anything or reopens the recovery gate. See [operator usage and exit
 statuses](drift.md). `recovery-clear` and `recovery-republish-alias` use the same
 inventory readers under the exclusive maintenance lock; see the [restore runbook](restore.md).
@@ -354,13 +352,12 @@ See [the design](design/deployment-modes.md) and
 
 The root `docker-compose.env.example` configures the Compose stack. The
 controller's settings (PostgreSQL, authentication, email, API docs) are documented
-in `apps/controller/README.md` and `apps/controller/.env.local.example`; the worker's settings (database, Dokku SSH, proxy) are in `docs/install.md` step 6 and `apps/worker/.env.local.example`. Do not bake
+in `apps/controller/README.md` and `apps/controller/.env.local.example`; the worker's settings (database, BlobStore, router, optional runtimes) are in `docs/install.md` step 6 and `apps/worker/.env.local.example`. Do not bake
 credentials into an image.
 
-`apps/controller/Dockerfile` and `apps/worker/Dockerfile` are multistage Bun image
-recipes, kept beside the app they build (`containers/` is reserved for images of external software, such as
-the Dokku image, `containers/dokku/Dockerfile`, which Compose builds with the repository root as context, so the licence files are in it), built from the monorepo root (each has a Dockerfile-specific ignore file that excludes local
-env files, state, dependencies and agent context):
+`apps/controller/Dockerfile`, `apps/worker/Dockerfile`, and `apps/router/Dockerfile` are multistage
+Bun image recipes, kept beside the app they build, built from the monorepo root (each has a
+Dockerfile-specific ignore file that excludes local env files, state, dependencies and agent context):
 
 ```sh
 version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' package.json | head -n 1)"
@@ -376,9 +373,8 @@ docker build --build-arg LAUNCHPAD_VERSION="$version" -f apps/router/Dockerfile 
 Both run as the fixed unprivileged uid 10001, hold no secret (every
 setting arrives at run time), and contain no source, env file or key. The controller image has a
 healthcheck and carries the operator commands: `bun .output/admin.mjs migrate` (and `setup`,
-`backup`, ...). The worker image carries the `docker` and `ssh` clients. Off workers
-need no connection settings or data mount; enabled workers need the database, shared
-archive mount, Docker engine, and pinned Dokku SSH credentials documented in [install](install.md).
+`backup`, ...). Off workers need no connection settings or data mount; enabled workers need the
+database, shared data mount, and router credentials documented in [install](install.md).
 The controller still needs durable storage at `/data`
 (a named volume gets the image's ownership; a bind-mounted directory must be owned by 10001:10001).
 The base images are pinned by tag and must be pinned by digest before a release. A built artifact's migrations are
@@ -405,10 +401,9 @@ a second router refused by the lock, a graceful stop, and `rotate --standalone` 
 `init`, `rotate` and
 `healthcheck` need the same environment as `serve`, because the settings are validated before any command runs. It needs Docker and
 `TEST_DATABASE_URL` (defaults to the disposable fixture), removes its named containers, volumes,
-images and database, never pushes, and never touches
-Dokku. CI runs it in the integration job. Its containers, anonymous volumes, images and database are
+images and database, and never pushes. CI runs it in the integration job. Its containers, anonymous volumes, images and database are
 removed by exact name (also on an interrupt); Docker's build cache is not.
-`docker-compose.yaml` defines the full stack (including Dokku). The aliases-on,
+`docker-compose.yaml` defines the full stack (`postgres`, `controller`, `worker`, `router`, and opt-in `admin`). The aliases-on,
 certificate rotation and recovery drills passed using disposable fixtures, not
 production. The fixture preflight and aliases-on baseline have reusable tasks;
 the separate rotation, upgrade and recovery modes are not integrated.

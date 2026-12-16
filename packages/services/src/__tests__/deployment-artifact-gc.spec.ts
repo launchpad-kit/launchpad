@@ -130,7 +130,7 @@ async function pin(
             })
             .execute();
         await trx
-            .insertInto("dokku_name_reservation")
+            .insertInto("app_name_reservation")
             .values({
                 app_name: appName,
                 owner_kind: "deployment",

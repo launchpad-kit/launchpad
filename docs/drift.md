@@ -5,10 +5,9 @@ This command is advisory and read-only: it never deletes, repairs, deploys or
 changes the recovery gate. Continue to follow the [restore runbook](restore.md)
 before reopening after a restore.
 
-1. On the admin host, load `DATABASE_URL`, `LAUNCHPAD_DATA_DIR`, the pinned
-   `DOKKU_SSH_*` settings and the worker's `LAUNCHPAD_APPS_*` / `LAUNCHPAD_ALIAS_*`
-   router settings. The admin user needs its own readable credential files;
-   do not put secrets on the command line.
+1. On the admin host, load `DATABASE_URL`, `LAUNCHPAD_DATA_DIR`, and the worker's
+   `LAUNCHPAD_APPS_*` / `LAUNCHPAD_ALIAS_*` router settings. The admin user needs its own readable
+   credential files; do not put secrets on the command line.
 2. Run:
 
     ```sh
@@ -27,11 +26,10 @@ before reopening after a restore.
 
 ## Options and exit statuses
 
-- `--no-dokku` / `--no-router`: explicitly skip that source. It remains `skipped`
+- `--no-router`: explicitly skip the router source. It remains `skipped`
   in the report, not `ok`.
-- `--probe`: also read served deployment identities through
-  `LAUNCHPAD_APPS_PROXY_URL` and alias identities through
-  `LAUNCHPAD_ALIAS_PROBE_URL`. Probes send each recorded hostname as `Host`,
+- `--probe`: also read served deployment and alias identities through
+  `LAUNCHPAD_ALIAS_PROBE_URL` (and `LAUNCHPAD_APPS_PROXY_URL` when set). Probes send each recorded hostname as `Host`,
   follow no redirects, and discard response bodies. An unreachable endpoint or
   unexpected HTTP status makes this source unavailable; an HTTP 404 means no
   deployment is served. Without the option, probes are reported as skipped.
@@ -54,9 +52,7 @@ and epoch. An outdated epoch file makes the router source unavailable, not clean
 Each database table read is capped at 100,000 rows; exceeding a bound fails the
 read rather than silently truncating it. Remote inventories and probes also have
 time and output bounds; a large or slow host may require separate investigation.
-Dokku inventory/domain reads share a 120-second total budget; all probes share
-another 120-second budget. Individual Dokku reads have a 15-second timeout and
-individual probes have a 5-second deadline.
+All probes share a 120-second budget and individual probes have a 5-second deadline.
 
 A missing data directory makes the archive source unavailable. A present data
 directory with missing `artifacts/` or organization directories yields

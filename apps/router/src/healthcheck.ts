@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { get as httpsGet } from "node:https";
 
 // The container healthcheck: ask the router's own control listener whether its store answers. It
-// reports liveness of the routing state only; it does not prove Dokku or the network work.
+// reports liveness of the routing state only; it does not prove external runtimes or the network work.
 
 const WILDCARD: Record<string, string> = { "0.0.0.0": "127.0.0.1", "::": "::1" };
 const listenHost = (control: Listen) => WILDCARD[control.host] ?? control.host;

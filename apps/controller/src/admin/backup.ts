@@ -263,7 +263,7 @@ export async function createBackup(options: BackupOptions): Promise<BackupManife
             database: { file: DUMP, ...(await hashFile(dumpFile)) },
             artifacts,
             excludes:
-                "Environment files, the authentication secret, Dokku's own state and any preview datastore. " +
+                "Environment files, the authentication secret, the secrets keyring, BlobStore contents, router state and any site datastore. " +
                 "The dump contains password and API-key hashes and live session tokens: keep this directory private " +
                 "and never store the authentication secret beside it.",
         };

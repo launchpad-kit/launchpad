@@ -1,6 +1,6 @@
 // Starts and removes the development infrastructure of docker-compose.dev.yaml (PostgreSQL, the
-// Adminer SQL client, Mailpit, Dokku and the alias router) so that the controller, worker and CLI
-// can run on the host.
+// Adminer SQL client, Mailpit and the router) so that the controller, worker and CLI can run on
+// the host.
 //
 //   omni -i run dev:infra:up       [-a "options=--preset deploy"]
 //   omni -i run dev:infra:status
@@ -9,19 +9,16 @@
 //
 // State lives in <repo>/.dev-infra/ (git-ignored, mode 700). Secrets are only in mode-600 files
 // there and are never printed. The generated settings for the host apps are written to
-// .dev-infra/env/; this tool never writes an app's own .env.local. Dokku holds the host Docker
-// socket, which is root-equivalent on this machine. See docs/local-dev-infra.md.
+// .dev-infra/env/; this tool never writes an app's own .env.local. No service in
+// docker-compose.dev.yaml mounts the host Docker socket. See docs/local-dev-infra.md.
 import { randomBytes } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ClientCoreError, configDirectory } from "../packages/client-core/src/index";
 import { flagsOf, keyOf, optionHelp, parseOrFail, toolCommand, type Opt } from "./cli";
-import { loadRaw, interpolate } from "./compose-production";
 import { DEV_COMPOSE_FILE } from "./compose-dev";
 import {
-    APP_CONTAINER,
-    appsNetwork,
     checkDirectory,
     checkDocker,
     checkOwnDirectory,
@@ -38,16 +35,11 @@ import {
     ensureDirectory,
     freePorts,
     generateSecrets,
-    inspectLabel,
     InventoryError,
     recoveryByHand,
-    LABEL_APP,
     layoutFor as layoutForState,
-    lines,
     mergeSites,
     must,
-    networkOwner,
-    NETWORK_MEMBERS_TEMPLATE,
     outOf,
     parseDatabaseRows,
     parseEnv,
@@ -60,7 +52,6 @@ import {
     serviceHealth,
     spawnExec,
     teardown,
-    waitForDokkuToSettle,
     waitHealthy,
     writeInventory,
     type BaseDeps,
@@ -83,9 +74,9 @@ export const TOOL_VERSION = "1";
 export const STATE_DIR = ".dev-infra";
 export const PROJECT_PREFIX = "launchpad-dev-";
 export const PROJECT_PATTERN = /^launchpad-dev-[a-z0-9-]{1,40}$/;
-export const IMAGE_SERVICES = ["dokku", "router"] as const;
-export const SERVICES = ["postgres", "adminer", "mailpit", "dokku", "router"] as const;
-export const FIXED_CHILDREN = ["dokku", "credentials", "data", "env"] as const;
+export const IMAGE_SERVICES = ["router"] as const;
+export const SERVICES = ["postgres", "adminer", "mailpit", "router"] as const;
+export const FIXED_CHILDREN = ["credentials", "data", "env"] as const;
 export const IMAGE_LABEL = "com.launchpad.dev-project";
 export const APPS_DOMAIN = "apps.localhost";
 export const APP_MODE_BASE_URL = "http://127.0.0.1:3000";
@@ -103,8 +94,6 @@ export interface Ports {
     adminer: number;
     smtp: number;
     mailpit: number;
-    ssh: number;
-    http: number;
     routerData: number;
     routerControl: number;
 }
@@ -114,8 +103,6 @@ export const PORT_DEFAULTS: Ports = {
     adminer: 38080,
     smtp: 31025,
     mailpit: 38025,
-    ssh: 33222,
-    http: 33181,
     routerData: 33182,
     routerControl: 33183,
 };
@@ -126,8 +113,6 @@ export const PORT_KEYS: Record<keyof Ports, string> = {
     adminer: "DEV_ADMINER_PORT",
     smtp: "DEV_SMTP_PORT",
     mailpit: "DEV_MAILPIT_UI_PORT",
-    ssh: "DEV_DOKKU_SSH_PORT",
-    http: "DEV_DOKKU_HTTP_PORT",
     routerData: "DEV_ROUTER_DATA_PORT",
     routerControl: "DEV_ROUTER_CONTROL_PORT",
 };
@@ -210,8 +195,6 @@ export const RECORD_KEYS = [
     "POSTGRES_PASSWORD",
     "LAUNCHPAD_ALIAS_INSTANCE_ID",
     "LAUNCHPAD_APPS_DOMAIN",
-    "LAUNCHPAD_APPS_NETWORK",
-    "DOKKU_DATA_DIR",
     "DEV_PROJECT",
     "LAUNCHPAD_VERSION",
     "DEV_AUTH_SECRET",
@@ -330,7 +313,7 @@ export const composeHint = (layout: Layout, project: string, args: string) =>
     composeHintFor({ layout, project, profile: DEV_PROFILE }, args);
 
 export function composeEnv(
-    layout: Layout,
+    _layout: Layout,
     project: string,
     ports: Ports,
     secrets: { postgresPassword: string; authSecret: string; instanceId: string },
@@ -340,8 +323,6 @@ export function composeEnv(
         POSTGRES_PASSWORD: secrets.postgresPassword,
         LAUNCHPAD_ALIAS_INSTANCE_ID: secrets.instanceId,
         LAUNCHPAD_APPS_DOMAIN: APPS_DOMAIN,
-        LAUNCHPAD_APPS_NETWORK: appsNetwork(project),
-        DOKKU_DATA_DIR: layout.file("dokku"),
         DEV_PROJECT: project,
         LAUNCHPAD_VERSION: version,
         // Not read by Compose: kept here so every `up` renders the same controller settings.
@@ -353,44 +334,13 @@ export function composeEnv(
     return env;
 }
 
-// Host and port exactly as the worker's knownHostsName writes them for a non-default port.
-export const knownHostsLine = (port: number, hostKey: string) => `[127.0.0.1]:${port} ${hostKey}\n`;
-
-const GENERATED = [
-    "credentials/epoch",
-    "credentials/known_hosts",
-    "credentials/token",
-    "credentials/id_ed25519",
-    "credentials/id_ed25519.pub",
-] as const;
-
-export function sshKeygen(layout: Layout): string[] {
-    return [
-        "ssh-keygen",
-        "-q",
-        "-t",
-        "ed25519",
-        "-N",
-        "",
-        "-f",
-        layout.file("credentials/id_ed25519"),
-    ];
-}
+const GENERATED = ["credentials/epoch", "credentials/token"] as const;
 
 const quote = (value: string) => (/[\s<>]/.test(value) ? `"${value}"` : value);
 export const renderApp = (env: Record<string, string>) =>
     Object.entries(env)
         .map(([k, v]) => `${k}=${quote(v)}\n`)
         .join("");
-
-export function nginxBaseImage(): string {
-    const raw = loadRaw().services.worker?.environment?.LAUNCHPAD_BASE_IMAGE;
-    if (typeof raw === "string") {
-        const value = interpolate(raw, {});
-        if (/^nginx:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$/.test(value)) return value;
-    }
-    return "nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10";
-}
 
 export interface AppEnv {
     controller: Record<string, string>;
@@ -404,7 +354,6 @@ export function appEnv(
     compose: Record<string, string>,
     preset: Preset,
     aliases: boolean,
-    baseImage = nginxBaseImage(),
 ): AppEnv {
     const ports = portsFromRecord(compose, {});
     const common = {
@@ -415,7 +364,6 @@ export function appEnv(
         LAUNCHPAD_APPS_DOMAIN: APPS_DOMAIN,
         LAUNCHPAD_ALIAS_INSTANCE_ID: compose.LAUNCHPAD_ALIAS_INSTANCE_ID!,
         LAUNCHPAD_ALIAS_CONTROL_URL: `http://127.0.0.1:${ports.routerControl}`,
-        LAUNCHPAD_APPS_PROXY_URL: `http://127.0.0.1:${ports.http}`,
         LAUNCHPAD_ALIAS_PROBE_URL: `http://127.0.0.1:${ports.routerData}`,
         LAUNCHPAD_ALIAS_CONTROL_TOKEN_FILE: layout.file("credentials/token"),
         LAUNCHPAD_ALIAS_ROUTER_EPOCH_FILE: layout.file("credentials/epoch"),
@@ -442,12 +390,6 @@ export function appEnv(
         ...common,
         LAUNCHPAD_BASE_URL: DEPLOY_MODE_BASE_URL,
         ...routing,
-        DOKKU_SSH_HOST: "127.0.0.1",
-        DOKKU_SSH_PORT: String(ports.ssh),
-        DOKKU_SSH_USER: "dokku",
-        DOKKU_SSH_KEY_PATH: layout.file("credentials/id_ed25519"),
-        DOKKU_SSH_KNOWN_HOSTS_PATH: layout.file("credentials/known_hosts"),
-        LAUNCHPAD_BASE_IMAGE: baseImage,
     };
     return { controller, worker };
 }
@@ -471,19 +413,12 @@ async function verifyCredentials(c: Ctx): Promise<void> {
     await checkOwnDirectory(c, "credentials", 0o700);
     const problems: string[] = [];
     for (const [name, secret] of [
-        ["credentials/id_ed25519", true],
-        ["credentials/id_ed25519.pub", false],
-        ["credentials/known_hosts", false],
         ["credentials/token", true],
         ["credentials/epoch", false],
     ] as const) {
         const stat = await c.d.fs.stat(f(name));
         if (!stat || !stat.isFile) problems.push(`${name} is missing or not a file`);
         else if (secret && (stat.mode & 0o077) !== 0) problems.push(`${name} must be mode 600`);
-    }
-    const dokku = await c.d.fs.stat(f("dokku"));
-    if (!dokku || dokku.isSymlink || !dokku.isDirectory) {
-        problems.push("dokku is missing or not a real directory");
     }
     if (problems.length > 0) {
         throw new DeployError(`${problems.join("; ")}. Run destroy, then up again.`);
@@ -499,7 +434,6 @@ async function generateCredentials(c: Ctx): Promise<void> {
             "The credentials are incomplete but the router was already initialised; run destroy, then up again.",
         );
     }
-    await ensureDirectory(c, "dokku", 0o755);
     for (const name of ["credentials", "data", "env"]) await ensureDirectory(c, name, 0o700);
     for (const name of GENERATED) {
         try {
@@ -511,52 +445,17 @@ async function generateCredentials(c: Ctx): Promise<void> {
         }
     }
     await d.fs.writeFile(f("credentials/epoch"), "", 0o600, true);
-    await d.fs.writeFile(f("credentials/known_hosts"), "", 0o600, true);
     await d.fs.writeFile(
         f("credentials/token"),
         `${randomBytes(32).toString("hex")}\n`,
         0o600,
         true,
     );
-    const generated = await d.run(sshKeygen(layout));
-    if (generated.code !== 0) {
-        throw new DeployError(
-            `Generating the worker's SSH key failed (exit ${generated.code}); is ssh-keygen installed?`,
-        );
-    }
 }
 
-async function bootstrapDokkuAndRouter(c: Ctx, ports: Ports): Promise<void> {
+async function bootstrapRouter(c: Ctx): Promise<void> {
     const { d, layout } = c;
     const f = layout.file;
-    must(
-        await compose(c, [
-            "exec",
-            "-T",
-            "dokku",
-            "dokku",
-            "network:set",
-            "--global",
-            "initial-network",
-            appsNetwork(c.project),
-        ]),
-        "Setting Dokku's initial network",
-    );
-    const key =
-        must(
-            await compose(c, ["exec", "-T", "dokku", "cat", "/etc/ssh/ssh_host_ed25519_key.pub"]),
-            "Reading Dokku's host key",
-        ).stdout?.trim() ?? "";
-    const hostKey = /ssh-ed25519 [A-Za-z0-9+/=]+/.exec(key)?.[0];
-    if (!hostKey) throw new DeployError("Unexpected Dokku host key.");
-    await d.fs.writeFile(f("credentials/known_hosts"), knownHostsLine(ports.ssh, hostKey), 0o600);
-    const pub = await d.fs.readFile(f("credentials/id_ed25519.pub"));
-    if (!pub) throw new DeployError("The worker's public key is missing.");
-    await compose(c, ["exec", "-T", "dokku", "dokku", "ssh-keys:remove", "launchpad-worker"]);
-    must(
-        await compose(c, ["exec", "-T", "dokku", "dokku", "ssh-keys:add", "launchpad-worker"], pub),
-        "Registering the worker's key with Dokku",
-    );
     const token = await d.fs.readFile(f("credentials/token"));
     if (!token) throw new DeployError("The router token is missing.");
     const init = must(
@@ -647,7 +546,7 @@ export async function up(d: Deps, options: UpOptions = {}): Promise<Summary> {
     else if (dirStat && (await d.fs.readdir(layout.dir)).length > 0) {
         throw new DeployError(
             `${layout.dir} exists without a state.json, so refusing to reuse it. Look inside, then remove it by ` +
-                `hand (its dokku/ child is root-owned, so it may need sudo): destroy cannot remove it, ` +
+                `hand: destroy cannot remove it, ` +
                 `because it refuses to guess what is there.`,
         );
     }
@@ -696,32 +595,30 @@ export async function up(d: Deps, options: UpOptions = {}): Promise<Summary> {
         await freePorts(c, ports, true);
         if (missing.length > 0) ports = await rewriteComposeEnv(d, layout, recorded, ports);
     }
-    const key = await d.fs.stat(layout.file("credentials/id_ed25519"));
-    const pub = await d.fs.stat(layout.file("credentials/id_ed25519.pub"));
-    if (key === null || pub === null) await generateCredentials(c);
+    const token = await d.fs.stat(layout.file("credentials/token"));
+    if (token === null) await generateCredentials(c);
     await verifyCredentials(c);
     await checkOwnDirectory(c, "data", 0o700);
     await checkOwnDirectory(c, "env", 0o700);
 
-    d.log("Building the Dokku and router images (the slow part on a first run)...");
+    d.log("Building the router image (the slow part on a first run)...");
     must(
-        await compose(c, ["build", "--builder", "default", "dokku", "router"]),
-        "Building the images",
-        `See: ${composeHint(layout, project, "build dokku router")}`,
+        await compose(c, ["build", "--builder", "default", "router"]),
+        "Building the image",
+        `See: ${composeHint(layout, project, "build router")}`,
     );
-    d.log("Starting PostgreSQL, Mailpit and Dokku (Dokku's first start takes minutes)...");
+    d.log("Starting PostgreSQL and Mailpit...");
     must(
-        await compose(c, ["up", "-d", "--no-build", "postgres", "mailpit", "dokku"]),
-        "Starting PostgreSQL, Mailpit and Dokku",
+        await compose(c, ["up", "-d", "--no-build", "postgres", "mailpit"]),
+        "Starting PostgreSQL and Mailpit",
     );
     await waitHealthy(c, "postgres", 7 * 60_000);
     await waitHealthy(c, "mailpit", 2 * 60_000);
-    await waitHealthy(c, "dokku", 11 * 60_000);
 
     const epoch = await d.fs.stat(layout.file("credentials/epoch"));
     if (!epoch || epoch.size === 0) {
-        d.log("Pinning Dokku's host key, registering the worker's key, initialising the router...");
-        await bootstrapDokkuAndRouter(c, ports);
+        d.log("Initialising the router...");
+        await bootstrapRouter(c);
     }
 
     d.log("Starting the router and Adminer...");
@@ -758,9 +655,7 @@ function printSummary(d: BaseDeps, s: Summary): void {
     d.log(`  Adminer        http://127.0.0.1:${p.adminer}  (the SQL client; server postgres)`);
     d.log(`  Mailpit SMTP   127.0.0.1:${p.smtp}`);
     d.log(`  Mailpit web    http://127.0.0.1:${p.mailpit}`);
-    d.log(`  Dokku SSH      127.0.0.1:${p.ssh}`);
-    d.log(`  Dokku HTTP     http://127.0.0.1:${p.http}  (send a Host header, see the guide)`);
-    d.log(`  router (data)  http://127.0.0.1:${p.routerData}`);
+    d.log(`  router (data)  http://127.0.0.1:${p.routerData}  (send a Host header, see the guide)`);
     d.log(`  router control http://127.0.0.1:${p.routerControl}  (plain HTTP, loopback only)`);
     d.log("");
     d.log(
@@ -815,7 +710,7 @@ export async function status(d: Deps, options: { project?: string } = {}): Promi
     }
     d.log(
         `Ports (127.0.0.1): PostgreSQL ${ports.postgres}, Adminer ${ports.adminer}, Mailpit ${ports.smtp}/${ports.mailpit}, ` +
-            `Dokku SSH ${ports.ssh}, HTTP ${ports.http}, router ${ports.routerData}/${ports.routerControl}`,
+            `router ${ports.routerData}/${ports.routerControl}`,
     );
     const query = await compose(c, DB_QUERY);
     const dbState = classifyDbQuery(query);
@@ -842,29 +737,6 @@ export async function status(d: Deps, options: { project?: string } = {}): Promi
 
 // ---- down ----------------------------------------------------------------------------------
 
-// Dokku's site containers sit outside the Compose project and keep running after `compose stop`.
-// Only containers on this project's apps network whose name and Dokku app label agree are stopped.
-async function stopSites(c: Ctx): Promise<number> {
-    const network = appsNetwork(c.project);
-    if ((await networkOwner(c, network)) !== "ours") return 0;
-    const members = must(
-        await docker(c, ["network", "inspect", "-f", NETWORK_MEMBERS_TEMPLATE, network]),
-        `Listing the members of ${network}`,
-    );
-    let stopped = 0;
-    for (const name of lines(outOf(members))) {
-        const app = APP_CONTAINER.exec(name)?.[1];
-        if (!app) continue;
-        if ((await inspectLabel(c, name, LABEL_APP)) !== app) continue;
-        must(
-            await docker(c, ["stop", "--time", "30", name]),
-            `Stopping a site container of ${app}`,
-        );
-        stopped++;
-    }
-    return stopped;
-}
-
 export async function down(d: Deps, options: { project?: string } = {}): Promise<void> {
     if ((await docker({ d }, ["version", "--format", "{{.Server.Version}}"])).code !== 0) {
         throw new DeployError("The Docker daemon did not answer. Nothing was stopped.");
@@ -880,25 +752,9 @@ export async function down(d: Deps, options: { project?: string } = {}): Promise
             `compose.env is missing, so Compose cannot stop the services and destroy refuses too. ${recoveryByHand(c.layout, c.project)}`,
         );
     }
-    const running = must(
-        await docker(c, [
-            "ps",
-            "--filter",
-            `label=com.docker.compose.project=${c.project}`,
-            "--filter",
-            "label=com.docker.compose.service=dokku",
-            "--format",
-            "{{.ID}}",
-        ]),
-        "Looking for the Dokku container",
-    );
-    const dokkuId = lines(outOf(running))[0];
-    if (dokkuId) await waitForDokkuToSettle(c, dokkuId);
-    const sites = await stopSites(c);
-    d.log(`Stopped ${sites} site container${sites === 1 ? "" : "s"}.`);
     must(await compose(c, ["stop"]), "Stopping the services");
     d.log(
-        `Stopped project ${c.project}. The database, Dokku state, credentials and images are kept: ` +
+        `Stopped project ${c.project}. The database, credentials and images are kept: ` +
             "run up to start it again, destroy to remove everything.",
     );
 }
@@ -906,17 +762,7 @@ export async function down(d: Deps, options: { project?: string } = {}): Promise
 // ---- destroy -------------------------------------------------------------------------------
 
 export async function destroy(d: Deps, options: { project?: string } = {}): Promise<void> {
-    await teardown(d, DEV_PROFILE, options, {
-        // `down` leaves Dokku stopped; it is needed to list and destroy the sites.
-        async startDokku(c) {
-            must(
-                await compose(c, ["up", "-d", "--no-build", "postgres", "dokku"]),
-                "Starting PostgreSQL and Dokku",
-            );
-            await waitHealthy(c, "postgres", 7 * 60_000);
-            await waitHealthy(c, "dokku", 11 * 60_000);
-        },
-    });
+    await teardown(d, DEV_PROFILE, options);
     d.log(
         "The apps' own .env.local files were not touched; remove the ones you copied from .dev-infra/env.",
     );
@@ -998,17 +844,17 @@ export const HELP = `Run the development infrastructure on this machine (see doc
 
 Usage: omni -i run dev:infra:<command> [-a "options=<flags>"]
 
-  up        build and start PostgreSQL, Adminer, Mailpit, Dokku and the router, write the app settings
+  up        build and start PostgreSQL, Adminer, Mailpit and the router, write the app settings
   status    show service health, ports and the number of recorded deployments
-  down      stop everything and keep the data (database, Dokku state, credentials, images)
-  destroy   remove everything this created: sites, containers, volumes, network, images, ${STATE_DIR}/
+  down      stop everything and keep the data (database, credentials, images)
+  destroy   remove everything this created: containers, volumes, network, images, ${STATE_DIR}/
   logs      follow the Compose logs
   seed      migrate and seed the running host controller (operator, owner, organization, project, key)
 
 ${optionHelp(OPTIONS, 20)}
 
-This mounts the host Docker socket into Dokku, which is root-equivalent on this machine. Secrets
-stay in ${STATE_DIR}/ (mode 700, git-ignored) and are never printed.
+No service in docker-compose.dev.yaml mounts the host Docker socket. Secrets stay in ${STATE_DIR}/
+(mode 700, git-ignored) and are never printed.
 `;
 
 export interface Parsed {

@@ -336,7 +336,6 @@ it(
                 path.join(work, "restored-data"),
                 work,
                 "check-restore",
-                "--no-dokku",
             );
             expect(checked.status, checked.stderr).toBe(0);
             expect(
@@ -364,14 +363,14 @@ it(
                 "recovery-clear",
             );
             expect(refused.status).toBe(1);
-            expect(refused.stderr).toContain("--i-have-checked-the-dokku-host");
+            expect(refused.stderr).toContain("--i-have-checked-the-host");
             expect((await fs.stat(recoveryMarker)).isFile()).toBe(true);
             const tooSoon = await admin(
                 target.url,
                 path.join(work, "restored-data"),
                 work,
                 "recovery-clear",
-                "--i-have-checked-the-dokku-host",
+                "--i-have-checked-the-host",
             );
             expect(tooSoon.status, tooSoon.stderr).toBe(1);
             expect(tooSoon.stderr).toContain("25 minutes");

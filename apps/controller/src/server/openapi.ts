@@ -302,7 +302,7 @@ export const docs = {
         public: true,
         summary: "Whether the instance can serve traffic",
         description:
-            "Readiness, for load balancers and anything that decides where to send traffic. Checks only the database (reachable, schema current) and the shared data directory; never Dokku, the router or the worker. Needs no sign-in and exposes no detail: the 503 body has only a stable `code` (`database-unavailable`, `schema-mismatch` or `unavailable`) and a fixed title. `database-unavailable` carries `Retry-After: 5`. Use `/api/health` (liveness) for process supervisors; it does not depend on the database.",
+            "Readiness, for load balancers and anything that decides where to send traffic. Checks only the database (reachable, schema current) and the shared data directory; never the router or the worker. Needs no sign-in and exposes no detail: the 503 body has only a stable `code` (`database-unavailable`, `schema-mismatch` or `unavailable`) and a fixed title. `database-unavailable` carries `Retry-After: 5`. Use `/api/health` (liveness) for process supervisors; it does not depend on the database.",
         ok: {
             description: "Ready.",
             schema: z.strictObject({ status: z.literal("ready") }),
@@ -607,7 +607,7 @@ export const docs = {
         tags: ["Deployments"],
         summary: "Request operator review of a held deployment or deletion",
         description:
-            "Admin or owner session signed in within 15 minutes; no bearer keys. Records a request without accepting any claim about Dokku or changing operation state.",
+            "Admin or owner session signed in within 15 minutes; no bearer keys. Records a request without accepting any claim about external runtime state or changing operation state.",
         path: ["orgId", "deploymentId"],
         ok: { status: 202, description: "Request recorded.", schema: okSchema },
         errors: [401, 403, 404, 409, 422, 503],

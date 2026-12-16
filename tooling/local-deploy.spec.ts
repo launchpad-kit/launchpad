@@ -45,7 +45,7 @@ import {
 const REPO = "/home/dev/launchpad";
 const layout = layoutFor(REPO);
 const project = projectNameFor(REPO);
-const env = () => composeEnv(layout, project, portsFor(32180), generateSecrets(), 988, "1.2.3");
+const env = () => composeEnv(layout, project, portsFor(32180), generateSecrets(), "1.2.3");
 const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
 describe("names", () => {
@@ -69,14 +69,12 @@ describe("names", () => {
         }
     });
 
-    it("builds five image tags under the project and a project apps network", () => {
+    it("builds four image tags under the project and a project apps network", () => {
         expect(Object.values(projectImages(project)).sort()).toEqual(
-            ["controller", "worker", "dokku", "router", "admin"]
-                .map((s) => `${project}/${s}:local`)
-                .sort(),
+            ["controller", "worker", "router", "admin"].map((s) => `${project}/${s}:local`).sort(),
         );
         expect(appsNetwork(project)).toBe(`${project}-apps`);
-        expect(Object.keys(overrideFor(project).services)).toHaveLength(5);
+        expect(Object.keys(overrideFor(project).services)).toHaveLength(4);
     });
 
     it("ties the copied name patterns to the real generators", () => {
@@ -93,24 +91,18 @@ describe("ports", () => {
     it("reproduces the compose defaults at the default base", () => {
         expect(portsFor(32180)).toEqual({
             controller: 32180,
-            http: 32181,
             router: 32182,
-            ssh: 32222,
-            https: 32443,
         });
     });
 
     it("maps offsets from another base and refuses a bad range", () => {
         expect(portsFor(40000)).toEqual({
             controller: 40000,
-            http: 40001,
             router: 40002,
-            ssh: 40042,
-            https: 40263,
         });
         expect(checkPortBase(1024)).toBe(1024);
-        expect(checkPortBase(65535 - 263)).toBe(65272);
-        for (const bad of [1023, 65273, 70000, 1.5, Number.NaN]) {
+        expect(checkPortBase(65535 - 2)).toBe(65533);
+        for (const bad of [1023, 65534, 70000, 1.5, Number.NaN]) {
             expect(() => checkPortBase(bad), String(bad)).toThrow(DeployError);
         }
     });
@@ -142,9 +134,9 @@ describe("the generated settings", () => {
     it("puts every bind source inside the state directory", () => {
         const values = env();
         for (const key of [
-            "DOKKU_DATA_DIR",
             "LAUNCHPAD_BACKUP_DIR",
-            "LAUNCHPAD_DOKKU_SSH_KEY_FILE",
+            "LAUNCHPAD_ROUTER_TOKEN_FILE",
+            "LAUNCHPAD_ROUTER_EPOCH_FILE",
             "LAUNCHPAD_ROUTER_TLS_KEY_FILE",
         ]) {
             expect(values[key]!.startsWith(`${REPO}/.local-deploy/`), key).toBe(true);
@@ -200,13 +192,12 @@ describe("hostnames and TLS settings", () => {
 describe("credential commands", () => {
     it("are argument arrays with no secret and paths inside the state directory", () => {
         const c = credentialCommands(layout);
-        for (const args of [c.sshKeygen, c.caKey, c.serverCsr, c.serverCert]) {
-            expect(args[0]).toMatch(/^(ssh-keygen|openssl)$/);
+        for (const args of [c.caKey, c.serverCsr, c.serverCert]) {
+            expect(args[0]).toBe("openssl");
             for (const arg of args.filter((a) => a.startsWith("/home"))) {
                 expect(arg.startsWith(layout.dir + "/")).toBe(true);
             }
         }
-        expect(c.sshKeygen).toContain("");
         expect(c.extensions).toContain("DNS:router");
         expect(OWNED_BY_SERVICE).toContain("backups");
     });

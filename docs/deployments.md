@@ -158,17 +158,17 @@ not provide evidence, queue a correction or release pins. API keys cannot reques
 The instance operator can read the latest 100 requests with
 `bun .output/admin.mjs reconciliation-requests`. This is audit history, not a live work queue:
 recheck whether the work is still held. For a routing operation, use `promotion-reconcile` above.
-For deployment or deletion, check Dokku **by exact name**, then record what you saw:
+For deployment or deletion, check the runtime state **by exact name**, then record what you saw:
 
 ```sh
 bun .output/admin.mjs deployment-reconcile --deployment <id> \
-  --outcome failed-clean --i-have-verified-dokku-by-exact-name
+  --outcome failed-clean --i-have-verified-by-exact-name
 ```
 
-Outcomes: `succeeded` (deployment: it serves its recorded image; deletion: the app is gone),
-`failed-clean` (deployment: nothing of it exists; deletion: the app was not destroyed), `failed-owned`
-(deployment: its app exists, so a later deletion may destroy it) and `abandon` (deployment; nothing
-unrecorded is ever destroyed). The command never calls Dokku and is audited.
+Outcomes: `succeeded` (deployment: it serves its recorded manifest; deletion: its runtime resources are gone),
+`failed-clean` (deployment: nothing of it exists; deletion: resources were not removed), `failed-owned`
+(deployment: its resources exist, so a later deletion may remove them) and `abandon` (deployment; nothing
+unrecorded is ever destroyed). The command never calls any runtime and is audited.
 
 ## Turn it off
 

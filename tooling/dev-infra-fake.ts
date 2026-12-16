@@ -44,7 +44,7 @@ export class DevHost extends FakeHost {
             );
         switch (sub[0]) {
             case "build":
-                for (const s of ["dokku", "router"]) {
+                for (const s of ["router"]) {
                     const tag = `${project}/${s}:local`;
                     this.images.set(tag, this.id().slice(0, 12));
                     this.imageLabels.set(tag, project);
@@ -53,9 +53,7 @@ export class DevHost extends FakeHost {
             case "up": {
                 const wanted = sub.filter((x) => !x.startsWith("-")).slice(1);
                 const services =
-                    wanted.length > 0
-                        ? wanted
-                        : ["postgres", "adminer", "mailpit", "dokku", "router"];
+                    wanted.length > 0 ? wanted : ["postgres", "adminer", "mailpit", "router"];
                 for (const name of services) {
                     const existing = svc(name);
                     if (existing) {
@@ -67,10 +65,10 @@ export class DevHost extends FakeHost {
                     });
                     c.networks = [`${project}_backend`];
                 }
-                for (const n of [`${project}_backend`, `${project}-apps`]) {
+                for (const n of [`${project}_backend`]) {
                     if (!this.networks.has(n)) this.networks.set(n, { project, members: [] });
                 }
-                for (const v of ["postgres-data", "router-state"]) {
+                for (const v of ["postgres-data", "launchpad-data", "router-state"]) {
                     this.volumes.set(`${project}_${v}`, project);
                 }
                 return ok();

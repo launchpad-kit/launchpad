@@ -8,12 +8,12 @@ down migration. v1 starts with an empty database. Rehearse later upgrades on dis
    outage. Stop all workers and the controller and wait for them to exit. A worker with
    deployments off stops at once; an enabled worker needs its stop grace period (at least 30 seconds),
    then the same settlement wait as [restore, step 1](restore.md): longer than one
-   290-second dispatch and the five-minute lease, and no worker-started Docker or
-   Dokku process left on the Dokku host. An interrupted effect may be unconfirmed, but its
+   290-second dispatch and the five-minute lease, and no worker-started runtime
+   process left running. An interrupted effect may be unconfirmed, but its
    status changes only when a worker next claims it after its lease lapses. After the
    upgraded worker has restarted, look for `reconciliation-needed` deployments, and for held deletions
    (`deployment_deletion_operation.status = 'reconciliation-needed'`; an event is history, so do not
-   rely on it), and use `deployment-reconcile`; it records an observation and never calls Dokku.
+   rely on it), and use `deployment-reconcile`; it records an observation and never calls any runtime.
    One lookup is not enough: a worker claims the oldest runnable work first and finishes each
    deployment before the next, so interrupted work that is newer than queued work is claimed
    later. Repeat the lookup until no deployment is `queued`, `preparing`, `building`, `deploying`
@@ -23,7 +23,7 @@ down migration. v1 starts with an empty database. Rehearse later upgrades on dis
    lets the worker continue it. Never retry by hand.
 
 2. Take and verify a [pre-upgrade backup](backup.md) with the current version.
-   Keep the dump and archives together; preserve Dokku state, router state, settings
+   Keep the dump and archives together; preserve BlobStore contents, router state, settings
    and credentials separately.
 
 3. Make the new controller image available **without starting the server or
@@ -67,7 +67,7 @@ controller and the worker (the worker then needs the router settings, see [insta
 `recovery-clear` reads the router whenever the router settings
 (`LAUNCHPAD_ALIAS_CONTROL_URL` and the rest) are configured for it, and refuses if the database holds any
 alias but none are configured, so an installation that has created aliases must keep the router settings on
-the host that runs `recovery-clear`. The command also needs pinned Dokku settings and the
+the host that runs `recovery-clear`. The command also needs the
 restored archive directory. **Rolling back by restoring the pre-upgrade backup removes every promotion, withdrawal and alias
 created after that backup**: they are absent from the restored database, not queued or pinned, and
 the router may already serve them. Treat that as a restore: follow [restore](restore.md), including

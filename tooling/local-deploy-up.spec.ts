@@ -66,16 +66,11 @@ describe("up on a fresh machine", () => {
         expect(summary.project).toBe(project);
         expect(summary.ports).toEqual({
             controller: 32180,
-            http: 32181,
             router: 32182,
-            ssh: 32222,
-            https: 32443,
         });
         const steps = [
             "compose build",
-            "compose up -d --no-build postgres dokku",
-            "compose exec -T dokku dokku network:set",
-            "compose exec -T dokku dokku ssh-keys:add",
+            "compose up -d --no-build postgres",
             "compose run --rm --no-deps --pull never -T router init --token-stdin",
             "run --rm --pull never --network none --user 0 --mount",
             "compose run --rm --no-deps --pull never -T admin migrate",
@@ -93,7 +88,7 @@ describe("up on a fresh machine", () => {
                 .projectContainers(project)
                 .map((c) => c.labels["com.docker.compose.service"])
                 .sort(),
-        ).toEqual(["controller", "dokku", "postgres", "router", "worker"]);
+        ).toEqual(["controller", "postgres", "router", "worker"]);
         expect(order).toEqual(["seed"]);
     });
 
@@ -116,7 +111,7 @@ describe("up on a fresh machine", () => {
             "override.json",
             "state.json",
             "credentials/token",
-            "credentials/id_ed25519",
+            "tls/server.key",
         ]) {
             expect((host.nodes.get(`${host.dir}/${name}`) as { mode: number }).mode, name).toBe(
                 0o600,
@@ -128,9 +123,6 @@ describe("up on a fresh machine", () => {
         // The service user owns what it reads; the host user never needs it again.
         expect((host.nodes.get(`${host.dir}/credentials/token`) as { uid: number }).uid).toBe(
             10001,
-        );
-        expect(host.text(`${host.dir}/credentials/known_hosts`)).toContain(
-            "dokku ssh-ed25519 AAAADOKKUHOSTKEY",
         );
         expect(host.text(`${host.dir}/credentials/epoch`)).toContain("d9a4ff5b");
     });
@@ -210,22 +202,19 @@ describe("the admin profile", () => {
 
 describe("resumable credentials", () => {
     const set = [
-        "credentials/id_ed25519",
-        "credentials/id_ed25519.pub",
         "credentials/token",
         "credentials/epoch",
-        "credentials/known_hosts",
         "tls/ca.pem",
         "tls/server.pem",
         "tls/server.key",
     ];
-    it("regenerates the whole set after openssl failed behind ssh-keygen", async () => {
+    it("regenerates the whole set after openssl failed", async () => {
         let broken = true;
         host.failures.push((args) =>
             broken && args[0] === "openssl" ? { code: 127, output: "not found" } : undefined,
         );
         expect(await fails(up(deps()))).toContain("openssl");
-        expect(host.nodes.has(`${host.dir}/credentials/id_ed25519`)).toBe(true);
+        expect(host.nodes.has(`${host.dir}/credentials/token`)).toBe(true);
         expect(host.nodes.has(`${host.dir}/tls/server.pem`)).toBe(false);
         expect(host.calls.some((a) => a.includes("build"))).toBe(false);
         broken = false;
@@ -233,7 +222,7 @@ describe("resumable credentials", () => {
         for (const name of set) {
             expect(host.nodes.get(`${host.dir}/${name}`)?.kind, name).toBe("file");
         }
-        for (const name of ["credentials/id_ed25519", "credentials/token", "tls/server.key"]) {
+        for (const name of ["credentials/token", "tls/server.key"]) {
             expect((host.nodes.get(`${host.dir}/${name}`) as { mode: number }).mode & 0o077).toBe(
                 0,
             );
@@ -261,11 +250,11 @@ describe("resumable credentials", () => {
 describe("directories and ownership", () => {
     it("repairs every service-owned entry after a partly finished chown", async () => {
         await up(deps());
-        (host.nodes.get(`${host.dir}/credentials/known_hosts`) as { uid: number }).uid = 1000;
+        (host.nodes.get(`${host.dir}/credentials/epoch`) as { uid: number }).uid = 1000;
         host.calls.length = 0;
         await up(deps());
         expect(host.calls.some((a) => a.includes("chown"))).toBe(true);
-        expect((host.nodes.get(`${host.dir}/credentials/known_hosts`) as { uid: number }).uid).toBe(
+        expect((host.nodes.get(`${host.dir}/credentials/epoch`) as { uid: number }).uid).toBe(
             10001,
         );
     });
@@ -292,11 +281,11 @@ describe("directories and ownership", () => {
                     version: "1",
                 }),
             );
-            for (const n of ["dokku", "backups", "tls", "credentials"])
-                host.addDir(`${host.dir}/${n}`, n === "dokku" ? 0o755 : 0o700);
+            for (const n of ["backups", "tls", "credentials"])
+                host.addDir(`${host.dir}/${n}`, 0o700);
             tamper();
             expect(await fails(up(deps()))).toContain(".local-deploy/");
-            expect(host.calls.some((a) => a.includes("ssh-keygen") || a.includes("build"))).toBe(
+            expect(host.calls.some((a) => a.includes("openssl") || a.includes("build"))).toBe(
                 false,
             );
         }
@@ -393,7 +382,7 @@ describe("re-running up after a stop", () => {
         for (const c of host.projectContainers(project)) c.state = "exited";
         await up(deps());
         const containers = host.projectContainers(project);
-        expect(containers).toHaveLength(5);
+        expect(containers).toHaveLength(4);
         expect(containers.every((c) => c.state === "running")).toBe(true);
     });
 });
@@ -414,28 +403,28 @@ describe("re-running up", () => {
     it("keeps files and bootstrap, and re-checks the stack", async () => {
         await up(deps());
         const env = host.text(`${host.dir}/compose.env`);
-        const key = host.text(`${host.dir}/credentials/id_ed25519`);
+        const token = host.text(`${host.dir}/credentials/token`);
         const before = host.calls.length;
         await up(deps());
         const again = host.calls.slice(before).map((a) => host.describe(a));
         expect(host.text(`${host.dir}/compose.env`)).toBe(env);
-        expect(host.text(`${host.dir}/credentials/id_ed25519`)).toBe(key);
-        expect(again.some((c) => /^(ssh-keygen|openssl)/.test(c))).toBe(false);
-        expect(
-            again.some((c) => c.includes("init --token-stdin") || c.includes("ssh-keys:add")),
-        ).toBe(false);
-        expect(host.projectContainers(project)).toHaveLength(5);
+        expect(host.text(`${host.dir}/credentials/token`)).toBe(token);
+        expect(again.some((c) => c.startsWith("openssl"))).toBe(false);
+        expect(again.some((c) => c.includes("init --token-stdin"))).toBe(false);
+        expect(host.projectContainers(project)).toHaveLength(4);
         expect(seeded).toHaveLength(2);
     });
 
     it("accepts a persisted port that its own container publishes, and refuses another owner", async () => {
         await up(deps());
         host.busyPorts.add(32180);
-        host.busyPorts.add(32181);
+        host.busyPorts.add(32182);
         await up(deps());
-        host.busyPorts.add(32222);
+        // Simulate another process owning router's port when router is stopped
+        host.containers.find((c) => c.labels["com.docker.compose.service"] === "router")!.state =
+            "exited";
         const message = await fails(up(deps()));
-        expect(message).toContain("ssh port 32222");
+        expect(message).toContain("router port 32182");
         expect(message).toContain("--port-base");
     });
 
@@ -447,30 +436,27 @@ describe("re-running up", () => {
 
 describe("ports", () => {
     it("names a busy default and the option to move it, before writing anything", async () => {
-        host.busyPorts.add(32181);
+        host.busyPorts.add(32182);
         const message = await fails(up(deps()));
-        expect(message).toContain("http port 32181");
+        expect(message).toContain("router port 32182");
         expect(message).toContain("--port-base");
         expect(host.calls.some((a) => a.includes("build"))).toBe(false);
         expect(host.nodes.has(`${host.dir}/compose.env`)).toBe(false);
     });
 
-    it("uses another base from offsets 0, 1, 2, 42 and 263", async () => {
+    it("uses another base from offsets 0 and 2", async () => {
         host.busyPorts.add(32180);
         const summary = await up(deps(), { portBase: 40000 });
         expect(summary.ports).toEqual({
             controller: 40000,
-            http: 40001,
             router: 40002,
-            ssh: 40042,
-            https: 40263,
         });
         const env = parseEnv(host.text(`${host.dir}/compose.env`)!);
-        expect(env.DOKKU_SSH_HOST_PORT).toBe("40042");
+        expect(env.ROUTER_DATA_HOST_PORT).toBe("40002");
     });
 
-    it("refuses a base outside 1024..65272 without touching anything", async () => {
-        for (const portBase of [1023, 65273]) {
+    it("refuses a base outside 1024..65533 without touching anything", async () => {
+        for (const portBase of [1023, 65534]) {
             expect(await fails(up(deps(), { portBase }))).toContain("--port-base");
         }
         expect(host.calls).toHaveLength(0);
@@ -563,20 +549,20 @@ describe("refusals", () => {
 });
 
 describe("waiting", () => {
-    it("gives up on a Dokku that never becomes healthy and keeps everything", async () => {
-        host.unhealthy.add("dokku");
+    it("gives up on a service that never becomes healthy and keeps everything", async () => {
+        host.unhealthy.add("router");
         const message = await fails(up(deps()));
-        expect(message).toContain("Timed out waiting for dokku");
+        expect(message).toContain("Timed out waiting for router");
         expect(message).toContain(`docker compose -p ${project} --env-file`);
-        expect(message).toContain("logs --tail 50 dokku");
-        expect(host.clock).toBeGreaterThanOrEqual(11 * 60_000);
+        expect(message).toContain("logs --tail 50 router");
+        expect(host.clock).toBeGreaterThanOrEqual(7 * 60_000);
         expect(host.projectContainers(project).length).toBeGreaterThan(0);
         expect(host.nodes.has(`${host.dir}/state.json`)).toBe(true);
-        expect(host.logs.some((l) => l.includes("Still waiting for dokku"))).toBe(true);
+        expect(host.logs.some((l) => l.includes("Still waiting for router"))).toBe(true);
     });
 
     it("stops waiting on an interrupt and leaves what exists", async () => {
-        host.unhealthy.add("dokku");
+        host.unhealthy.add("router");
         const abort = new AbortController();
         const base = host.deps({ seed: stubSeed as never, signal: abort.signal });
         base.sleep = async (ms) => {
@@ -588,17 +574,11 @@ describe("waiting", () => {
     });
 
     it("says when a service exits", async () => {
-        host.failures.push((args) => {
-            if (host.describe(args).startsWith("compose up -d --no-build postgres dokku")) {
-                queueMicrotask(() => undefined);
-            }
-            return undefined;
-        });
         host.unhealthy.add("postgres");
         const original = host.run;
         host.run = async (args, input) => {
             const result = await original(args, input);
-            if (host.describe(args).startsWith("compose up -d --no-build postgres dokku")) {
+            if (host.describe(args).startsWith("compose up -d --no-build postgres")) {
                 for (const c of host.containers)
                     if (c.labels["com.docker.compose.service"] === "postgres") c.state = "exited";
             }
@@ -651,7 +631,7 @@ describe("every printed Compose hint", () => {
             ))
                 hints.push(m[0]);
         };
-        host.unhealthy.add("dokku");
+        host.unhealthy.add("router");
         grab(await fails(up(deps())));
         host = new FakeHost();
         await up(deps());
@@ -659,19 +639,12 @@ describe("every printed Compose hint", () => {
         host.containers.find((c) => c.labels["com.docker.compose.service"] === "worker")!.state =
             "exited";
         await status(deps());
-        host.containers.find((c) => c.labels["com.docker.compose.service"] === "dokku")!.state =
-            "exited";
-        const { down } = await import("./local-deploy");
-        grab(await fails(down(deps())));
-        host.failures.push((args) =>
-            args.includes("build") ? { code: 1, output: "", stdout: "" } : undefined,
-        );
         host = new FakeHost();
         host.failures.push((args) =>
             args.includes("build") ? { code: 1, output: "", stdout: "" } : undefined,
         );
         grab(await fails(up(deps())));
-        expect(hints.length).toBeGreaterThanOrEqual(4);
+        expect(hints.length).toBeGreaterThanOrEqual(3);
         for (const hint of hints) {
             expect(hint, hint).toMatch(
                 /-p launchpad-local-[0-9a-f]{8} --env-file \S+compose\.env -f \S+docker-compose\.yaml -f \S+override\.json/,
@@ -692,10 +665,8 @@ describe("status", () => {
         );
         await status(deps());
         expect(
-            host.logs.filter((l) =>
-                /^\s+(postgres|dokku|controller|worker|router)\s+unknown$/.test(l),
-            ),
-        ).toHaveLength(5);
+            host.logs.filter((l) => /^\s+(postgres|controller|worker|router)\s+unknown$/.test(l)),
+        ).toHaveLength(4);
         host.failures.length = 0;
         host.failures.push((args) =>
             args.includes("ps") && args.includes("--format")

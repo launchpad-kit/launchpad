@@ -303,7 +303,7 @@ describe("recovery counters", () => {
             expect(audit).toEqual([
                 {
                     detail: expect.stringMatching(
-                        /^attested=checked-dokku-host;router-epoch=changed;anchor=[0-9a-f-]{36};current=[0-9a-f-]{36}$/,
+                        /^attested=checked-host;router-epoch=changed;anchor=[0-9a-f-]{36};current=[0-9a-f-]{36}$/,
                     ),
                 },
             ]);
@@ -329,7 +329,7 @@ describe("recovery counters", () => {
                 .execute();
             expect(audit).toEqual([
                 {
-                    detail: "attested=checked-dokku-host;router-epoch=unrecorded-confirmed",
+                    detail: "attested=checked-host;router-epoch=unrecorded-confirmed",
                 },
             ]);
         });

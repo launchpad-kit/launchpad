@@ -434,7 +434,7 @@ async function insertDeployment(app: string, artifact: string, createdAt: string
             .values({ hostname, owner_kind: "deployment", owner_id: id, organization_id: orgA })
             .execute();
         await trx
-            .insertInto("dokku_name_reservation")
+            .insertInto("app_name_reservation")
             .values({
                 app_name: appName,
                 owner_kind: "deployment",

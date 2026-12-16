@@ -2,12 +2,12 @@
 
 For an instance operator restoring a **matched** database dump and archive
 directory. This procedure includes the steps that `restore` cannot perform
-or prove. `restore` never contacts Dokku. Back up the target database first.
+or prove. `restore` never contacts external runtimes or the router data plane. Back up the target database first.
 
 For loss of the whole host, the database/archive backup is only one part of the
-recovery set. Also recover Dokku and router state, the recorded container images,
-network settings and credentials. See the [clean-host rehearsal and its
-checks](plans/production-fresh-host-recovery.md). Dokku service health is not
+recovery set. Also recover BlobStore contents (or redeploy from restored archives),
+router state, the recorded container images, network settings and credentials. See the [clean-host rehearsal and its
+checks](plans/production-fresh-host-recovery.md). Service health alone is not
 enough: verify the expected deployment identities on preview and alias routes
 before reopening writes.
 
@@ -20,14 +20,11 @@ a repair. Use the operator checks in this runbook to complete recovery.
 1. Close **all management access** at the private ingress (including API-key
    access); keep it closed through restore and credential reconciliation.
    Stop all workers, the controller and every admin job that can write to the
-   target database, and wait for their processes to exit. Wait for remote Dokku
+   target database, and wait for their processes to exit. Wait for any in-flight runtime
    operations to settle. An enabled deployment worker needs its stop grace period (at least 30 seconds) and then a wait longer than one dispatch (290
-   seconds) and the five-minute lease. An interrupted deployment step or app
-   destroy comes back as `reconciliation-needed`; an interrupted image removal
-   resumes on the next claim. Verify on the Dokku host that no
-   worker-started Docker/Dokku process remains. An SSH client exiting or an app
-   disappearing is not proof of settlement. Make sure no other installation shares this Dokku
-   host and data directory.
+   seconds) and the five-minute lease. An interrupted deployment step or deletion
+   comes back as `reconciliation-needed`. Verify on the runtime host(s) that no
+   worker-started process remains. Make sure no other installation shares this data directory or router.
 2. Verify the directory, then restore into an **empty** database owned by the
    runtime role using the same `LAUNCHPAD_DATA_DIR`, `DATABASE_URL` and
    `pg_restore` (or `LAUNCHPAD_PG_RESTORE`) as the installation:
@@ -56,17 +53,11 @@ a repair. Use the operator checks in this runbook to complete recovery.
 3. If `restore` reports pending migrations, run `migrate` from the intended
    version (`migrate` refuses an empty database next to a data directory that holds archives, which
    looks like a lost database: restore a backup instead, or pass `--allow-orphaned-data` to reuse the
-   data directory deliberately; it does not look at Dokku, `drift` finds orphan apps), then `migrate --status` (`pending: 0`, exit 0). Run
-   `bun .output/admin.mjs check-restore` with the pinned `DOKKU_SSH_*` settings
-   while workers are stopped. It lists **missing archives, missing deployment apps
-   and passed deployment preview deadlines**. Queued
-   jobs have not touched Dokku and are not probed. `--no-dokku` is only a partial check.
-   Missing archives require repair before a deployment; an unreachable Dokku
-   is an error, not a missing app. The check changes nothing. On a database that is not migrated it
+   data directory deliberately), then `migrate --status` (`pending: 0`, exit 0). Run
+   `bun .output/admin.mjs check-restore` while workers are stopped. It lists **missing archives
+   and passed deployment preview deadlines**.
+   Missing archives require repair before a deployment. The check changes nothing. On a database that is not migrated it
    prints the schema message and exits 2 ("could not check"; 1 stays "findings"); `drift` does the same.
-   It also exits 1 for a deployment that never got a Dokku app (one that failed
-   at its first step); that is not damage from the restore. Delete such a
-   deployment through the API once recovery is cleared, and the check is clean.
 4. **Before starting any controller**, run `bun .output/admin.mjs revoke-all-credentials
    --i-understand-this-signs-everyone-out` with every controller stopped. The restored
    database holds the sessions, API keys, emailed tokens and invitations of the backup
@@ -158,9 +149,8 @@ a repair. Use the operator checks in this runbook to complete recovery.
     ingress. Keep every worker stopped until recovery is cleared in step 6 (a worker
     with deployments off is harmless), then start enabled workers.
 
-5. Never manually delete a Dokku app just because it was absent in step 3.
-   A restored database can leave unreferenced apps; Launchpad leaves those alone. The
-   model remains mutation-blocked until recovery is explicitly cleared.
+5. Never manually delete BlobStore objects or router routes just because they look unreferenced in step 3.
+   The model remains mutation-blocked until recovery is explicitly cleared.
 6. Reconcile **before** clearing. With aliases in use, start the router again (rotation needs it
    stopped), keep every worker stopped, and run
    `bun .output/admin.mjs recovery-raise-counters`. It needs the router settings
@@ -185,28 +175,27 @@ a repair. Use the operator checks in this runbook to complete recovery.
    verification fails, keep recovery blocked and retry after investigating. Do not
    republish a hostname recorded for a different alias ID.
 
-    If the restored committed target can no longer serve (for example its Dokku app
-    is gone and a replacement router has no route), republish cannot verify it and
-    recovery stays blocked. Once you have checked the Dokku host, run
+    If the restored committed target can no longer serve (for example its blobs or
+    runtime target are gone and a replacement router has no route), republish cannot verify it and
+    recovery stays blocked. Once you have checked the runtime host, run
     `recovery-republish-alias --alias <uuid> --withdraw-unservable-target`. This
     **overrides the restored database's committed target**: it refuses if the target
-    still serves or if its exact Dokku app still exists or cannot be checked.
+    still serves.
     A 404 or 502–504 without a deployment identity indicates the target is not
-    serving, but is not enough on its own to authorize withdrawal. The command uses
-    the pinned `DOKKU_SSH_*` settings to confirm the app is missing, writes a tombstone
+    serving. The command writes a tombstone
     above both generation fences, verifies the exact
     tombstone and that nothing is served, then records a withdrawal, releases the
     alias hostname reservation and unpins the target. It is audited with the
     withdrawn target and the old deployment stays in history.
 
     Keep ingress closed and workers stopped. After at least **25 minutes from the
-    recorded restore start**, check the Dokku host and confirm that no operation
+    recorded restore start**, confirm that no operation
     dispatched before the restore is still running. As the controller's OS user, run
-    `bun .output/admin.mjs recovery-clear --i-have-checked-the-dokku-host`.
-    The command needs the pinned `DOKKU_SSH_*` settings, the data directory, the
-    configured proxy origins for identity checks, and the router settings if aliases
+    `bun .output/admin.mjs recovery-clear --i-have-checked-the-host`.
+    The command needs the data directory, the
+    configured router probe origin for identity checks, and the router settings if aliases
     exist or a router was configured at restore time. It checks the restored database,
-    archived files, Dokku apps/domains, and the applicable router/identity sources
+    archived files, and the applicable router/identity sources
     under the recovery lock. A required source that cannot be read blocks clearing.
 
     The router must be on an epoch different from the one recorded before restore.

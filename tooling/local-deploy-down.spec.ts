@@ -74,10 +74,8 @@ describe("down on a finished stack", () => {
         const order = [
             "stop --time 30",
             "stop --time 30",
-            "top ",
             "compose exec -T postgres psql",
-            "apps:list",
-            "apps:destroy lp-abcdefghij --force",
+            "rm -f",
             "compose exec -T postgres psql",
             "compose down --volumes --remove-orphans",
             "--entrypoint rm",
@@ -102,7 +100,7 @@ describe("down on a finished stack", () => {
         host.deploySite(project, site(1));
         let seen: string | null = null;
         host.failures.push((args) => {
-            if (args.includes("apps:destroy") && seen === null)
+            if (args.includes("rm") && args.includes("-f") && seen === null)
                 seen = host.text(`${host.dir}/inventory.json`);
             return undefined;
         });
@@ -140,7 +138,7 @@ describe("down on a finished stack", () => {
         expect(host.calls.some((a) => a.includes("stop"))).toBe(false);
     });
 
-    it("leaves other images and networks alone, and removes only the five project tags", async () => {
+    it("leaves other images and networks alone, and removes only the four project tags", async () => {
         await ready();
         for (const own of [
             "postgres:17-alpine",
@@ -165,13 +163,11 @@ describe("down on a finished stack", () => {
             .map((a) => a[a.indexOf("rm") + 1]!);
         for (const ref of removed) {
             expect(
-                ref === imageTagFor(ID1) ||
-                    ref.startsWith("dokku/lp-") ||
-                    Object.values(projectImages(project)).includes(ref),
+                ref === imageTagFor(ID1) || Object.values(projectImages(project)).includes(ref),
                 ref,
             ).toBe(true);
         }
-        expect(removed.filter((r) => r.startsWith(`${project}/`))).toHaveLength(5);
+        expect(removed.filter((r) => r.startsWith(`${project}/`))).toHaveLength(4);
     });
 
     it("builds every removal argument from validated records, with no wildcard, prefix or prune", async () => {
@@ -183,8 +179,6 @@ describe("down on a finished stack", () => {
             ...Object.values(projectImages(project)),
             imageTagFor(ID1),
             imageTagFor(ID2),
-            "dokku/lp-abcdefghij:latest",
-            "dokku/lp-klmnopqrst:latest",
             appsNetwork(project),
         ]);
         await down(deps());
@@ -210,20 +204,12 @@ describe("every deployment state is destroyed directly", () => {
     ]) {
         it(`${state}`, async () => {
             await ready();
-            host.deploySite(project, site(1, state), { dokku: state !== "deleted" });
+            host.deploySite(project, site(1, state));
             await down(deps());
             gone();
             expect(host.calls.some((a) => a.join(" ").includes("/api/"))).toBe(false);
         });
     }
-
-    it("removes every tag of the exact repositories, not only latest", async () => {
-        await ready();
-        host.deploySite(project, site(1), { tags: ["latest", "v1", "<none>"] });
-        host.images.set("dokku/lp-abcdefghijx:latest", "bbbbbbbbbbbb");
-        await down(deps());
-        expect(host.snapshot().images).toEqual(["dokku/lp-abcdefghijx:latest"]);
-    });
 });
 
 describe("the current CLI profile on down", () => {
@@ -252,13 +238,13 @@ describe("the current CLI profile on down", () => {
 });
 
 describe("foreign containers and helper arguments", () => {
-    it("never removes a container of another Compose project that carries the app label", async () => {
+    it("never removes a container of another Compose project that carries the deployment label", async () => {
         await ready();
         host.deploySite(project, site(1));
         const foreign = host.add("other-web-1", "other-project", "web", {
             labels: {
                 "com.docker.compose.project": "other-project",
-                "com.dokku.app-name": "lp-abcdefghij",
+                "launchpad.deployment": ID1,
             },
         });
         await down(deps());
@@ -316,32 +302,15 @@ describe("discovery", () => {
 
     it("ignores, reports and never destroys names that do not match", async () => {
         await ready();
-        host.strangeApps = ["myblog"];
         host.networks.get(appsNetwork(project))!.members.push("redis.web.1", "my-other-container");
         await down(deps());
-        expect(host.logs.join("\n")).toContain("Ignoring myblog");
         expect(host.logs.join("\n")).toContain("Ignoring my-other-container");
-        expect(host.calls.some((a) => a.includes("myblog"))).toBe(false);
-    });
-
-    it("finds a deploy made after the last status when the database is down", async () => {
-        await ready();
-        host.deploySite(project, site(1));
-        await status(deps());
-        host.deploySite(project, site(2), { inDb: false });
-        host.dbUp = false;
-        await down(deps());
-        expect(host.logs.join("\n")).toContain("database could not be read");
-        // The app is found and destroyed; its image tag cannot be derived without an id.
-        expect(host.logs.join("\n")).toContain("could not be derived");
-        expect(host.snapshot().containers).toEqual([]);
-        expect(host.snapshot().images).toEqual([imageTagFor(ID2)]);
+        expect(host.calls.some((a) => a.includes("my-other-container"))).toBe(false);
     });
 
     it("scans the apps network only when it carries the project label", async () => {
         await ready();
         host.deploySite(project, site(1), { inDb: false });
-        host.dokkuApps.delete("lp-abcdefghij");
         host.networks.get(appsNetwork(project))!.project = "someone-else";
         host.dbUp = false;
         // The foreign network is neither scanned, removed nor counted as ours: down finishes.
@@ -433,12 +402,12 @@ describe("interruption between removals", () => {
         host.deploySite(project, site(2));
         const abort = new AbortController();
         host.failures.push((args) => {
-            if (args.includes("apps:destroy")) abort.abort();
+            if (args.includes("rm") && args.includes("-f")) abort.abort();
             return undefined;
         });
         const message = await fails(down(deps({ signal: abort.signal })));
         expect(message).toContain("Interrupted");
-        expect(host.calls.filter((a) => a.includes("apps:destroy"))).toHaveLength(1);
+        expect(host.calls.filter((a) => a.includes("rm") && a.includes("-f"))).toHaveLength(1);
         expect(host.nodes.has(`${host.dir}/state.json`)).toBe(true);
         expect(JSON.parse(host.text(`${host.dir}/inventory.json`)!).sites).toHaveLength(2);
         host.failures.length = 0;
@@ -453,17 +422,6 @@ describe("preflight", () => {
         host.dockerUp = false;
         expect(await fails(down(deps()))).toContain("Docker daemon");
         expect(host.nodes.has(`${host.dir}/state.json`)).toBe(true);
-    });
-
-    it("fails when Dokku exists but is not running", async () => {
-        await ready();
-        host.containers.find((c) => c.labels["com.docker.compose.service"] === "dokku")!.state =
-            "exited";
-        const message = await fails(down(deps()));
-        expect(message).toContain(`docker compose -p ${project} --env-file`);
-        expect(message).toContain("start dokku postgres");
-        expect(host.calls.some((a) => a.includes("stop"))).toBe(false);
-        expect(host.nodes.has(host.dir)).toBe(true);
     });
 
     it("says nothing to remove when nothing exists, and refuses resources without a directory", async () => {
@@ -489,7 +447,7 @@ describe("preflight", () => {
 
     it("refuses a directory with extra children when state.json is missing", async () => {
         host.addDir(host.dir, 0o700);
-        host.addDir(`${host.dir}/dokku`, 0o755);
+        host.addDir(`${host.dir}/backups`, 0o700);
         host.addFile(`${host.dir}/notes.txt`, "mine");
         expect(await fails(down(deps()))).toContain("notes.txt");
         expect(host.nodes.has(`${host.dir}/notes.txt`)).toBe(true);
@@ -497,25 +455,12 @@ describe("preflight", () => {
 });
 
 describe("stragglers", () => {
-    it("fails by name when a build keeps running, and a rerun succeeds", async () => {
-        await ready();
-        host.deploySite(project, site(1));
-        host.settleAfter = 1000;
-        const message = await fails(down(deps()));
-        expect(message).toContain("still running");
-        expect(host.calls.some((a) => a.includes("apps:destroy"))).toBe(false);
-        expect(host.nodes.has(host.dir)).toBe(true);
-        host.settleAfter = 0;
-        await down(deps());
-        gone();
-    });
-
     it("catches an app that appears after the destroy, and the rerun removes it", async () => {
         await ready();
         host.deploySite(project, site(1));
         let added = false;
         host.failures.push((args) => {
-            if (args.includes("apps:destroy") && !added) {
+            if (args.includes("rm") && args.includes("-f") && !added) {
                 added = true;
                 host.deploySite(project, site(2));
             }
@@ -530,14 +475,14 @@ describe("stragglers", () => {
 });
 
 describe("the root helper", () => {
-    it("uses the pinned postgres image and removes only the four fixed names", async () => {
+    it("uses the pinned postgres image and removes only the three fixed names", async () => {
         await ready();
         await down(deps());
         const helper = host.calls.find((a) => a.includes("--entrypoint") && a.includes("rm"))!;
         expect(helper).toContain(PG_IMAGE);
         expect(helper.slice(helper.indexOf("-rf"))).toEqual([
             "-rf",
-            ...["dokku", "backups", "credentials", "tls"].map((n) => `/state/${n}`),
+            ...["backups", "credentials", "tls"].map((n) => `/state/${n}`),
         ]);
         expect(helper).toContain("--network");
         expect(helper[helper.indexOf("--network") + 1]).toBe("none");
@@ -586,12 +531,10 @@ describe("the root helper", () => {
 
     it("keeps the directory and prints the manual commands when the helper cannot run", async () => {
         await ready();
-        for (const k of host.files(`${host.dir}/dokku`))
-            (host.nodes.get(k) as { uid: number }).uid = 0;
-        host.nodes.set(`${host.dir}/dokku/home`, { kind: "dir", uid: 0, mode: 0o755 });
+        host.nodes.set(`${host.dir}/backups/sub`, { kind: "dir", uid: 0, mode: 0o755 });
         host.helperFails = true;
         const message = await fails(down(deps()));
-        expect(message).toContain(`sudo rm -rf ${host.dir}/dokku`);
+        expect(message).toContain(`sudo rm -rf ${host.dir}/backups`);
         expect(message).toContain(`sudo rm -rf ${host.dir}/credentials`);
         expect(host.nodes.has(`${host.dir}/compose.env`)).toBe(true);
         expect(host.nodes.has(`${host.dir}/override.json`)).toBe(true);
@@ -612,7 +555,6 @@ describe("interruption and rerun", () => {
         await expect(down(deps())).rejects.toThrow("killed");
         expect(host.projectContainers(project)).toHaveLength(0);
         host.images.set(imageTagFor(ID1), "cccccccccccc");
-        host.images.set("dokku/lp-abcdefghij:latest", "dddddddddddd");
         host.calls.length = 0;
         await down(deps());
         gone();
@@ -696,13 +638,9 @@ describe("interruption and rerun", () => {
 
 describe("an interrupted up leaves a state down can clean", () => {
     const groups: [string, (a: string[]) => boolean][] = [
-        ["after state.json, before images", (a) => a[0] === "stat"],
+        ["after state.json, before images", (a) => a[0] === "openssl"],
         ["before the images are built", (a) => a.includes("build")],
-        [
-            "before Dokku starts",
-            (a) => a.includes("postgres") && a.includes("dokku") && a.includes("up"),
-        ],
-        ["during the bootstrap", (a) => a.includes("network:set")],
+        ["before PostgreSQL starts", (a) => a.includes("postgres") && a.includes("up")],
         ["before the router is initialised", (a) => a.includes("init")],
         ["before the migration", (a) => a.includes("migrate")],
         ["before the services start", (a) => a.includes("up") && !a.includes("postgres")],

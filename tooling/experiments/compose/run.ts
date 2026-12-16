@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
-import { confirmedAbsent, dokkuIdle } from "../acceptance/harness";
+import { confirmedAbsent } from "../acceptance/harness";
 import { fixtureDocker } from "./docker";
 import { planFixture } from "./fixture";
 import { fixtureDeploymentGone, readInventory, type Deployment } from "./inventory";
@@ -26,7 +26,7 @@ process.on("SIGINT", stop).on("SIGTERM", stop);
 async function candidatePorts() {
     const sockets: Server[] = [];
     try {
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 2; i++) {
             const server = createServer();
             sockets.push(server);
             await new Promise<void>((resolve, reject) => {
@@ -63,11 +63,10 @@ const docker = fixtureDocker(plan, { env, override });
 const key = plan.env.LAUNCHPAD_ROUTER_TLS_KEY_FILE!;
 const cert = plan.env.LAUNCHPAD_ROUTER_TLS_CERT_FILE!;
 const ca = plan.env.LAUNCHPAD_ROUTER_TLS_CA_FILE!;
-const ssh = plan.env.LAUNCHPAD_DOKKU_SSH_KEY_FILE!;
 const token = random(32);
 const operatorPassword = random(16);
 const ownerPassword = random(16);
-const services = ["controller", "worker", "dokku", "postgres", "router"];
+const services = ["controller", "worker", "postgres", "router"];
 const inventory = {
     project,
     directory,
@@ -245,7 +244,7 @@ async function health(service: string) {
                 throw new Error(`Fixture ${service} exited or restarted.`);
             return out === "running healthy";
         },
-        service === "dokku" ? 660 : 420,
+        420,
     );
 }
 // Reads and records are serialized together, so an older snapshot can never overwrite a newer one.
@@ -309,7 +308,6 @@ function gitOutput(args: string[]) {
     return result.stdout.toString().trim();
 }
 const fixedPaths = [
-    "dokku",
     "backups",
     "tls",
     "credentials",
@@ -421,12 +419,9 @@ try {
     abort.signal.throwIfAborted();
 
     phase = "fixture preparation";
-    await mkdir(file("dokku"), { mode: 0o755 });
-    await chmod(file("dokku"), 0o755);
     for (const name of ["backups", "tls", "credentials"]) await mkdir(file(name), { mode: 0o700 });
-    for (const name of ["epoch", "known_hosts"]) await privateWrite(`credentials/${name}`, "");
+    await privateWrite("credentials/epoch", "");
     await privateWrite("credentials/token", `${token}\n`);
-    await command(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", ssh]);
     await command([
         "openssl",
         "req",
@@ -518,28 +513,9 @@ try {
     phase = "bootstrap";
     abort.signal.throwIfAborted();
     broughtUp = true;
-    await changeCompose(["up", "-d", "--no-build", "postgres", "dokku"]);
+    await changeCompose(["up", "-d", "--no-build", "postgres"]);
     await verifyNamespace();
     await health("postgres");
-    await health("dokku");
-    await changeCompose([
-        "exec",
-        "-T",
-        "dokku",
-        "dokku",
-        "network:set",
-        "--global",
-        "initial-network",
-        plan.networks.apps!,
-    ]);
-    const { out: hostKey } = await exec("dokku", "cat", "/etc/ssh/ssh_host_ed25519_key.pub");
-    if (!/^ssh-ed25519 [A-Za-z0-9+/=]+(?: [^\r\n]*)?$/.test(hostKey))
-        throw new Error("Unexpected fixture Dokku host key.");
-    await privateWrite("credentials/known_hosts", `dokku ${hostKey}\n`);
-    await changeCompose(
-        ["exec", "-T", "dokku", "dokku", "ssh-keys:add", "launchpad-worker"],
-        await Bun.file(`${ssh}.pub`).text(),
-    );
     const { out: epoch } = await composeRun(
         "init",
         "router",
@@ -565,14 +541,9 @@ try {
         "chown",
         plan.images.worker!,
         "10001:10001",
-        ...[
-            "tls/server.key",
-            "credentials/id_ed25519",
-            "credentials/token",
-            "credentials/epoch",
-            "credentials/known_hosts",
-            "backups",
-        ].map((name) => `/fixture/${name}`),
+        ...["tls/server.key", "credentials/token", "credentials/epoch", "backups"].map(
+            (name) => `/fixture/${name}`,
+        ),
     ]);
     await composeRun("migrate", "admin", ["migrate"]);
     if (!/^pending: 0$/m.test((await composeRun("status", "admin", ["migrate", "--status"])).out))
@@ -683,36 +654,21 @@ try {
             }
             cleanupProgress = "Fixture writers verified stopped.";
             await readDeployments();
-            const id = await exists("dokku");
-            await wait(
-                "Dokku settlement",
-                async (remainingMs) =>
-                    !!id &&
-                    dokkuIdle(
-                        await docker.read(["top", id, "-eo", "pid,comm,args"], remainingMs()),
-                    ),
-                310,
-                true,
-            );
             for (const deployment of inventory.deployments) {
-                const app = await docker.run(
-                    ["exec", id, "dokku", "apps:exists", deployment.app],
-                    true,
-                );
                 const containers = await docker.run([
                     "ps",
                     "-aq",
                     "--filter",
-                    `label=com.dokku.app-name=${deployment.app}`,
+                    `label=launchpad.deployment=${deployment.id}`,
                 ]);
                 const images = await docker.run([
                     "image",
                     "ls",
                     "-q",
                     "--filter",
-                    `reference=dokku/${deployment.app}`,
+                    `reference=${deployment.image}`,
                 ]);
-                if (!fixtureDeploymentGone(deployment, app, containers, images))
+                if (!fixtureDeploymentGone(deployment, containers, images))
                     throw new Error(
                         "A deployment may still own fixture resources; preserving the fixture.",
                     );

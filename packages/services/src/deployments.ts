@@ -44,7 +44,7 @@ async function allocateAppName(trx: Db): Promise<string> {
     for (let attempt = 0; attempt < 5; attempt++) {
         const name = `lp-${opaqueId(10)}`;
         const taken = await trx
-            .selectFrom("dokku_name_reservation")
+            .selectFrom("app_name_reservation")
             .select("app_name")
             .where("app_name", "=", name)
             .executeTakeFirst();
@@ -223,7 +223,7 @@ export async function createDeployment(
                 })
                 .execute();
             await trx
-                .insertInto("dokku_name_reservation")
+                .insertInto("app_name_reservation")
                 .values({
                     app_name: appName,
                     owner_kind: "deployment",

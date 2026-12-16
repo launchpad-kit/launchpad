@@ -384,7 +384,7 @@ export async function up(db: Kysely<any>): Promise<void> {
         UNIQUE (owner_kind, owner_id),
         CHECK (released_at >= created_at)
     );
-    CREATE TABLE public.dokku_name_reservation (
+    CREATE TABLE public.app_name_reservation (
         app_name text PRIMARY KEY CHECK (app_name ~ '^lp-[a-z0-9]{10}$'),
         owner_kind text NOT NULL CHECK (owner_kind = 'deployment'),
         owner_id uuid NOT NULL,
@@ -425,16 +425,16 @@ export async function up(db: Kysely<any>): Promise<void> {
             RAISE EXCEPTION 'owner and hostname reservation must match' USING ERRCODE = '23514';
         END IF;
         IF kind <> 'alias' AND NOT EXISTS (
-            SELECT FROM public.dokku_name_reservation
+            SELECT FROM public.app_name_reservation
             WHERE app_name = expected_app AND owner_kind = kind
               AND owner_id = resource_id AND organization_id = expected_org
         ) THEN
-            RAISE EXCEPTION 'owner and Dokku name reservation must match' USING ERRCODE = '23514';
+            RAISE EXCEPTION 'owner and app name reservation must match' USING ERRCODE = '23514';
         END IF;
         IF NOT expected_retired AND (
             EXISTS (SELECT FROM public.hostname_reservation
                 WHERE hostname = expected_host AND released_at IS NOT NULL)
-            OR EXISTS (SELECT FROM public.dokku_name_reservation
+            OR EXISTS (SELECT FROM public.app_name_reservation
                 WHERE app_name = expected_app AND released_at IS NOT NULL)
         ) THEN
             RAISE EXCEPTION 'reservation release requires a retired owner' USING ERRCODE = '23514';
@@ -600,8 +600,8 @@ export async function up(db: Kysely<any>): Promise<void> {
     CREATE TRIGGER hostname_reservation_permanent
         BEFORE UPDATE OR DELETE ON public.hostname_reservation
         FOR EACH ROW EXECUTE FUNCTION public.deployment_protect_reservation();
-    CREATE TRIGGER dokku_name_reservation_permanent
-        BEFORE UPDATE OR DELETE ON public.dokku_name_reservation
+    CREATE TRIGGER app_name_reservation_permanent
+        BEFORE UPDATE OR DELETE ON public.app_name_reservation
         FOR EACH ROW EXECUTE FUNCTION public.deployment_protect_reservation();
     CREATE TRIGGER deployment_identity
         BEFORE UPDATE OR DELETE ON public.deployment
@@ -624,7 +624,7 @@ export async function up(db: Kysely<any>): Promise<void> {
 
     CREATE TRIGGER hostname_reservation_no_truncate BEFORE TRUNCATE ON public.hostname_reservation
         FOR EACH STATEMENT EXECUTE FUNCTION public.deployment_protect_truncate();
-    CREATE TRIGGER dokku_name_reservation_no_truncate BEFORE TRUNCATE ON public.dokku_name_reservation
+    CREATE TRIGGER app_name_reservation_no_truncate BEFORE TRUNCATE ON public.app_name_reservation
         FOR EACH STATEMENT EXECUTE FUNCTION public.deployment_protect_truncate();
     CREATE TRIGGER app_no_truncate BEFORE TRUNCATE ON public.app
         FOR EACH STATEMENT EXECUTE FUNCTION public.deployment_protect_truncate();
@@ -643,8 +643,8 @@ export async function up(db: Kysely<any>): Promise<void> {
         AFTER INSERT OR UPDATE ON public.hostname_reservation
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
         EXECUTE FUNCTION public.deployment_validate_reservation();
-    CREATE CONSTRAINT TRIGGER dokku_name_reservation_owner
-        AFTER INSERT OR UPDATE ON public.dokku_name_reservation
+    CREATE CONSTRAINT TRIGGER app_name_reservation_owner
+        AFTER INSERT OR UPDATE ON public.app_name_reservation
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
         EXECUTE FUNCTION public.deployment_validate_reservation();
     CREATE CONSTRAINT TRIGGER deployment_reservations
