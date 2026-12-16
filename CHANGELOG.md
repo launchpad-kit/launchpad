@@ -3,6 +3,8 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.6] - 2026-12-16
+
 ## [v0.1.0-rc.5] - 2026-12-16
 
 ## [v0.1.0-rc.4] - 2026-12-16
