@@ -98,11 +98,12 @@ describe("workerd-host control and data planes", () => {
             entrypoint: "index.js",
         });
 
-        // Leading // in path must stay anchored to isolate origin (no SSRF), and Host is preserved.
+        // Leading // in path must stay anchored to isolate origin (no SSRF), and Host prefers x-forwarded-host.
         const dataRes = await data(
             new Request("http://data//127.0.0.1:8788/secret?x=1", {
                 headers: {
-                    host: "app.example.com",
+                    host: "workerd:8787",
+                    "x-forwarded-host": "app.example.com",
                     "x-launchpad-worker-id": "lp-abc-123",
                 },
             }),
