@@ -5,7 +5,7 @@ when tools, generators, or their commands change.
 
 ## Workspace
 
-- Bun 1.4.4 manages `apps/*`, `packages/*`, and future `tests/*` workspaces.
+- Bun 1.4.5 manages `apps/*`, `packages/*`, and future `tests/*` workspaces.
   Dependency versions are centralized in the root catalog and resolved in
   `bun.lock`.
 - Omni discovers `project.omni.yaml` files and provides project tasks,

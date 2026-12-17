@@ -12,10 +12,10 @@
 # 0700). Without a mount each container gets its own anonymous volume. The base images are
 # pinned by tag and digest. The default build is the
 # controller; `--target admin` builds the one-off operator image with the PostgreSQL client tools.
-ARG BUN_VERSION=1.4.4
-# Index digests verified with `docker buildx imagetools inspect` on 2026-11-21; change them with the tag.
-ARG BUN_DIGEST=sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
-ARG BUN_SLIM_DIGEST=sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4
+ARG BUN_VERSION=1.4.5
+# Index digests verified with `docker buildx imagetools inspect` on 2026-12-17; change them with the tag.
+ARG BUN_DIGEST=sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+ARG BUN_SLIM_DIGEST=sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
 
 FROM oven/bun:${BUN_VERSION}@${BUN_DIGEST} AS build
 WORKDIR /app

@@ -23,7 +23,7 @@ extends [run Launchpad on your machine](local-quickstart.md).
 - This is not a production install, and `docker-compose.dev.yaml` is not a template for one.
 
 You need Linux with native Docker Engine and Docker Compose v2 (not Docker Desktop, rootless Docker,
-Podman or a remote `DOCKER_HOST`), [Bun](https://bun.sh) 1.4.4, [Omni](https://github.com/omni-oss/omni),
+Podman or a remote `DOCKER_HOST`), [Bun](https://bun.sh) 1.4.5, [Omni](https://github.com/omni-oss/omni),
 `git` and a checkout of this repository. Run every command from the repository root.
 
 ## Start it

@@ -23,7 +23,7 @@ your checkout, with only PostgreSQL, the Adminer SQL client, Mailpit and the rou
 - This is not a production install and not a way to try public exposure.
 
 You need Linux with native Docker Engine and Docker Compose v2 (not Docker Desktop, rootless Docker,
-Podman or a remote `DOCKER_HOST`), [Bun](https://bun.sh) 1.4.4, [Omni](https://github.com/omni-oss/omni),
+Podman or a remote `DOCKER_HOST`), [Bun](https://bun.sh) 1.4.5, [Omni](https://github.com/omni-oss/omni),
 `openssl` and `tar`, and a checkout of this repository. Run every command from the
 repository root.
 
