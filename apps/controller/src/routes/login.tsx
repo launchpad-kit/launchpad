@@ -93,7 +93,7 @@ function Login() {
                             name="email"
                             type="email"
                             value={email()}
-                            onValueChange={setEmail}
+                            onValueChange={(details) => setEmail(details.value)}
                             required
                         />
                         <TextField
@@ -102,7 +102,7 @@ function Login() {
                             name="password"
                             type="password"
                             value={password()}
-                            onValueChange={setPassword}
+                            onValueChange={(details) => setPassword(details.value)}
                             required
                         />
                         <Show when={error()}>

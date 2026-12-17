@@ -76,7 +76,7 @@ function ForgotPassword() {
                                 name="email"
                                 type="email"
                                 value={email()}
-                                onValueChange={setEmail}
+                                onValueChange={(details) => setEmail(details.value)}
                                 required
                             />
                             <Button

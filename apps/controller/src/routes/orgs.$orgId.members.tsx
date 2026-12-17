@@ -11,6 +11,7 @@ import { assignableRoles, canRemoveMemberUi } from "../lib/permissions";
 import { getOrganizationViewFn } from "../server/data";
 
 export const Route = createFileRoute("/orgs/$orgId/members")({
+    remountDeps: ({ params }) => params.orgId,
     loader: ({ params }) => getOrganizationViewFn(params.orgId),
     component: OrganizationMembers,
 });
@@ -166,7 +167,7 @@ function OrganizationMembers() {
                                         name="email"
                                         type="email"
                                         value={memberEmail()}
-                                        onValueChange={setMemberEmail}
+                                        onValueChange={(details) => setMemberEmail(details.value)}
                                         required
                                     />
                                     <NativeSelect
@@ -270,7 +271,7 @@ function OrganizationMembers() {
                                         name="inviteEmail"
                                         type="email"
                                         value={inviteEmail()}
-                                        onValueChange={setInviteEmail}
+                                        onValueChange={(details) => setInviteEmail(details.value)}
                                         required
                                     />
                                     <NativeSelect

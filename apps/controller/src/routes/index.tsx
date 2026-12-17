@@ -156,7 +156,7 @@ function CreateOrganization() {
                         label="Name"
                         name="name"
                         value={name()}
-                        onValueChange={setName}
+                        onValueChange={(details) => setName(details.value)}
                         required
                     />
                     <TextField
@@ -164,7 +164,7 @@ function CreateOrganization() {
                         label="Slug"
                         name="slug"
                         value={slug()}
-                        onValueChange={setSlug}
+                        onValueChange={(details) => setSlug(details.value)}
                         required
                     />
                     <TextField
@@ -173,7 +173,7 @@ function CreateOrganization() {
                         name="ownerEmail"
                         type="email"
                         value={ownerEmail()}
-                        onValueChange={setOwnerEmail}
+                        onValueChange={(details) => setOwnerEmail(details.value)}
                         required
                     />
                     <Show when={error()}>

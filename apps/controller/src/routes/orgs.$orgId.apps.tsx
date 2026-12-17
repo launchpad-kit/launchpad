@@ -13,7 +13,7 @@ import { Tabs } from "@pureform/solid/tabs";
 import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import type { z } from "zod";
 import { apiCall, type ApiResult } from "../lib/api";
 import { authClient } from "../lib/auth-client";
@@ -26,6 +26,7 @@ type Operation = z.infer<typeof promotionOperationSchema>;
 type DeploymentEvent = z.infer<typeof deploymentEventSchema>;
 
 export const Route = createFileRoute("/orgs/$orgId/apps")({
+    remountDeps: ({ params }) => params.orgId,
     loader: ({ params }) => getOrganizationViewFn(params.orgId),
     component: OrganizationApps,
 });
@@ -69,7 +70,7 @@ function OrganizationApps() {
             setFresh(isFresh);
             if (ms > 0) {
                 const timer = setTimeout(() => setFresh(false), ms);
-                onCleanup(() => clearTimeout(timer));
+                return () => clearTimeout(timer);
             }
         },
     );
@@ -79,20 +80,33 @@ function OrganizationApps() {
     const [projectFilter, setProjectFilter] = createSignal("");
     const [activeTab, setActiveTab] = createSignal("deployments");
 
-    const [deployments, setDeployments] = createSignal<Deployment[]>([]);
-    const [aliases, setAliases] = createSignal<Alias[]>([]);
+    const [appData, setAppData] = createSignal<{
+        appId: string;
+        deployments: Deployment[];
+        aliases: Alias[];
+    } | null>(null);
     const [selectedDeploymentId, setSelectedDeploymentId] = createSignal("");
-    const [deploymentEvents, setDeploymentEvents] = createSignal<DeploymentEvent[]>([]);
+    const [eventsData, setEventsData] = createSignal<{
+        deploymentId: string;
+        events: DeploymentEvent[];
+    } | null>(null);
     const [eventsLoading, setEventsLoading] = createSignal(false);
 
     const [selectedAliasId, setSelectedAliasId] = createSignal("");
-    const [aliasOperations, setAliasOperations] = createSignal<Operation[]>([]);
+    const [aliasOpsData, setAliasOpsData] = createSignal<{
+        aliasId: string;
+        operations: Operation[];
+    } | null>(null);
     const [promoteTargetId, setPromoteTargetId] = createSignal("");
 
     const [newAppProjectId, setNewAppProjectId] = createSignal(view().projects[0]?.id ?? "");
     const [newAppSlug, setNewAppSlug] = createSignal("");
     const [archiveFile, setArchiveFile] = createSignal<File | null>(null);
-    const [artifactId, setArtifactId] = createSignal("");
+    const [uploadedArtifact, setUploadedArtifact] = createSignal<{
+        projectId: string;
+        id: string;
+    } | null>(null);
+    const [artifactInput, setArtifactInput] = createSignal<string | null>(null);
     const [deploySpa, setDeploySpa] = createSignal(false);
     const [deployTtl, setDeployTtl] = createSignal("");
     const [deployUnitsJson, setDeployUnitsJson] = createSignal("");
@@ -104,6 +118,7 @@ function OrganizationApps() {
     const [message, setMessage] = createSignal<{ error?: boolean; text: string } | null>(null);
 
     let busyLock = false;
+    let eventsRequestId = 0;
     const routeKeys = new Map<string, string>();
 
     const filteredApps = () => {
@@ -111,8 +126,31 @@ function OrganizationApps() {
         return filter ? apps().filter((a) => a.projectId === filter) : apps();
     };
     const selectedApp = () => apps().find((a) => a.id === selectedAppId());
+    const deployments = () => {
+        const data = appData();
+        return data && data.appId === selectedAppId() ? data.deployments : [];
+    };
+    const aliases = () => {
+        const data = appData();
+        return data && data.appId === selectedAppId() ? data.aliases : [];
+    };
     const selectedDeployment = () => deployments().find((d) => d.id === selectedDeploymentId());
+    const deploymentEvents = () => {
+        const data = eventsData();
+        return data && data.deploymentId === selectedDeploymentId() ? data.events : [];
+    };
     const selectedAlias = () => aliases().find((a) => a.id === selectedAliasId());
+    const aliasOperations = () => {
+        const data = aliasOpsData();
+        return data && data.aliasId === selectedAliasId() ? data.operations : [];
+    };
+    const artifactId = () => {
+        const explicit = artifactInput();
+        if (explicit !== null) return explicit;
+        const app = selectedApp();
+        const uploaded = uploadedArtifact();
+        return app && uploaded && uploaded.projectId === app.projectId ? uploaded.id : "";
+    };
     const appUrl = () => `${base()}/apps/${selectedAppId()}`;
 
     // Refresh apps list
@@ -132,7 +170,7 @@ function OrganizationApps() {
                     }
                 },
             );
-            onCleanup(() => controller.abort());
+            return () => controller.abort();
         },
     );
 
@@ -141,8 +179,7 @@ function OrganizationApps() {
         () => ({ id: selectedAppId(), tick: refreshTick(), currentBase: base() }),
         ({ id, currentBase }) => {
             if (!id) {
-                setDeployments([]);
-                setAliases([]);
+                setAppData(null);
                 return;
             }
             const controller = new AbortController();
@@ -156,10 +193,10 @@ function OrganizationApps() {
             ]).then(([depRes, aliasRes]) => {
                 if (controller.signal.aborted) return;
                 if (depRes.ok && aliasRes.ok) {
-                    setDeployments(depRes.data);
-                    setAliases(aliasRes.data);
+                    setAppData({ appId: id, deployments: depRes.data, aliases: aliasRes.data });
                     setReadError(null);
                 } else {
+                    setAppData(null);
                     setReadError(
                         !depRes.ok
                             ? depRes.message
@@ -169,35 +206,46 @@ function OrganizationApps() {
                     );
                 }
             });
-            onCleanup(() => controller.abort());
+            return () => controller.abort();
         },
     );
 
     // Load selected deployment's events
     async function loadEvents(deploymentId: string, afterSeq?: string) {
         if (!deploymentId) return;
+        const reqId = ++eventsRequestId;
         setEventsLoading(true);
         const query = afterSeq ? `?after=${encodeURIComponent(afterSeq)}&limit=100` : "?limit=100";
         const res = await apiCall<DeploymentEvent[]>(
             "GET",
             `${base()}/deployments/${encodeURIComponent(deploymentId)}/events${query}`,
         );
+        if (reqId !== eventsRequestId || selectedDeploymentId() !== deploymentId) return;
         setEventsLoading(false);
         if (!res.ok) {
             setMessage({ error: true, text: res.message });
             return;
         }
-        setDeploymentEvents((prev) => (afterSeq ? [...prev, ...res.data] : res.data));
+        setEventsData((prev) => ({
+            deploymentId,
+            events:
+                afterSeq && prev && prev.deploymentId === deploymentId
+                    ? [...prev.events, ...res.data]
+                    : res.data,
+        }));
     }
 
     createEffect(
         () => selectedDeploymentId(),
         (depId) => {
-            if (!depId) {
-                setDeploymentEvents([]);
-                return;
-            }
+            eventsRequestId++;
+            setEventsData(null);
+            setEventsLoading(false);
+            if (!depId) return;
             void loadEvents(depId);
+            return () => {
+                eventsRequestId++;
+            };
         },
     );
 
@@ -206,7 +254,7 @@ function OrganizationApps() {
         () => ({ aliasId: selectedAliasId(), tick: refreshTick(), currentBase: base() }),
         ({ aliasId, currentBase }) => {
             if (!aliasId) {
-                setAliasOperations([]);
+                setAliasOpsData(null);
                 return;
             }
             const controller = new AbortController();
@@ -216,10 +264,13 @@ function OrganizationApps() {
                 { signal: controller.signal },
             ).then((res) => {
                 if (controller.signal.aborted) return;
-                if (res.ok) setAliasOperations(res.data);
-                else setMessage({ error: true, text: res.message });
+                if (res.ok) setAliasOpsData({ aliasId, operations: res.data });
+                else {
+                    setAliasOpsData(null);
+                    setMessage({ error: true, text: res.message });
+                }
             });
-            onCleanup(() => controller.abort());
+            return () => controller.abort();
         },
     );
 
@@ -379,6 +430,7 @@ function OrganizationApps() {
                                                             setSelectedAppId(item.id);
                                                             setSelectedDeploymentId("");
                                                             setSelectedAliasId("");
+                                                            setArtifactInput(null);
                                                             setMessage(null);
                                                         }}
                                                     >
@@ -445,7 +497,9 @@ function OrganizationApps() {
                                             label="New app slug"
                                             name="slug"
                                             value={newAppSlug()}
-                                            onValueChange={setNewAppSlug}
+                                            onValueChange={(details) =>
+                                                setNewAppSlug(details.value)
+                                            }
                                             required
                                         />
                                         <div>
@@ -994,7 +1048,11 @@ function OrganizationApps() {
                                                                     label="New alias slug"
                                                                     name="aliasSlug"
                                                                     value={newAliasSlug()}
-                                                                    onValueChange={setNewAliasSlug}
+                                                                    onValueChange={(details) =>
+                                                                        setNewAliasSlug(
+                                                                            details.value,
+                                                                        )
+                                                                    }
                                                                     required
                                                                 />
                                                                 <Button
@@ -1242,9 +1300,12 @@ function OrganizationApps() {
                                                                                 },
                                                                             ),
                                                                         (uploaded) => {
-                                                                            setArtifactId(
-                                                                                uploaded.id,
-                                                                            );
+                                                                            setUploadedArtifact({
+                                                                                projectId:
+                                                                                    app().projectId,
+                                                                                id: uploaded.id,
+                                                                            });
+                                                                            setArtifactInput(null);
                                                                             return `Archive ${uploaded.id} ready to deploy${uploaded.reused ? " (reused)" : ""}.`;
                                                                         },
                                                                         false,
@@ -1284,22 +1345,33 @@ function OrganizationApps() {
                                                                 class="lp-stack-sm"
                                                                 onSubmit={(event) => {
                                                                     event.preventDefault();
-                                                                    let parsedUnits:
-                                                                        | Record<string, unknown>
-                                                                        | undefined;
-                                                                    if (deployUnitsJson().trim()) {
+                                                                    const unitsText =
+                                                                        deployUnitsJson().trim();
+                                                                    let parsedUnits: unknown;
+                                                                    if (unitsText.length > 0) {
                                                                         try {
                                                                             parsedUnits =
                                                                                 JSON.parse(
-                                                                                    deployUnitsJson(),
-                                                                                ) as Record<
-                                                                                    string,
-                                                                                    unknown
-                                                                                >;
+                                                                                    unitsText,
+                                                                                );
                                                                         } catch {
                                                                             setMessage({
                                                                                 error: true,
                                                                                 text: "Units must be valid JSON.",
+                                                                            });
+                                                                            return;
+                                                                        }
+                                                                        if (
+                                                                            typeof parsedUnits !==
+                                                                                "object" ||
+                                                                            parsedUnits === null ||
+                                                                            Array.isArray(
+                                                                                parsedUnits,
+                                                                            )
+                                                                        ) {
+                                                                            setMessage({
+                                                                                error: true,
+                                                                                text: "Units must be a JSON object mapping unit names to runtime configs.",
                                                                             });
                                                                             return;
                                                                         }
@@ -1319,7 +1391,8 @@ function OrganizationApps() {
                                                                                                   ttl: deployTtl().trim(),
                                                                                               }
                                                                                             : {}),
-                                                                                        ...(parsedUnits
+                                                                                        ...(unitsText.length >
+                                                                                        0
                                                                                             ? {
                                                                                                   units: parsedUnits,
                                                                                               }
@@ -1344,7 +1417,11 @@ function OrganizationApps() {
                                                                     label="Artifact ID"
                                                                     name="artifactId"
                                                                     value={artifactId()}
-                                                                    onValueChange={setArtifactId}
+                                                                    onValueChange={(details) =>
+                                                                        setArtifactInput(
+                                                                            details.value,
+                                                                        )
+                                                                    }
                                                                     required
                                                                 />
                                                                 <TextField
@@ -1352,7 +1429,9 @@ function OrganizationApps() {
                                                                     label="Retention TTL (optional, e.g. 7d, 24h)"
                                                                     name="ttl"
                                                                     value={deployTtl()}
-                                                                    onValueChange={setDeployTtl}
+                                                                    onValueChange={(details) =>
+                                                                        setDeployTtl(details.value)
+                                                                    }
                                                                 />
                                                                 <label class="lp-checkbox-row">
                                                                     <Checkbox
@@ -1377,8 +1456,10 @@ function OrganizationApps() {
                                                                     label="Multi-unit config JSON (optional)"
                                                                     name="units"
                                                                     value={deployUnitsJson()}
-                                                                    onValueChange={
-                                                                        setDeployUnitsJson
+                                                                    onValueChange={(details) =>
+                                                                        setDeployUnitsJson(
+                                                                            details.value,
+                                                                        )
                                                                     }
                                                                 />
                                                                 <div>

@@ -6,7 +6,7 @@ import { NativeSelect } from "@pureform/solid/native-select";
 import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
-import { createEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { apiRequest } from "../lib/api";
 import {
     attemptCandidate,
@@ -35,7 +35,12 @@ const SCOPES = [
 ] as const;
 const DEFAULT_SCOPES = ["organization:read", "project:read"];
 
+// Non-secret attempt metadata preserved per organization across client-side section navigation
+// when a user leaves during issuance or before dismissing a one-time reveal. Never holds a secret.
+const interruptedAttempts = new Map<string, KeyAttempt>();
+
 export const Route = createFileRoute("/orgs/$orgId/api-keys")({
+    remountDeps: ({ params }) => params.orgId,
     loader: ({ params }) => getOrganizationViewFn(params.orgId),
     component: OrganizationApiKeys,
 });
@@ -78,12 +83,13 @@ function ApiKeysPanel(props: {
     freshForMs: number;
 }) {
     const navigate = useNavigate();
+    const initialInterrupted = interruptedAttempts.get(props.organizationId) ?? null;
     const [keys, setKeys] = createSignal<KeySummary[]>(props.initialKeys);
     const [fresh, setFresh] = createSignal(props.initialFresh);
     const [revealed, setRevealed] = createSignal<RevealedKey | null>(null);
-    const [uncertain, setUncertain] = createSignal<KeyAttempt | null>(null);
-    const [restoreRefresh, setRestoreRefresh] = createSignal(false);
-    const [reviewReady, setReviewReady] = createSignal(true);
+    const [uncertain, setUncertain] = createSignal<KeyAttempt | null>(initialInterrupted);
+    const [restoreRefresh, setRestoreRefresh] = createSignal(initialInterrupted !== null);
+    const [reviewReady, setReviewReady] = createSignal(initialInterrupted === null);
     const [error, setError] = createSignal<string | null>(null);
     const [busy, setBusy] = createSignal(false);
 
@@ -114,7 +120,7 @@ function ApiKeysPanel(props: {
             setFresh(initialFresh);
             if (ms > 0) {
                 const timer = setTimeout(() => setFresh(false), ms);
-                onCleanup(() => clearTimeout(timer));
+                return () => clearTimeout(timer);
             }
         },
     );
@@ -129,6 +135,7 @@ function ApiKeysPanel(props: {
             if (secretInput) secretInput.value = "";
             setRevealed(null);
             if (abandoned) {
+                interruptedAttempts.set(props.organizationId, abandoned);
                 setUncertain(abandoned);
                 setReviewReady(false);
             }
@@ -142,8 +149,13 @@ function ApiKeysPanel(props: {
         window.addEventListener("pagehide", clear);
         window.addEventListener("pageshow", show);
         return () => {
+            const abandoned = shownAttempt ?? activeAttempt;
+            if (abandoned) {
+                interruptedAttempts.set(props.organizationId, abandoned);
+            }
             epoch++;
             activeRequest?.abort();
+            if (secretInput) secretInput.value = "";
             window.removeEventListener("pagehide", clear);
             window.removeEventListener("pageshow", show);
         };
@@ -159,11 +171,15 @@ function ApiKeysPanel(props: {
     );
 
     async function refresh() {
+        const current = epoch;
         setReviewReady(false);
         try {
-            setKeys(await readKeys(props.organizationId));
+            const nextKeys = await readKeys(props.organizationId);
+            if (current !== epoch) return;
+            setKeys(nextKeys);
             setReviewReady(true);
         } catch {
+            if (current !== epoch) return;
             setError("Could not refresh the key list. Use Refresh keys to try again.");
         }
     }
@@ -340,7 +356,10 @@ function ApiKeysPanel(props: {
                                             variant="tonal"
                                             label="I checked the list — allow another attempt"
                                             disabled={busy() || restoreRefresh() || !reviewReady()}
-                                            onClick={() => setUncertain(null)}
+                                            onClick={() => {
+                                                interruptedAttempts.delete(props.organizationId);
+                                                setUncertain(null);
+                                            }}
                                         />
                                     </div>
                                 </div>
@@ -418,6 +437,10 @@ function ApiKeysPanel(props: {
                                                 if (result.status === 401 || result.status === 403)
                                                     setFresh(false);
                                             } else {
+                                                interruptedAttempts.set(
+                                                    props.organizationId,
+                                                    pendingAttempt,
+                                                );
                                                 setUncertain(pendingAttempt);
                                                 setReviewReady(false);
                                                 await refresh();
@@ -441,7 +464,7 @@ function ApiKeysPanel(props: {
                                             label="Key name"
                                             name="name"
                                             value={name()}
-                                            onValueChange={setName}
+                                            onValueChange={(details) => setName(details.value)}
                                             required
                                         />
                                         <NativeSelect

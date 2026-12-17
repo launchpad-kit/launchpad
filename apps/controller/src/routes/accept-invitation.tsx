@@ -115,7 +115,9 @@ function AcceptInvitation() {
                                                     label="Your name"
                                                     name="name"
                                                     value={name()}
-                                                    onValueChange={setName}
+                                                    onValueChange={(details) =>
+                                                        setName(details.value)
+                                                    }
                                                     required
                                                 />
                                                 <TextField
@@ -124,7 +126,9 @@ function AcceptInvitation() {
                                                     name="password"
                                                     type="password"
                                                     value={password()}
-                                                    onValueChange={setPassword}
+                                                    onValueChange={(details) =>
+                                                        setPassword(details.value)
+                                                    }
                                                     required
                                                 />
                                                 <Button

@@ -8,6 +8,7 @@ import { apiRequest } from "../lib/api";
 import { getOrganizationViewFn } from "../server/data";
 
 export const Route = createFileRoute("/orgs/$orgId/projects")({
+    remountDeps: ({ params }) => params.orgId,
     loader: ({ params }) => getOrganizationViewFn(params.orgId),
     component: OrganizationProjects,
 });
@@ -113,7 +114,7 @@ function OrganizationProjects() {
                                     label="Project name"
                                     name="name"
                                     value={name()}
-                                    onValueChange={setName}
+                                    onValueChange={(details) => setName(details.value)}
                                     required
                                 />
                                 <TextField
@@ -121,7 +122,7 @@ function OrganizationProjects() {
                                     label="Slug"
                                     name="slug"
                                     value={slug()}
-                                    onValueChange={setSlug}
+                                    onValueChange={(details) => setSlug(details.value)}
                                     required
                                 />
                                 <Show when={error()}>

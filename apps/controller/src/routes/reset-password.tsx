@@ -87,7 +87,7 @@ function ResetPassword() {
                                 name="password"
                                 type="password"
                                 value={password()}
-                                onValueChange={setPassword}
+                                onValueChange={(details) => setPassword(details.value)}
                                 required
                             />
                             <Show when={error()}>
