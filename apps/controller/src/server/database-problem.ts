@@ -68,6 +68,14 @@ export function problemResponse(found: Problem): Response {
     });
 }
 
+const SAFE_ERROR = Symbol.for("solid.SafeError");
+
+function safeProblemError(message: string): Error {
+    const error = new Error(message);
+    (error as unknown as Record<symbol, boolean>)[SAFE_ERROR] = true;
+    return error;
+}
+
 // Runs a server function's body. A database or data-directory problem becomes an error whose
 // message is a fixed code (the only thing that crosses to the browser, see lib/problem.ts), and
 // the response carries 503 with Retry-After where the framework lets it; a missing or forbidden
@@ -80,19 +88,23 @@ export async function withDatabaseProblems<T>(run: () => Promise<T>): Promise<T>
         if (problem) {
             console.error("Database problem", error instanceof Error ? error.message : error);
             try {
-                const { setResponseHeader, setResponseStatus } =
-                    await import("@tanstack/react-start/server");
-                setResponseStatus(problem.status);
-                if (problem.retryAfter !== undefined) {
-                    setResponseHeader("retry-after", String(problem.retryAfter));
+                const { getRequestEvent } = await import("@solidjs/web");
+                const event = getRequestEvent() as
+                    | { response?: { status?: number; headers: Headers } }
+                    | undefined;
+                if (event?.response) {
+                    event.response.status = problem.status;
+                    if (problem.retryAfter !== undefined) {
+                        event.response.headers.set("retry-after", String(problem.retryAfter));
+                    }
                 }
             } catch {
                 // No request context (a unit test): the error below is what matters.
             }
-            throw new Error(PROBLEM_MESSAGES[problem.code]);
+            throw safeProblemError(PROBLEM_MESSAGES[problem.code]);
         }
         if (error instanceof ServiceError && ["not-found", "forbidden"].includes(error.code)) {
-            throw new Error(PROBLEM_MESSAGES["not-found"]);
+            throw safeProblemError(PROBLEM_MESSAGES["not-found"]);
         }
         throw error;
     }

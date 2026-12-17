@@ -1,5 +1,9 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { Button } from "@pureform/solid/button";
+import { Card } from "@pureform/solid/card";
+import { Text } from "@pureform/solid/text";
+import { TextField } from "@pureform/solid/text-field";
+import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
+import { createSignal, Show } from "solid-js";
 import { apiRequest } from "../lib/api";
 import { authClient } from "../lib/auth-client";
 import { getInvitationPreviewFn } from "../server/data";
@@ -9,150 +13,229 @@ export const Route = createFileRoute("/accept-invitation")({
         token: typeof search.token === "string" ? search.token : "",
     }),
     loaderDeps: ({ search }) => ({ token: search.token }),
-    loader: ({ deps }) => getInvitationPreviewFn({ data: { token: deps.token } }),
+    loader: ({ deps }) => getInvitationPreviewFn(deps.token),
     component: AcceptInvitation,
 });
 
 function AcceptInvitation() {
-    const { token } = Route.useSearch();
+    const search = Route.useSearch();
     const invitation = Route.useLoaderData();
     const navigate = useNavigate();
-    const [error, setError] = useState<string | null>(null);
-    const [pending, setPending] = useState(false);
-    const [done, setDone] = useState<"joined" | "created" | null>(null);
-
-    if (!invitation) {
-        return (
-            <main className="mx-auto max-w-md px-6 py-12">
-                <p role="alert">
-                    This invitation is not valid. It may have expired or been revoked.
-                </p>
-            </main>
-        );
-    }
+    const [name, setName] = createSignal("");
+    const [password, setPassword] = createSignal("");
+    const [error, setError] = createSignal<string | null>(null);
+    const [pending, setPending] = createSignal(false);
+    const [done, setDone] = createSignal<"joined" | "created" | null>(null);
 
     async function accept(extra: Record<string, string> = {}) {
         setPending(true);
         setError(null);
-        const result = await apiRequest("POST", "/invitations/accept", { token, ...extra });
+        const result = await apiRequest("POST", "/invitations/accept", {
+            token: search().token,
+            ...extra,
+        });
         setPending(false);
         if (!result.ok) {
             setError(result.message);
             return;
         }
-        // No refresh: an accepted invitation is no longer valid, so reloading the
-        // preview would replace this success state with "not valid".
-        setDone(invitation?.accountExists ? "joined" : "created");
+        setDone(invitation()?.accountExists ? "joined" : "created");
     }
 
     return (
-        <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 px-6">
-            <h1 className="h2">Join {invitation.organizationName}</h1>
-            <p>
-                You were invited as <strong>{invitation.role}</strong> ({invitation.email}).
-            </p>
-            {done ? (
-                <p role="status">
-                    {done === "joined" ? "You joined the organization." : "Your account is ready."}{" "}
-                    <Link className="anchor" to="/login" search={{ next: "/" }}>
-                        Continue to Launchpad
-                    </Link>
-                </p>
-            ) : invitation.accountExists ? (
-                invitation.signedInAsInvitee ? (
-                    <button
-                        className="btn preset-filled"
-                        type="button"
-                        disabled={pending}
-                        onClick={() => accept()}
-                    >
-                        {pending ? "Joining…" : "Accept invitation"}
-                    </button>
-                ) : invitation.signedIn ? (
-                    <p>
-                        You are signed in as a different user.{" "}
-                        <button
-                            className="anchor"
-                            type="button"
-                            onClick={async () => {
-                                setError(null);
-                                try {
-                                    const result = await authClient.signOut();
-                                    if (result.error) {
-                                        setError("Could not sign out. Try again.");
-                                        return;
-                                    }
-                                } catch {
-                                    setError(
-                                        "Could not reach the server. Check your connection and retry.",
-                                    );
-                                    return;
-                                }
-                                // Only after the session is really gone: the login page sends an
-                                // already signed-in user straight back here.
-                                await navigate({
-                                    to: "/login",
-                                    search: {
-                                        next: `/accept-invitation?token=${encodeURIComponent(token)}`,
-                                    },
-                                });
-                            }}
-                        >
-                            Sign out and continue as {invitation.email}
-                        </button>
-                    </p>
-                ) : (
-                    <p>
-                        Sign in as {invitation.email} to accept.{" "}
-                        <Link
-                            className="anchor"
-                            to="/login"
-                            search={{
-                                next: `/accept-invitation?token=${encodeURIComponent(token)}`,
-                            }}
-                        >
-                            Sign in
-                        </Link>
-                    </p>
-                )
-            ) : (
-                <form
-                    className="space-y-4"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        const data = new FormData(event.currentTarget);
-                        void accept({
-                            name: String(data.get("name") ?? ""),
-                            password: String(data.get("password") ?? ""),
-                        });
+        <main
+            style={{
+                margin: "0 auto",
+                "min-height": "100dvh",
+                "max-width": "26rem",
+                display: "flex",
+                "flex-direction": "column",
+                "justify-content": "center",
+                padding: "1.5rem",
+            }}
+        >
+            <Card variant="outlined">
+                <div
+                    style={{
+                        display: "flex",
+                        "flex-direction": "column",
+                        gap: "1rem",
+                        padding: "1.75rem",
                     }}
                 >
-                    <label className="label">
-                        <span className="label-text">Your name</span>
-                        <input className="input" name="name" required maxLength={80} />
-                    </label>
-                    <label className="label">
-                        <span className="label-text">Password (12-128 characters)</span>
-                        <input
-                            className="input"
-                            name="password"
-                            type="password"
-                            autoComplete="new-password"
-                            minLength={12}
-                            maxLength={128}
-                            required
-                        />
-                    </label>
-                    <button className="btn preset-filled w-full" type="submit" disabled={pending}>
-                        {pending ? "Creating account…" : "Create account and join"}
-                    </button>
-                </form>
-            )}
-            {error ? (
-                <p role="alert" className="text-error-500">
-                    {error}
-                </p>
-            ) : null}
+                    <Show
+                        when={invitation()}
+                        fallback={
+                            <Text as="p" role="alert" textStyle="bodyMedium">
+                                This invitation is not valid. It may have expired or been revoked.
+                            </Text>
+                        }
+                    >
+                        {(inv) => (
+                            <>
+                                <Text as="h1" textStyle="headlineSmall">
+                                    Join {inv().organizationName}
+                                </Text>
+                                <Text as="p" textStyle="bodyMedium">
+                                    You were invited as <strong>{inv().role}</strong> ({inv().email}
+                                    ).
+                                </Text>
+                                <Show
+                                    when={!done()}
+                                    fallback={
+                                        <Text as="p" role="status" textStyle="bodyMedium">
+                                            {done() === "joined"
+                                                ? "You joined the organization."
+                                                : "Your account is ready."}{" "}
+                                            <Link to="/login" search={{ next: "/" }}>
+                                                Continue to Launchpad
+                                            </Link>
+                                        </Text>
+                                    }
+                                >
+                                    <Show
+                                        when={inv().accountExists}
+                                        fallback={
+                                            <form
+                                                onSubmit={(event) => {
+                                                    event.preventDefault();
+                                                    void accept({
+                                                        name: name(),
+                                                        password: password(),
+                                                    });
+                                                }}
+                                                style={{
+                                                    display: "flex",
+                                                    "flex-direction": "column",
+                                                    gap: "1rem",
+                                                }}
+                                            >
+                                                <TextField
+                                                    variant="outlined"
+                                                    label="Your name"
+                                                    name="name"
+                                                    value={name()}
+                                                    onValueChange={(details) =>
+                                                        setName(details.value)
+                                                    }
+                                                    required
+                                                />
+                                                <TextField
+                                                    variant="outlined"
+                                                    label="Password (12-128 characters)"
+                                                    name="password"
+                                                    type="password"
+                                                    value={password()}
+                                                    onValueChange={(details) =>
+                                                        setPassword(details.value)
+                                                    }
+                                                    required
+                                                />
+                                                <Button
+                                                    type="submit"
+                                                    variant="filled"
+                                                    label={
+                                                        pending()
+                                                            ? "Creating account…"
+                                                            : "Create account and join"
+                                                    }
+                                                    disabled={pending()}
+                                                />
+                                            </form>
+                                        }
+                                    >
+                                        <Show
+                                            when={inv().signedInAsInvitee}
+                                            fallback={
+                                                <Show
+                                                    when={inv().signedIn}
+                                                    fallback={
+                                                        <Text as="p" textStyle="bodyMedium">
+                                                            Sign in as {inv().email} to accept.{" "}
+                                                            <Link
+                                                                to="/login"
+                                                                search={{
+                                                                    next: `/accept-invitation?token=${encodeURIComponent(search().token)}`,
+                                                                }}
+                                                            >
+                                                                Sign in
+                                                            </Link>
+                                                        </Text>
+                                                    }
+                                                >
+                                                    <div
+                                                        style={{
+                                                            display: "flex",
+                                                            "flex-direction": "column",
+                                                            gap: "0.75rem",
+                                                        }}
+                                                    >
+                                                        <Text as="p" textStyle="bodyMedium">
+                                                            You are signed in as a different user.
+                                                        </Text>
+                                                        <Button
+                                                            type="button"
+                                                            variant="tonal"
+                                                            label={`Sign out and continue as ${inv().email}`}
+                                                            onClick={async () => {
+                                                                setError(null);
+                                                                try {
+                                                                    const result =
+                                                                        await authClient.signOut();
+                                                                    if (result.error) {
+                                                                        setError(
+                                                                            "Could not sign out. Try again.",
+                                                                        );
+                                                                        return;
+                                                                    }
+                                                                } catch {
+                                                                    setError(
+                                                                        "Could not reach the server. Check your connection and retry.",
+                                                                    );
+                                                                    return;
+                                                                }
+                                                                await navigate({
+                                                                    to: "/login",
+                                                                    search: {
+                                                                        next: `/accept-invitation?token=${encodeURIComponent(search().token)}`,
+                                                                    },
+                                                                });
+                                                            }}
+                                                        />
+                                                    </div>
+                                                </Show>
+                                            }
+                                        >
+                                            <Button
+                                                type="button"
+                                                variant="filled"
+                                                label={pending() ? "Joining…" : "Accept invitation"}
+                                                disabled={pending()}
+                                                onClick={() => void accept()}
+                                            />
+                                        </Show>
+                                    </Show>
+                                </Show>
+                                <Show when={error()}>
+                                    {(msg) => (
+                                        <Text
+                                            as="p"
+                                            role="alert"
+                                            textStyle="bodySmall"
+                                            style={{
+                                                color: "var(--pf-colors-error, #ba1a1a)",
+                                                margin: 0,
+                                            }}
+                                        >
+                                            {msg()}
+                                        </Text>
+                                    )}
+                                </Show>
+                            </>
+                        )}
+                    </Show>
+                </div>
+            </Card>
         </main>
     );
 }

@@ -12,17 +12,10 @@ const OUTPUT = path.join(root, "THIRD_PARTY_NOTICES.md");
 const APPS = ["controller", "worker", "router"];
 
 // devDependencies of the controller whose files still end up in its image: the build copies or
-// inlines them (verified in apps/controller/.output: Scalar's bundle under public/_scalar, the
-// Skeleton and Tailwind CSS in the stylesheet, Nitro's runtime in server/). Only these; the other
-// dev tools (vite, typescript, vitest, the React plugin, type packages) are not shipped.
+// inlines them (verified in apps/controller/.output: Scalar's bundle under public/_scalar). Only
+// these; the other dev tools (vite, typescript, vitest, the Solid plugin, type packages) are not shipped.
 export const SHIPPED_DEV_ROOTS: Record<string, string[]> = {
-    controller: [
-        "@scalar/api-reference",
-        "@skeletonlabs/skeleton",
-        "@skeletonlabs/skeleton-react",
-        "nitro",
-        "tailwindcss",
-    ],
+    controller: ["@scalar/api-reference"],
 };
 
 type Manifest = {

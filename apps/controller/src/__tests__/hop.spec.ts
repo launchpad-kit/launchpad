@@ -425,9 +425,10 @@ describe("organizations and projects over HTTP", () => {
         expect(operatorHome).toContain("Create organization");
         expect(operatorHome).not.toContain("Acme");
 
-        const ownerOrg = await page(owner, `/orgs/${orgId}`);
-        expect(ownerOrg).toContain("Website");
-        expect(ownerOrg).toContain("Add member");
+        const ownerProjects = await page(owner, `/orgs/${orgId}/projects`);
+        expect(ownerProjects).toContain("Website");
+        const ownerMembers = await page(owner, `/orgs/${orgId}/members`);
+        expect(ownerMembers).toContain("Add member");
         const operatorOrg = await page(operator, `/orgs/${orgId}`);
         expect(operatorOrg).not.toContain("Website");
         expect(operatorOrg).toContain("Organization not found");
@@ -656,7 +657,7 @@ describe("API keys over HTTP", () => {
     });
 
     it("renders safe key metadata only to administrators, never the one-time values", async () => {
-        const page = (cookie: string, path = `/orgs/${orgId}`) =>
+        const page = (cookie: string, path = `/orgs/${orgId}/api-keys`) =>
             fetch(`${proxied.base}${path}`, { headers: { cookie }, redirect: "manual" });
         const metadata = z
             .array(apiKeySummarySchema)
@@ -835,7 +836,7 @@ describe("API keys over HTTP", () => {
             body: { name: "late", scopes: ["project:read"], expiresInDays: 1 },
         });
         expect(stale.status).toBe(403);
-        const stalePage = await fetch(`${proxied.base}/orgs/${orgId}`, {
+        const stalePage = await fetch(`${proxied.base}/orgs/${orgId}/api-keys`, {
             headers: { cookie: owner },
         });
         expect(await stalePage.text()).toContain("Sign out and sign in again");
@@ -983,6 +984,18 @@ describe("operator status over HTTP", () => {
         // An ordinary member, even an owner, is refused, and so is no one at all.
         expect((await api(ownerCookie, "/status")).status).toBe(403);
         expect((await fetch(`${proxied.base}/api/v1/status`)).status).toBe(401);
+        // The /operator status page renders for the operator and redirects ordinary users.
+        const opPage = await fetch(`${proxied.base}/operator`, {
+            headers: { cookie: operatorCookie },
+            redirect: "manual",
+        });
+        expect(opPage.status).toBe(200);
+        expect(await opPage.text()).toContain("Instance Status");
+        const ownerPage = await fetch(`${proxied.base}/operator`, {
+            headers: { cookie: ownerCookie },
+            redirect: "manual",
+        });
+        expect([302, 307]).toContain(ownerPage.status);
     });
 });
 
@@ -1445,7 +1458,7 @@ describe("a controller whose database changes underneath it", () => {
             const page = await fetch(`${instance.base}/login`);
             expect(page.status).toBe(503);
             const html = await page.text();
-            expect(html).toContain("Launchpad&#x27;s database needs attention");
+            expect(html).toMatch(/Launchpad('|&#x27;)s database needs attention/);
             expect(html).not.toContain("migration(s) pending");
             expect(html).not.toContain("kysely");
 
@@ -1499,7 +1512,7 @@ describe("a controller whose database changes underneath it", () => {
             expect(page.status).toBe(503);
             expect(page.headers.get("retry-after")).toBe("5");
             const html = await page.text();
-            expect(html).toContain("can&#x27;t reach its database right now");
+            expect(html).toMatch(/can('|&#x27;)t reach its database right now/);
             expect(html).toContain("Retry");
             expect(html).not.toContain("Failed to connect");
             expect(html).not.toContain(String(proxy.port));
@@ -1509,17 +1522,22 @@ describe("a controller whose database changes underneath it", () => {
             for (const file of await fs.readdir(outputs)) {
                 if (!file.endsWith(".js")) continue;
                 const code = await fs.readFile(path.join(outputs, file), "utf8");
-                for (const match of code.matchAll(/[0-9a-f]{64}/g)) ids.add(match[0]);
+                for (const match of code.matchAll(/\b[A-Za-z][A-Za-z0-9]+-[0-9a-f]{8}\b/g)) {
+                    ids.add(match[0]);
+                }
             }
             const answers = await Promise.all(
                 [...ids].map((id) =>
-                    fetch(`${instance!.base}/_serverFn/${id}`, {
+                    fetch(`${instance!.base}/_serverFn/data/${id}`, {
+                        method: "POST",
                         headers: {
-                            "x-tsr-serverFn": "true",
+                            "content-type": "application/json",
+                            "x-server-function-format": "8",
                             accept: "application/json",
                             origin: instance!.base,
                             "sec-fetch-site": "same-origin",
                         },
+                        body: "[]",
                     }).then(async (response) => ({
                         status: response.status,
                         body: await response.text(),

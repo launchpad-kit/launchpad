@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 // bodies with errorSchema.
 const FILES = [
     "./api.ts",
-    "../routes/api.$.ts",
+    "../middleware.ts",
     "./runtime.ts",
     "./database-problem.ts",
     "./admission.ts",
