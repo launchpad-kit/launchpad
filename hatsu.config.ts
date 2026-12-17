@@ -72,6 +72,7 @@ export default defineConfig(githubActions(), {
                     { path: "apps/controller/package.json", kind: "manifest" },
                     { path: "apps/worker/package.json", kind: "manifest" },
                     { path: "apps/router/package.json", kind: "manifest" },
+                    { path: "apps/workerd-host/package.json", kind: "manifest" },
                     { path: "apps/cli/package.json", kind: "manifest" },
                     { path: "apps/mcp/package.json", kind: "manifest" },
                     {
@@ -157,6 +158,12 @@ export default defineConfig(githubActions(), {
                         {
                             name: "launchpad-router",
                             dockerfile: "apps/router/Dockerfile",
+                            context: ".",
+                            platforms: ["linux/amd64"],
+                        },
+                        {
+                            name: "launchpad-workerd-host",
+                            dockerfile: "apps/workerd-host/Dockerfile",
                             context: ".",
                             platforms: ["linux/amd64"],
                         },
