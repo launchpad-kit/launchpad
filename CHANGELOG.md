@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.9] - 2026-12-17
+
+#### Bug Fixes
+- (**workerd-host**) forward public X-Forwarded-Host to isolate and document container pin (#177) - (f4d0297) - Clarence Delmacio Manuel
+
 ## [v0.1.0-rc.8] - 2026-12-17
 
 #### Features

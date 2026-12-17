@@ -22,7 +22,7 @@
     },
     "apps/cli": {
       "name": "@launchpad-kit/cli",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "bin": {
         "launchpad": "./dist/cli.mjs",
       },
@@ -45,7 +45,7 @@
     },
     "apps/controller": {
       "name": "@launchpad-kit/controller",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "@commander-js/extra-typings": "catalog:",
         "@elysia/openapi": "catalog:",
@@ -88,7 +88,7 @@
     },
     "apps/mcp": {
       "name": "@launchpad-kit/mcp",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "bin": {
         "launchpad-mcp": "./dist/mcp.mjs",
       },
@@ -113,7 +113,7 @@
     },
     "apps/router": {
       "name": "@launchpad-kit/router",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "@commander-js/extra-typings": "catalog:",
         "@launchpad-kit/alias-router": "workspace:^",
@@ -133,7 +133,7 @@
     },
     "apps/worker": {
       "name": "@launchpad-kit/worker",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "@launchpad-kit/alias-router": "workspace:^",
         "@launchpad-kit/blob-store": "workspace:^",
@@ -154,7 +154,7 @@
     },
     "apps/workerd-host": {
       "name": "@launchpad-kit/workerd-host",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "@commander-js/extra-typings": "catalog:",
         "@launchpad-kit/blob-store": "workspace:^",
@@ -172,7 +172,7 @@
     },
     "packages/alias-router": {
       "name": "@launchpad-kit/alias-router",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "@launchpad-kit/blob-store": "workspace:^",
         "@launchpad-kit/contracts": "workspace:^",
@@ -190,7 +190,7 @@
     },
     "packages/auth": {
       "name": "@launchpad-kit/auth",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "@launchpad-kit/database": "workspace:^",
         "better-auth": "catalog:",
@@ -210,7 +210,7 @@
     },
     "packages/blob-store": {
       "name": "@launchpad-kit/blob-store",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "devDependencies": {
         "@launchpad-kit/tsconfig": "workspace:^",
         "@launchpad-kit/vite-config": "workspace:^",
@@ -223,7 +223,7 @@
     },
     "packages/client-core": {
       "name": "@launchpad-kit/client-core",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "@launchpad-kit/contracts": "workspace:^",
         "@launchpad-kit/sdk": "workspace:^",
@@ -244,7 +244,7 @@
     },
     "packages/contracts": {
       "name": "@launchpad-kit/contracts",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "zod": "catalog:",
       },
@@ -260,7 +260,7 @@
     },
     "packages/database": {
       "name": "@launchpad-kit/database",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "kysely": "catalog:",
       },
@@ -276,7 +276,7 @@
     },
     "packages/sdk": {
       "name": "@launchpad-kit/sdk",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "@launchpad-kit/contracts": "workspace:^",
         "zod": "catalog:",
@@ -293,7 +293,7 @@
     },
     "packages/services": {
       "name": "@launchpad-kit/services",
-      "version": "0.1.0-rc.8",
+      "version": "0.1.0-rc.9",
       "dependencies": {
         "@launchpad-kit/contracts": "workspace:^",
         "@launchpad-kit/database": "workspace:^",
