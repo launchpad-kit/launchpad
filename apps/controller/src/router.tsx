@@ -1,17 +1,18 @@
-import { createRouter } from "@tanstack/react-router";
+import { createRouter, type RouterHistory } from "@tanstack/solid-router";
 import { ErrorPage } from "./components/service-unavailable";
 import { routeTree } from "./routeTree.gen";
 
-export function getRouter() {
+export function createAppRouter(history?: RouterHistory) {
     return createRouter({
         routeTree,
+        history,
         scrollRestoration: true,
         defaultErrorComponent: ({ error }) => <ErrorPage error={error} />,
     });
 }
 
-declare module "@tanstack/react-router" {
+declare module "@tanstack/solid-router" {
     interface Register {
-        router: ReturnType<typeof getRouter>;
+        router: ReturnType<typeof createAppRouter>;
     }
 }

@@ -1,4 +1,9 @@
 {
     "extends": ["@launchpad-kit/tsconfig/with-paths.json", "./tsconfig.project.json"],
-    "compilerOptions": {}
+    "compilerOptions": {
+        "jsx": "preserve",
+        "jsxImportSource": "@solidjs/web",
+        "types": ["vite/client"]
+    },
+    "include": ["src/**/*.*", ".pureform/**/*.*"]
 }

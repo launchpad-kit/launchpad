@@ -1,5 +1,9 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { Button } from "@pureform/solid/button";
+import { Card } from "@pureform/solid/card";
+import { Text } from "@pureform/solid/text";
+import { TextField } from "@pureform/solid/text-field";
+import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
+import { createSignal, Show } from "solid-js";
 import { authClient } from "../lib/auth-client";
 
 export const Route = createFileRoute("/reset-password")({
@@ -10,21 +14,21 @@ export const Route = createFileRoute("/reset-password")({
 });
 
 function ResetPassword() {
-    const { token } = Route.useSearch();
+    const search = Route.useSearch();
     const navigate = useNavigate();
-    const [error, setError] = useState<string | null>(null);
-    const [pending, setPending] = useState(false);
+    const [password, setPassword] = createSignal("");
+    const [error, setError] = createSignal<string | null>(null);
+    const [pending, setPending] = createSignal(false);
 
-    async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    async function onSubmit(event: SubmitEvent) {
         event.preventDefault();
-        const data = new FormData(event.currentTarget);
         setPending(true);
         setError(null);
         let result: Awaited<ReturnType<typeof authClient.resetPassword>>;
         try {
             result = await authClient.resetPassword({
-                newPassword: String(data.get("password") ?? ""),
-                token,
+                newPassword: password(),
+                token: search().token,
             });
         } catch {
             setError("Could not reach the server. Check your connection and retry.");
@@ -42,37 +46,78 @@ function ResetPassword() {
     }
 
     return (
-        <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 px-6">
-            <h1 className="h2">Choose a new password</h1>
-            {token ? (
-                <form className="space-y-4" onSubmit={onSubmit}>
-                    <label className="label">
-                        <span className="label-text">New password (12-128 characters)</span>
-                        <input
-                            className="input"
-                            name="password"
-                            type="password"
-                            autoComplete="new-password"
-                            minLength={12}
-                            maxLength={128}
-                            required
-                        />
-                    </label>
-                    {error ? (
-                        <p role="alert" className="text-error-500">
-                            {error}
-                        </p>
-                    ) : null}
-                    <button className="btn preset-filled w-full" type="submit" disabled={pending}>
-                        {pending ? "Saving…" : "Set password"}
-                    </button>
-                </form>
-            ) : (
-                <p role="alert">This reset link is incomplete.</p>
-            )}
-            <Link className="anchor" to="/login" search={{ next: "/" }}>
-                Back to sign in
-            </Link>
+        <main
+            style={{
+                margin: "0 auto",
+                "min-height": "100dvh",
+                "max-width": "26rem",
+                display: "flex",
+                "flex-direction": "column",
+                "justify-content": "center",
+                padding: "1.5rem",
+            }}
+        >
+            <Card variant="outlined">
+                <div
+                    style={{
+                        display: "flex",
+                        "flex-direction": "column",
+                        gap: "1.25rem",
+                        padding: "1.75rem",
+                    }}
+                >
+                    <Text as="h1" textStyle="headlineSmall">
+                        Choose a new password
+                    </Text>
+                    <Show
+                        when={search().token}
+                        fallback={
+                            <Text as="p" role="alert" textStyle="bodyMedium">
+                                This reset link is incomplete.
+                            </Text>
+                        }
+                    >
+                        <form
+                            onSubmit={onSubmit}
+                            style={{ display: "flex", "flex-direction": "column", gap: "1rem" }}
+                        >
+                            <TextField
+                                variant="outlined"
+                                label="New password (12-128 characters)"
+                                name="password"
+                                type="password"
+                                value={password()}
+                                onValueChange={setPassword}
+                                required
+                            />
+                            <Show when={error()}>
+                                {(msg) => (
+                                    <Text
+                                        as="p"
+                                        role="alert"
+                                        textStyle="bodySmall"
+                                        style={{
+                                            color: "var(--pf-colors-error, #ba1a1a)",
+                                            margin: 0,
+                                        }}
+                                    >
+                                        {msg()}
+                                    </Text>
+                                )}
+                            </Show>
+                            <Button
+                                type="submit"
+                                variant="filled"
+                                label={pending() ? "Saving…" : "Set password"}
+                                disabled={pending()}
+                            />
+                        </form>
+                    </Show>
+                    <Link to="/login" search={{ next: "/" }}>
+                        Back to sign in
+                    </Link>
+                </div>
+            </Card>
         </main>
     );
 }
