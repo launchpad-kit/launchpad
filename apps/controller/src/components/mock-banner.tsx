@@ -5,6 +5,7 @@ import { Dialog } from "@pureform/solid/dialog";
 import { Fab } from "@pureform/solid/fab";
 import { List } from "@pureform/solid/list";
 import { Text } from "@pureform/solid/text";
+import { Tooltip } from "@pureform/solid/tooltip";
 import { createSignal } from "solid-js";
 import { css } from "../../styled-system/css";
 import { hstack, vstack } from "../../styled-system/patterns";
@@ -72,6 +73,12 @@ export function MockBanner() {
                                     <List
                                         variant="segmented"
                                         density="-1"
+                                        listItemProps={{
+                                            class: {
+                                                root: css({ alignItems: "center" }),
+                                                trailing: css({ alignSelf: "center" }),
+                                            },
+                                        }}
                                         items={MOCK_ACCOUNTS.map((account) => ({
                                             value: account.email,
                                             overline: `${account.name} · ${account.instanceRole === "operator" ? "Operator" : "User"}`,
@@ -83,24 +90,65 @@ export function MockBanner() {
                                             ),
                                             trailingControl: true,
                                             trailing: (
-                                                <div class={hstack({ gap: "1" })}>
-                                                    <CopyButton
-                                                        value={account.email}
-                                                        onCopy={() =>
-                                                            toaster.success({
-                                                                title: "Email copied",
-                                                                description: account.email,
-                                                            })
-                                                        }
-                                                    />
-                                                    <CopyButton
-                                                        value={account.password}
-                                                        onCopy={() =>
-                                                            toaster.success({
-                                                                title: "Password copied",
-                                                            })
-                                                        }
-                                                    />
+                                                <div
+                                                    class={hstack({
+                                                        gap: "1",
+                                                        alignItems: "center",
+                                                    })}
+                                                >
+                                                    <Tooltip.Root
+                                                        class={css({
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                        })}
+                                                    >
+                                                        <Tooltip.Trigger
+                                                            as={CopyButton}
+                                                            value={account.email}
+                                                            label="Copy username"
+                                                            copiedLabel="Username copied"
+                                                            icon={<MaterialSymbol name="person" />}
+                                                            onCopy={() =>
+                                                                toaster.success({
+                                                                    title: "Username copied",
+                                                                    description: account.email,
+                                                                })
+                                                            }
+                                                        />
+                                                        <Tooltip.Positioner>
+                                                            <Tooltip.Content>
+                                                                <Tooltip.SupportingText>
+                                                                    Copy username
+                                                                </Tooltip.SupportingText>
+                                                            </Tooltip.Content>
+                                                        </Tooltip.Positioner>
+                                                    </Tooltip.Root>
+                                                    <Tooltip.Root
+                                                        class={css({
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                        })}
+                                                    >
+                                                        <Tooltip.Trigger
+                                                            as={CopyButton}
+                                                            value={account.password}
+                                                            label="Copy password"
+                                                            copiedLabel="Password copied"
+                                                            icon={<MaterialSymbol name="key" />}
+                                                            onCopy={() =>
+                                                                toaster.success({
+                                                                    title: "Password copied",
+                                                                })
+                                                            }
+                                                        />
+                                                        <Tooltip.Positioner>
+                                                            <Tooltip.Content>
+                                                                <Tooltip.SupportingText>
+                                                                    Copy password
+                                                                </Tooltip.SupportingText>
+                                                            </Tooltip.Content>
+                                                        </Tooltip.Positioner>
+                                                    </Tooltip.Root>
                                                 </div>
                                             ),
                                         }))}
