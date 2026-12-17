@@ -33,7 +33,7 @@ export default async function setup(event: StartRequestEvent) {
         return () => null;
     }
 
-    if (result) {
+    if (result && (!event.response.status || event.response.status === 200)) {
         event.response.status = result.status;
     }
 

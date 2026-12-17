@@ -1458,7 +1458,7 @@ describe("a controller whose database changes underneath it", () => {
             const page = await fetch(`${instance.base}/login`);
             expect(page.status).toBe(503);
             const html = await page.text();
-            expect(html).toContain("Launchpad&#x27;s database needs attention");
+            expect(html).toMatch(/Launchpad('|&#x27;)s database needs attention/);
             expect(html).not.toContain("migration(s) pending");
             expect(html).not.toContain("kysely");
 
@@ -1512,7 +1512,7 @@ describe("a controller whose database changes underneath it", () => {
             expect(page.status).toBe(503);
             expect(page.headers.get("retry-after")).toBe("5");
             const html = await page.text();
-            expect(html).toContain("can&#x27;t reach its database right now");
+            expect(html).toMatch(/can('|&#x27;)t reach its database right now/);
             expect(html).toContain("Retry");
             expect(html).not.toContain("Failed to connect");
             expect(html).not.toContain(String(proxy.port));
@@ -1522,17 +1522,21 @@ describe("a controller whose database changes underneath it", () => {
             for (const file of await fs.readdir(outputs)) {
                 if (!file.endsWith(".js")) continue;
                 const code = await fs.readFile(path.join(outputs, file), "utf8");
-                for (const match of code.matchAll(/[0-9a-f]{64}/g)) ids.add(match[0]);
+                for (const match of code.matchAll(/\b[A-Za-z][A-Za-z0-9]+-[0-9a-f]{8}\b/g)) {
+                    ids.add(match[0]);
+                }
             }
             const answers = await Promise.all(
                 [...ids].map((id) =>
                     fetch(`${instance!.base}/_serverFn/${id}`, {
+                        method: "POST",
                         headers: {
-                            "x-tsr-serverFn": "true",
+                            "content-type": "application/json",
                             accept: "application/json",
                             origin: instance!.base,
                             "sec-fetch-site": "same-origin",
                         },
+                        body: "[]",
                     }).then(async (response) => ({
                         status: response.status,
                         body: await response.text(),

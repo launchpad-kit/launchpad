@@ -26,8 +26,17 @@ function isNoStorePath(pathname: string): boolean {
     );
 }
 
-function applyHeaders(response: Response, pathname: string): Response {
+function applyHeaders(
+    response: Response,
+    pathname: string,
+    override?: { status?: number; headers?: Headers },
+): Response {
     const headers = new Headers(response.headers);
+    if (override?.headers) {
+        override.headers.forEach((value, key) => {
+            if (!headers.has(key)) headers.set(key, value);
+        });
+    }
     for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
         if (!headers.has(key)) headers.set(key, value);
     }
@@ -35,7 +44,7 @@ function applyHeaders(response: Response, pathname: string): Response {
         headers.set("cache-control", "no-store");
     }
     return new Response(response.body, {
-        status: response.status,
+        status: override?.status ?? response.status,
         statusText: response.statusText,
         headers,
     });
@@ -99,7 +108,12 @@ const middleware: StartMiddleware = async (event, next) => {
     }
 
     const response = await next();
-    return applyHeaders(response, pathname);
+    const isServerFn = pathname.startsWith("/_serverFn/") || pathname === "/_serverFn";
+    const statusOverride =
+        isServerFn && event.response.status && event.response.status !== 200
+            ? { status: event.response.status, headers: event.response.headers }
+            : undefined;
+    return applyHeaders(response, pathname, statusOverride);
 };
 
 export default [middleware] satisfies StartMiddleware[];
