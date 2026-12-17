@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextDestination, safeNext } from "./safe-next";
+import { safeNext } from "./safe-next";
 
 describe("safeNext", () => {
     it("keeps same-site paths", () => {
@@ -30,23 +30,5 @@ describe("safeNext", () => {
     it("never returns a protocol-relative result, even for encoded slashes", () => {
         const result = safeNext("/%2F%2Fevil.com/");
         expect(result === undefined || !result.startsWith("//")).toBe(true);
-    });
-});
-
-describe("nextDestination", () => {
-    it("defaults to root when next is omitted", () => {
-        expect(nextDestination()).toEqual({ to: "/" });
-    });
-
-    it("preserves pathname, query values containing //, repeated keys, and hash", () => {
-        expect(nextDestination("/accept-invitation?token=a//b#confirm")).toEqual({
-            to: "/accept-invitation",
-            search: { token: "a//b" },
-            hash: "confirm",
-        });
-        expect(nextDestination("/orgs/abc?tag=a&tag=b&tag=c")).toEqual({
-            to: "/orgs/abc",
-            search: { tag: ["a", "b", "c"] },
-        });
     });
 });

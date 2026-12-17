@@ -5,7 +5,7 @@ import { TextField } from "@pureform/solid/text-field";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/solid-router";
 import { createSignal, Show } from "solid-js";
 import { authClient } from "../lib/auth-client";
-import { nextDestination, safeNext } from "../lib/safe-next";
+import { safeNext } from "../lib/safe-next";
 import { getFeaturesFn } from "../server/data";
 import { getCurrentUser } from "../server/session";
 
@@ -16,7 +16,7 @@ export const Route = createFileRoute("/login")({
     },
     beforeLoad: async ({ search }) => {
         if (await getCurrentUser()) {
-            throw redirect(nextDestination(search.next));
+            throw redirect({ href: search.next ?? "/" });
         }
     },
     loader: () => getFeaturesFn(),
@@ -56,7 +56,7 @@ function Login() {
             );
             return;
         }
-        await navigate(nextDestination(search().next));
+        await navigate({ href: search().next ?? "/" });
     }
 
     return (
