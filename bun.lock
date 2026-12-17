@@ -152,6 +152,24 @@
         "vitest": "catalog:",
       },
     },
+    "apps/workerd-host": {
+      "name": "@launchpad-kit/workerd-host",
+      "version": "0.1.0-rc.7",
+      "dependencies": {
+        "@commander-js/extra-typings": "catalog:",
+        "@launchpad-kit/blob-store": "workspace:^",
+        "commander": "catalog:",
+      },
+      "devDependencies": {
+        "@launchpad-kit/tsconfig": "workspace:^",
+        "@launchpad-kit/vite-config": "workspace:^",
+        "@launchpad-kit/vitest-config": "workspace:^",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/alias-router": {
       "name": "@launchpad-kit/alias-router",
       "version": "0.1.0-rc.7",
@@ -572,6 +590,8 @@
     "@launchpad-kit/vitest-config": ["@launchpad-kit/vitest-config@workspace:packages/vitest-config"],
 
     "@launchpad-kit/worker": ["@launchpad-kit/worker@workspace:apps/worker"],
+
+    "@launchpad-kit/workerd-host": ["@launchpad-kit/workerd-host@workspace:apps/workerd-host"],
 
     "@lezer/common": ["@lezer/common@1.5.5", "", {}, "sha512-Pw7PVCndruF1pb3ebCxpSVpkMHSDjwRCLcTRw+RizUKco5QbWylwq2g4lnG/RYN7yTTQDXE9F77MwtkAyphrjg=="],
 
