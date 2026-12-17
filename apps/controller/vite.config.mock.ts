@@ -58,12 +58,13 @@ function mockHtmlEntryPlugin(): Plugin {
         name: "launchpad-mock-html-entry",
         configureServer(server) {
             server.middlewares.use((req, _res, next) => {
+                const pathname = req.url?.split("?", 1)[0];
                 if (
-                    req.url === "/" ||
-                    (req.url &&
-                        !req.url.includes(".") &&
-                        !req.url.startsWith("/@") &&
-                        !req.url.startsWith("/src/"))
+                    pathname === "/" ||
+                    (pathname &&
+                        !pathname.includes(".") &&
+                        !pathname.startsWith("/@") &&
+                        !pathname.startsWith("/src/"))
                 ) {
                     req.url = "/mock.html";
                 }
