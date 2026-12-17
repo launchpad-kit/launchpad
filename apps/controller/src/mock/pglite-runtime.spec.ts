@@ -174,6 +174,13 @@ describe("PGlite mock runtime", () => {
             "Cancelled",
         );
 
+        // Explicit `signal: null` overrides an aborted Request.signal.
+        const abortedReq = new Request("http://mock.launchpad.local/api/v1/me", {
+            signal: controller.signal,
+        });
+        const clearedRes = await dispatchMockRequest(runtime, abortedReq, { signal: null });
+        expect(clearedRes.status).toBe(200);
+
         // Passing a Request object preserves method without separate init.
         const signOutReq = new Request("http://mock.launchpad.local/api/auth/sign-out", {
             method: "POST",

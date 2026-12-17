@@ -102,12 +102,22 @@ function attachMockHeaders(request: Request, headers: Headers): Request {
     return request;
 }
 
+function effectiveSignal(
+    input: RequestInfo | URL,
+    init?: RequestInit,
+): AbortSignal | null | undefined {
+    if (init && init.signal !== undefined) {
+        return init.signal;
+    }
+    return input instanceof Request ? input.signal : undefined;
+}
+
 export async function dispatchMockRequest(
     runtime: MockRuntime,
     input: RequestInfo | URL,
     init?: RequestInit,
 ): Promise<Response> {
-    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const signal = effectiveSignal(input, init);
     throwIfAborted(signal);
 
     const request = new Request(input, init);
@@ -181,7 +191,7 @@ export function installMockFetch() {
             return nativeFetch(input, init);
         }
 
-        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        const signal = effectiveSignal(input, init);
         throwIfAborted(signal);
         const runtime = await raceWithAbort(getReadyRuntime(), signal);
         throwIfAborted(signal);
