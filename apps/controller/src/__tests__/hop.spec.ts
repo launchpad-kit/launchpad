@@ -1528,7 +1528,7 @@ describe("a controller whose database changes underneath it", () => {
             }
             const answers = await Promise.all(
                 [...ids].map((id) =>
-                    fetch(`${instance!.base}/_serverFn/${id}`, {
+                    fetch(`${instance!.base}/_serverFn/data/${id}`, {
                         method: "POST",
                         headers: {
                             "content-type": "application/json",
