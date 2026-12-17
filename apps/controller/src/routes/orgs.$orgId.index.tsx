@@ -2,6 +2,8 @@ import { Card } from "@pureform/solid/card";
 import { Text } from "@pureform/solid/text";
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import { Show } from "solid-js";
+import { grid, vstack } from "../../styled-system/patterns";
+import { cardBodyClass, linkClass, mutedTextClass, PageHeader } from "../components/ui";
 import { getOrganizationViewFn } from "../server/data";
 
 export const Route = createFileRoute("/orgs/$orgId/")({
@@ -13,58 +15,72 @@ function OrganizationOverview() {
     const view = Route.useLoaderData();
 
     return (
-        <div class="lp-stack">
-            <div class="lp-row-between">
-                <div>
-                    <Text as="h1" textStyle="headlineMedium">
-                        {view().organization.name}
-                    </Text>
-                    <Text as="p" textStyle="bodySmall" class="lp-muted">
+        <div class={vstack({ gap: "4", alignItems: "stretch" })}>
+            <PageHeader
+                title={view().organization.name}
+                description={
+                    <>
                         Slug: <code>{view().organization.slug}</code> · Your role:{" "}
                         <strong>{view().organization.role}</strong>
-                    </Text>
-                </div>
-                <Link to="/">All organizations</Link>
-            </div>
+                    </>
+                }
+                actions={
+                    <Link to="/" class={linkClass}>
+                        All organizations
+                    </Link>
+                }
+            />
 
-            <div class="lp-grid-cards">
+            <div class={grid({ columns: { base: 1, sm: 2, lg: 4 }, gap: "3" })}>
                 <Card variant="outlined">
-                    <div class="lp-card-body">
-                        <Text as="span" textStyle="labelMedium" class="lp-muted">
+                    <div class={cardBodyClass}>
+                        <Text as="span" textStyle="labelMedium" class={mutedTextClass}>
                             Projects
                         </Text>
                         <Text as="span" textStyle="headlineMedium">
                             {view().projects.length}
                         </Text>
-                        <Link to="/orgs/$orgId/projects" params={{ orgId: view().organization.id }}>
+                        <Link
+                            to="/orgs/$orgId/projects"
+                            params={{ orgId: view().organization.id }}
+                            class={linkClass}
+                        >
                             Manage projects
                         </Link>
                     </div>
                 </Card>
 
                 <Card variant="outlined">
-                    <div class="lp-card-body">
-                        <Text as="span" textStyle="labelMedium" class="lp-muted">
+                    <div class={cardBodyClass}>
+                        <Text as="span" textStyle="labelMedium" class={mutedTextClass}>
                             Apps
                         </Text>
                         <Text as="span" textStyle="headlineMedium">
                             {view().apps.length}
                         </Text>
-                        <Link to="/orgs/$orgId/apps" params={{ orgId: view().organization.id }}>
+                        <Link
+                            to="/orgs/$orgId/apps"
+                            params={{ orgId: view().organization.id }}
+                            class={linkClass}
+                        >
                             Apps, deployments & aliases
                         </Link>
                     </div>
                 </Card>
 
                 <Card variant="outlined">
-                    <div class="lp-card-body">
-                        <Text as="span" textStyle="labelMedium" class="lp-muted">
+                    <div class={cardBodyClass}>
+                        <Text as="span" textStyle="labelMedium" class={mutedTextClass}>
                             Members
                         </Text>
                         <Text as="span" textStyle="headlineMedium">
                             {view().members.length}
                         </Text>
-                        <Link to="/orgs/$orgId/members" params={{ orgId: view().organization.id }}>
+                        <Link
+                            to="/orgs/$orgId/members"
+                            params={{ orgId: view().organization.id }}
+                            class={linkClass}
+                        >
                             Team & invitations
                         </Link>
                     </div>
@@ -72,8 +88,8 @@ function OrganizationOverview() {
 
                 <Show when={view().can.manageApiKeys && view().apiKeys !== null}>
                     <Card variant="outlined">
-                        <div class="lp-card-body">
-                            <Text as="span" textStyle="labelMedium" class="lp-muted">
+                        <div class={cardBodyClass}>
+                            <Text as="span" textStyle="labelMedium" class={mutedTextClass}>
                                 API Keys
                             </Text>
                             <Text as="span" textStyle="headlineMedium">
@@ -82,6 +98,7 @@ function OrganizationOverview() {
                             <Link
                                 to="/orgs/$orgId/api-keys"
                                 params={{ orgId: view().organization.id }}
+                                class={linkClass}
                             >
                                 Manage API keys
                             </Link>

@@ -3,15 +3,21 @@ import { MaterialSymbol } from "@pureform/icons-material-symbols/solid";
 import { AppBar } from "@pureform/solid/app-bar";
 import { Button } from "@pureform/solid/button";
 import { IconButton } from "@pureform/solid/icon-button";
-import { NativeSelect } from "@pureform/solid/native-select";
+import { Menu } from "@pureform/solid/menu";
 import { NavigationBar } from "@pureform/solid/navigation-bar";
 import { NavigationRail } from "@pureform/solid/navigation-rail";
+import { Separator } from "@pureform/solid/separator";
+import { SideSheet } from "@pureform/solid/side-sheet";
 import { Text } from "@pureform/solid/text";
 import { useLocation, useNavigate } from "@tanstack/solid-router";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, onSettled, Show } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
+import { css } from "../../styled-system/css";
+import { flex, hstack, vstack } from "../../styled-system/patterns";
 import { authClient } from "../lib/auth-client";
+import { initTheme, setThemePreference, themePreference } from "../lib/theme";
 import type { CurrentUser } from "../server/session";
+import { linkClass, mutedTextClass, StatusChip } from "./ui";
 
 export type WindowSizeClass = "compact" | "medium" | "expanded" | "large";
 
@@ -51,6 +57,98 @@ export interface OrgSummary {
     role: OrganizationRoleName;
 }
 
+const [railExpanded, setRailExpanded] = createSignal(true);
+
+const mainDesktopClass = css({
+    flex: "1 1 auto",
+    minWidth: 0,
+    padding: "1rem",
+    maxWidth: "90rem",
+    width: "100%",
+    marginInline: "auto",
+});
+
+const mainCompactClass = css({
+    flex: "1 1 auto",
+    minWidth: 0,
+    padding: "0.75rem 0.75rem 5rem",
+    maxWidth: "90rem",
+    width: "100%",
+    marginInline: "auto",
+});
+
+function themeIconName() {
+    const pref = themePreference();
+    if (pref === "dark") return "dark_mode" as const;
+    if (pref === "light") return "light_mode" as const;
+    return "brightness_auto" as const;
+}
+
+function themeLabel() {
+    const pref = themePreference();
+    if (pref === "dark") return "Theme: Dark";
+    if (pref === "light") return "Theme: Light";
+    return "Theme: System";
+}
+
+function ThemeMenu() {
+    return (
+        <Menu.Root
+            onSelect={(details) => {
+                const value = details.value;
+                if (value === "system" || value === "light" || value === "dark") {
+                    setThemePreference(value);
+                }
+            }}
+        >
+            <Menu.Trigger
+                as={IconButton}
+                type="button"
+                variant="standard"
+                aria-label={themeLabel()}
+                title={themeLabel()}
+                tokens={{ accent: "var(--pf-colors-on-surface-variant)" }}
+                icon={<MaterialSymbol name={themeIconName()} />}
+            />
+            <Menu.Positioner>
+                <Menu.Content>
+                    <Menu.Items
+                        items={[
+                            {
+                                value: "system",
+                                label: "System",
+                                leadingIcon: <MaterialSymbol name="brightness_auto" />,
+                                trailingIcon:
+                                    themePreference() === "system" ? (
+                                        <MaterialSymbol name="check" />
+                                    ) : undefined,
+                            },
+                            {
+                                value: "light",
+                                label: "Light",
+                                leadingIcon: <MaterialSymbol name="light_mode" />,
+                                trailingIcon:
+                                    themePreference() === "light" ? (
+                                        <MaterialSymbol name="check" />
+                                    ) : undefined,
+                            },
+                            {
+                                value: "dark",
+                                label: "Dark",
+                                leadingIcon: <MaterialSymbol name="dark_mode" />,
+                                trailingIcon:
+                                    themePreference() === "dark" ? (
+                                        <MaterialSymbol name="check" />
+                                    ) : undefined,
+                            },
+                        ]}
+                    />
+                </Menu.Content>
+            </Menu.Positioner>
+        </Menu.Root>
+    );
+}
+
 export function AppShell(props: {
     user: CurrentUser;
     navItems: NavItem[];
@@ -63,35 +161,14 @@ export function AppShell(props: {
     const navigate = useNavigate();
     const location = useLocation();
     const sizeClass = useWindowSizeClass();
-    const [scheme, setScheme] = createSignal<"light" | "dark">("light");
-    const [railExpanded, setRailExpanded] = createSignal(true);
+    const [mobileMenuOpen, setMobileMenuOpen] = createSignal(false);
 
     onSettled(() => {
-        if (typeof window === "undefined") return;
-        const saved = window.localStorage.getItem("lp-color-scheme");
-        if (saved === "dark" || saved === "light") {
-            setScheme(saved);
-        } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
-            setScheme("dark");
-        }
+        initTheme();
     });
 
-    createEffect(
-        () => scheme(),
-        (s) => {
-            if (typeof document === "undefined") return;
-            document.documentElement.classList.toggle("dark", s === "dark");
-            document.documentElement.classList.toggle("light", s === "light");
-            try {
-                window.localStorage.setItem("lp-color-scheme", s);
-            } catch {
-                // Ignore storage errors in private browsing.
-            }
-        },
-    );
-
-    const isExpandedRail = () =>
-        sizeClass() === "large" ? railExpanded() : sizeClass() === "expanded" && railExpanded();
+    const canToggleRail = () => sizeClass() === "expanded" || sizeClass() === "large";
+    const isExpandedRail = () => canToggleRail() && railExpanded();
 
     async function signOut() {
         await authClient.signOut();
@@ -136,10 +213,27 @@ export function AppShell(props: {
     };
 
     return (
-        <div class="lp-shell" data-size={sizeClass()}>
-            <AppBar.Root class="lp-topbar">
+        <div
+            data-size={sizeClass()}
+            class={flex({
+                direction: "column",
+                minHeight: "100dvh",
+                backgroundColor: "surface",
+            })}
+        >
+            <AppBar.Root
+                class={css({
+                    position: "sticky",
+                    top: 0,
+                    zIndex: "raised",
+                    borderBottomWidth: "1px",
+                    borderBottomStyle: "solid",
+                    borderBottomColor: "outlineVariant",
+                    backgroundColor: "surfaceContainer",
+                })}
+            >
                 <AppBar.Leading>
-                    <Show when={sizeClass() !== "compact"}>
+                    <Show when={canToggleRail()}>
                         <IconButton
                             aria-label={
                                 isExpandedRail() ? "Collapse navigation" : "Expand navigation"
@@ -150,115 +244,296 @@ export function AppShell(props: {
                     </Show>
                 </AppBar.Leading>
                 <AppBar.Content>
-                    <div class="lp-topbar-title">
-                        <a
-                            href="/"
-                            class="lp-brand-link"
-                            onClick={(event) => {
-                                if (!isOrdinaryClick(event)) return;
-                                event.preventDefault();
-                                void navigate({ to: "/" });
-                            }}
-                        >
-                            <MaterialSymbol name="rocket_launch" />
-                            <Text as="span" textStyle="titleLarge">
-                                Launchpad
-                            </Text>
-                        </a>
+                    <div class={hstack({ gap: "2", flexWrap: "nowrap", alignItems: "center" })}>
                         <Show
-                            when={
-                                props.org && props.organizations && props.organizations.length > 0
+                            when={props.org}
+                            fallback={
+                                <a
+                                    href="/"
+                                    class={hstack({
+                                        gap: "2",
+                                        alignItems: "center",
+                                        color: "onSurface",
+                                        textDecoration: "none",
+                                    })}
+                                    onClick={(event) => {
+                                        if (!isOrdinaryClick(event)) return;
+                                        event.preventDefault();
+                                        void navigate({ to: "/" });
+                                    }}
+                                >
+                                    <MaterialSymbol name="rocket_launch" />
+                                    <Text as="span" textStyle="titleLarge">
+                                        Launchpad
+                                    </Text>
+                                </a>
                             }
                         >
-                            <div class="lp-org-switcher">
-                                <NativeSelect
-                                    aria-label="Switch organization"
-                                    value={props.org!.id}
-                                    onValueChange={(details) => {
-                                        const nextOrgId = details.value;
-                                        if (!nextOrgId || nextOrgId === props.org?.id) return;
-                                        const sub = location().pathname.replace(
-                                            /^\/orgs\/[^/]+/,
-                                            "",
-                                        );
-                                        void navigate({ to: `/orgs/${nextOrgId}${sub}` });
-                                    }}
-                                    items={(props.organizations ?? []).map((o) => ({
-                                        value: o.id,
-                                        label: `${o.name} (${o.role})`,
-                                    }))}
-                                />
-                            </div>
+                            {(org) => (
+                                <>
+                                    <a
+                                        href="/"
+                                        aria-label="All organizations"
+                                        title="All organizations"
+                                        class={hstack({
+                                            alignItems: "center",
+                                            color: "onSurface",
+                                            textDecoration: "none",
+                                        })}
+                                        onClick={(event) => {
+                                            if (!isOrdinaryClick(event)) return;
+                                            event.preventDefault();
+                                            void navigate({ to: "/" });
+                                        }}
+                                    >
+                                        <MaterialSymbol name="rocket_launch" />
+                                    </a>
+                                    <Show
+                                        when={props.organizations && props.organizations.length > 0}
+                                        fallback={
+                                            <Text as="span" textStyle="titleLarge">
+                                                {org().name}
+                                            </Text>
+                                        }
+                                    >
+                                        <Menu.Root
+                                            onSelect={(details) => {
+                                                const nextOrgId = details.value;
+                                                if (!nextOrgId) return;
+                                                if (nextOrgId === "__all_orgs__") {
+                                                    void navigate({ to: "/" });
+                                                    return;
+                                                }
+                                                if (nextOrgId === org().id) return;
+                                                const sub = location().pathname.replace(
+                                                    /^\/orgs\/[^/]+/,
+                                                    "",
+                                                );
+                                                void navigate({ to: `/orgs/${nextOrgId}${sub}` });
+                                            }}
+                                        >
+                                            <Menu.Trigger
+                                                type="button"
+                                                aria-label="Switch organization"
+                                                class={css({
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    gap: "1",
+                                                    background: "transparent",
+                                                    border: "none",
+                                                    paddingBlock: "1",
+                                                    paddingInline: "1",
+                                                    borderRadius: "small",
+                                                    color: "onSurface",
+                                                    cursor: "pointer",
+                                                    _hover: {
+                                                        backgroundColor: "surfaceContainerHigh",
+                                                    },
+                                                })}
+                                            >
+                                                <Text as="span" textStyle="titleLarge">
+                                                    {org().name}
+                                                </Text>
+                                                <MaterialSymbol name="expand_more" />
+                                            </Menu.Trigger>
+                                            <Menu.Positioner>
+                                                <Menu.Content>
+                                                    <Menu.Items
+                                                        items={[
+                                                            ...(props.organizations ?? []).map(
+                                                                (o) => ({
+                                                                    value: o.id,
+                                                                    label: o.name,
+                                                                    supportingText: o.role,
+                                                                    trailingIcon:
+                                                                        o.id === org().id ? (
+                                                                            <MaterialSymbol name="check" />
+                                                                        ) : undefined,
+                                                                }),
+                                                            ),
+                                                            {
+                                                                value: "__all_orgs__",
+                                                                label: "All organizations",
+                                                                leadingIcon: (
+                                                                    <MaterialSymbol name="domain" />
+                                                                ),
+                                                            },
+                                                        ]}
+                                                    />
+                                                </Menu.Content>
+                                            </Menu.Positioner>
+                                        </Menu.Root>
+                                    </Show>
+                                </>
+                            )}
                         </Show>
-                        <Show when={props.org}>
-                            {(org) => <span class="lp-pill lp-pill-tonal">{org().role}</span>}
+                        <Show when={sizeClass() !== "compact" && props.org}>
+                            {(org) => <StatusChip label={org().role} color="secondary" />}
                         </Show>
-                        <Show when={!props.org && props.user.role === "operator"}>
-                            <span class="lp-pill lp-pill-primary">operator</span>
+                        <Show
+                            when={
+                                sizeClass() !== "compact" &&
+                                !props.org &&
+                                props.user.role === "operator"
+                            }
+                        >
+                            <StatusChip label="operator" color="primary" />
                         </Show>
                     </div>
                 </AppBar.Content>
                 <AppBar.Trailing>
-                    <div class="lp-topbar-actions">
-                        <Show when={props.showDocsLink && sizeClass() !== "compact"}>
-                            <a
-                                href="/api/openapi"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="lp-docs-link"
+                    <Show
+                        when={sizeClass() !== "compact"}
+                        fallback={
+                            <IconButton
+                                aria-label="Open menu"
+                                icon={<MaterialSymbol name="menu" />}
+                                onClick={() => setMobileMenuOpen(true)}
+                            />
+                        }
+                    >
+                        <div class={hstack({ gap: "2", alignItems: "center" })}>
+                            <Show when={props.showDocsLink}>
+                                <a
+                                    href="/api/openapi"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class={linkClass}
+                                >
+                                    API Docs
+                                </a>
+                            </Show>
+                            <ThemeMenu />
+                            <Text
+                                as="span"
+                                textStyle="bodySmall"
+                                class={css({
+                                    color: "onSurfaceVariant",
+                                    maxWidth: "14rem",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                })}
                             >
-                                API Docs
-                            </a>
-                        </Show>
-                        <IconButton
-                            aria-label={
-                                scheme() === "light"
-                                    ? "Switch to dark mode"
-                                    : "Switch to light mode"
-                            }
-                            icon={
-                                <MaterialSymbol
-                                    name={scheme() === "light" ? "dark_mode" : "light_mode"}
-                                />
-                            }
-                            onClick={() =>
-                                setScheme((current) => (current === "light" ? "dark" : "light"))
-                            }
-                        />
-                        <Show when={sizeClass() !== "compact"}>
-                            <Text as="span" textStyle="bodySmall" class="lp-user-email">
                                 {props.user.email}
                             </Text>
-                        </Show>
-                        <Button
-                            type="button"
-                            size="small"
-                            variant="tonal"
-                            label="Sign out"
-                            onClick={() => void signOut()}
-                        />
-                    </div>
+                            <Button
+                                type="button"
+                                size="small"
+                                variant="tonal"
+                                label="Sign out"
+                                onClick={() => void signOut()}
+                            />
+                        </div>
+                    </Show>
                 </AppBar.Trailing>
             </AppBar.Root>
 
-            <div class="lp-body">
+            <Show when={sizeClass() === "compact"}>
+                <SideSheet
+                    open={mobileMenuOpen()}
+                    onOpenChange={(details) => setMobileMenuOpen(details.open)}
+                    headline="Menu"
+                    closeLabel="Close menu"
+                    body={
+                        <div class={vstack({ gap: "4", alignItems: "stretch" })}>
+                            <div class={vstack({ gap: "1", alignItems: "flex-start" })}>
+                                <Text as="span" textStyle="labelMedium" class={mutedTextClass}>
+                                    Signed in as
+                                </Text>
+                                <Text as="span" textStyle="bodyMedium">
+                                    {props.user.email}
+                                </Text>
+                                <Show when={props.org}>
+                                    {(org) => <StatusChip label={org().role} color="secondary" />}
+                                </Show>
+                                <Show when={!props.org && props.user.role === "operator"}>
+                                    <StatusChip label="operator" color="primary" />
+                                </Show>
+                            </div>
+
+                            <Show when={props.showDocsLink}>
+                                <Separator />
+                                <a
+                                    href="/api/openapi"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class={linkClass}
+                                    onClick={() => setMobileMenuOpen(false)}
+                                >
+                                    API Docs
+                                </a>
+                            </Show>
+                        </div>
+                    }
+                    actions={
+                        <div
+                            class={flex({
+                                justify: "space-between",
+                                align: "center",
+                                width: "100%",
+                            })}
+                        >
+                            <Button
+                                type="button"
+                                variant="filled"
+                                label="Sign out"
+                                onClick={() => {
+                                    setMobileMenuOpen(false);
+                                    void signOut();
+                                }}
+                            />
+                            <ThemeMenu />
+                        </div>
+                    }
+                />
+            </Show>
+
+            <div class={flex({ flex: "1 1 auto", minHeight: 0 })}>
                 <Show when={sizeClass() !== "compact"}>
-                    <aside class="lp-rail" data-expanded={isExpandedRail() ? "" : undefined}>
+                    <aside
+                        data-expanded={isExpandedRail() ? "" : undefined}
+                        class={css({
+                            display: "flex",
+                            flexDirection: "column",
+                            alignSelf: "stretch",
+                            flex: "0 0 auto",
+                            borderRightWidth: "1px",
+                            borderRightStyle: "solid",
+                            borderRightColor: "outlineVariant",
+                            backgroundColor: "surfaceContainerLow",
+                        })}
+                    >
                         <NavigationRail
                             aria-label="Primary navigation"
                             expanded={isExpandedRail()}
                             value={props.activeNav}
                             slotProps={navItemSlotProps}
+                            class={{ root: css({ flex: "1 1 auto", minHeight: "100%" }) }}
                             items={navigationEntries()}
                         />
                     </aside>
                 </Show>
 
-                <main class="lp-main">{props.children}</main>
+                <main class={sizeClass() === "compact" ? mainCompactClass : mainDesktopClass}>
+                    {props.children}
+                </main>
             </div>
 
             <Show when={sizeClass() === "compact"}>
-                <div class="lp-bottom-nav">
+                <div
+                    class={css({
+                        position: "fixed",
+                        bottom: 0,
+                        left: 0,
+                        right: 0,
+                        zIndex: "raised",
+                        borderTopWidth: "1px",
+                        borderTopStyle: "solid",
+                        borderTopColor: "outlineVariant",
+                        backgroundColor: "surfaceContainer",
+                    })}
+                >
                     <NavigationBar
                         aria-label="Primary navigation"
                         value={props.activeNav}

@@ -4,6 +4,8 @@ import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
 import { createFileRoute, Link, redirect } from "@tanstack/solid-router";
 import { createSignal, Show } from "solid-js";
+import { flex, vstack } from "../../styled-system/patterns";
+import { AlertBanner, linkClass } from "../components/ui";
 import { authClient } from "../lib/auth-client";
 import { getFeaturesFn } from "../server/data";
 
@@ -36,39 +38,33 @@ function ForgotPassword() {
 
     return (
         <main
-            style={{
-                margin: "0 auto",
-                "min-height": "100dvh",
-                "max-width": "26rem",
-                display: "flex",
-                "flex-direction": "column",
-                "justify-content": "center",
-                padding: "1.5rem",
-            }}
+            class={flex({
+                direction: "column",
+                justify: "center",
+                minHeight: "100dvh",
+                maxWidth: "26rem",
+                marginInline: "auto",
+                padding: "6",
+            })}
         >
             <Card variant="outlined">
-                <div
-                    style={{
-                        display: "flex",
-                        "flex-direction": "column",
-                        gap: "1.25rem",
-                        padding: "1.75rem",
-                    }}
-                >
+                <div class={vstack({ gap: "4", alignItems: "stretch" })}>
                     <Text as="h1" textStyle="headlineSmall">
                         Reset your password
                     </Text>
                     <Show
                         when={!sent()}
                         fallback={
-                            <Text as="p" role="status" textStyle="bodyMedium">
-                                If that address can receive a reset email, one is on its way.
-                            </Text>
+                            <AlertBanner tone="info" role="status">
+                                <Text as="p" textStyle="bodyMedium">
+                                    If that address can receive a reset email, one is on its way.
+                                </Text>
+                            </AlertBanner>
                         }
                     >
                         <form
                             onSubmit={onSubmit}
-                            style={{ display: "flex", "flex-direction": "column", gap: "1rem" }}
+                            class={vstack({ gap: "4", alignItems: "stretch" })}
                         >
                             <TextField
                                 variant="outlined"
@@ -87,7 +83,7 @@ function ForgotPassword() {
                             />
                         </form>
                     </Show>
-                    <Link to="/login" search={{ next: "/" }}>
+                    <Link to="/login" search={{ next: "/" }} class={linkClass}>
                         Back to sign in
                     </Link>
                 </div>

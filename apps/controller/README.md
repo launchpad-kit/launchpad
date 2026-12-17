@@ -5,7 +5,12 @@ Keep this page current when the entry points or runtime change.
 
 - `src/routes/api.$.ts` mounts `src/server/api.ts` without starting another server.
 - Services live in `@launchpad-kit/services`, outside HTTP and UI frameworks.
-- `src/styles.css` installs Skeleton 5, Tailwind 4, and the Cerberus theme.
+- Pureform's Panda preset and generated component recipes are configured in
+  `pureform.config.ts` and `panda.config.ts`; `src/styles.css` declares the CSS
+  cascade layers and layout/utility styles use Panda CSS.
+- Client data loading integrates `@tanstack/solid-query` with TanStack Router
+  via `setupRouterSsrQueryIntegration` in `src/router.tsx` and shared query
+  options in `src/lib/queries.ts`.
 - `Dockerfile` (built from the repository root with `-f apps/controller/Dockerfile`) produces a non-root Bun runtime from Nitro's build output, with the operator commands (`bun .output/admin.mjs ...`).
 - `src/server/runtime.ts` composes configuration, the shared Kysely database,
   Better Auth and the API on first use.

@@ -8,25 +8,68 @@ import {
     type deploymentEventSchema,
     type promotionOperationSchema,
 } from "@launchpad-kit/contracts";
+import { MaterialSymbol } from "@pureform/icons-material-symbols/solid";
 import { Button } from "@pureform/solid/button";
 import { Card } from "@pureform/solid/card";
 import { Checkbox } from "@pureform/solid/checkbox";
-import { NativeSelect } from "@pureform/solid/native-select";
+import { FileUpload } from "@pureform/solid/file-upload";
+import { IconButton } from "@pureform/solid/icon-button";
+import { List } from "@pureform/solid/list";
+import { ListItem } from "@pureform/solid/list-item";
+import { Select } from "@pureform/solid/select";
+import { Table } from "@pureform/solid/table";
 import { Tabs } from "@pureform/solid/tabs";
 import { Text } from "@pureform/solid/text";
+import { TextArea } from "@pureform/solid/text-area";
 import { TextField } from "@pureform/solid/text-field";
+import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { z } from "zod";
+import { css } from "../../styled-system/css";
+import { flex, grid, hstack, vstack } from "../../styled-system/patterns";
+import {
+    ActionMenu,
+    AlertBanner,
+    cardBodyClass,
+    checkboxRowClass,
+    ConfirmDialog,
+    fieldsetResetClass,
+    mutedTextClass,
+    PageHeader,
+    StatusChip,
+    tableActionCellClass,
+    tableCellClass,
+    tableCellStackClass,
+    tableRootClass,
+    tableWrapClass,
+    toneForStatus,
+    type ActionMenuItem,
+    type SemanticTone,
+} from "../components/ui";
 import { apiCall, type ApiResult } from "../lib/api";
 import { authClient } from "../lib/auth-client";
 import { eligibleTargets, routeIntent, type Alias, type Deployment } from "../lib/deployment-apps";
 import { canPerform } from "../lib/permissions";
+import {
+    aliasOperationsQueryOptions,
+    appDetailsQueryOptions,
+    organizationAppsQueryOptions,
+} from "../lib/queries";
+import { toaster } from "../lib/toaster";
 import { getOrganizationViewFn } from "../server/data";
 
 type App = z.infer<typeof appSchema>;
 type Operation = z.infer<typeof promotionOperationSchema>;
 type DeploymentEvent = z.infer<typeof deploymentEventSchema>;
+
+type PendingConfirm = {
+    headline: string;
+    body: string;
+    confirmLabel: string;
+    confirmColor?: SemanticTone;
+    onConfirm: () => void | Promise<void>;
+};
 
 export const Route = createFileRoute("/orgs/$orgId/apps")({
     remountDeps: ({ params }) => params.orgId,
@@ -34,30 +77,13 @@ export const Route = createFileRoute("/orgs/$orgId/apps")({
     component: OrganizationApps,
 });
 
-function statusPillClass(status: string): string {
-    if (status === "succeeded" || status === "active" || status === "bound") {
-        return "lp-pill lp-pill-success";
-    }
-    if (
-        status === "failed" ||
-        status === "reconciliation-needed" ||
-        status === "binding-uncertain" ||
-        status === "withdrawal-uncertain" ||
-        status === "error"
-    ) {
-        return "lp-pill lp-pill-error";
-    }
-    if (status === "shutting-down" || status === "deleting" || status === "warn") {
-        return "lp-pill lp-pill-warn";
-    }
-    return "lp-pill lp-pill-tonal";
-}
-
 function OrganizationApps() {
     const view = Route.useLoaderData();
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
 
-    const base = () => `/organizations/${encodeURIComponent(view().organization.id)}`;
+    const orgId = () => view().organization.id;
+    const base = () => `/organizations/${encodeURIComponent(orgId())}`;
     const role = () => view().organization.role;
     const canDeploy = () => canPerform(role(), "app:deploy");
     const canDeleteDeployment = () => canPerform(role(), "app:delete");
@@ -78,16 +104,10 @@ function OrganizationApps() {
         },
     );
 
-    const [apps, setApps] = createSignal<App[]>(view().apps);
     const [selectedAppId, setSelectedAppId] = createSignal(view().apps[0]?.id ?? "");
-    const [projectFilter, setProjectFilter] = createSignal("");
+    const [projectFilter, setProjectFilter] = createSignal("__all__");
     const [activeTab, setActiveTab] = createSignal("deployments");
 
-    const [appData, setAppData] = createSignal<{
-        appId: string;
-        deployments: Deployment[];
-        aliases: Alias[];
-    } | null>(null);
     const [selectedDeploymentId, setSelectedDeploymentId] = createSignal("");
     const [eventsData, setEventsData] = createSignal<{
         deploymentId: string;
@@ -96,10 +116,6 @@ function OrganizationApps() {
     const [eventsLoading, setEventsLoading] = createSignal(false);
 
     const [selectedAliasId, setSelectedAliasId] = createSignal("");
-    const [aliasOpsData, setAliasOpsData] = createSignal<{
-        aliasId: string;
-        operations: Operation[];
-    } | null>(null);
     const [promoteTargetId, setPromoteTargetId] = createSignal("");
 
     const [newAppProjectId, setNewAppProjectId] = createSignal(view().projects[0]?.id ?? "");
@@ -115,26 +131,45 @@ function OrganizationApps() {
     const [deployUnitsJson, setDeployUnitsJson] = createSignal("");
     const [newAliasSlug, setNewAliasSlug] = createSignal("");
 
-    const [refreshTick, setRefreshTick] = createSignal(0);
     const [pending, setPending] = createSignal(false);
-    const [readError, setReadError] = createSignal<string | null>(null);
     const [message, setMessage] = createSignal<{ error?: boolean; text: string } | null>(null);
+    const [confirmAction, setConfirmAction] = createSignal<PendingConfirm | null>(null);
 
     let busyLock = false;
     let eventsRequestId = 0;
     const routeKeys = new Map<string, string>();
 
+    const appsQuery = useQuery(() => organizationAppsQueryOptions(orgId(), view().apps));
+    const appDetailsQuery = useQuery(() => appDetailsQueryOptions(orgId(), selectedAppId()));
+    const aliasOpsQuery = useQuery(() => aliasOperationsQueryOptions(orgId(), selectedAliasId()));
+
+    const apps = () => appsQuery.data;
+    const readError = () =>
+        appsQuery.error?.message ??
+        appDetailsQuery.error?.message ??
+        aliasOpsQuery.error?.message ??
+        null;
+    const isRefreshing = () =>
+        appsQuery.isFetching || appDetailsQuery.isFetching || aliasOpsQuery.isFetching;
+
+    const archiveFiles = createMemo(() => {
+        const file = archiveFile();
+        return file ? [file] : [];
+    });
+
     const filteredApps = () => {
         const filter = projectFilter();
-        return filter ? apps().filter((a) => a.projectId === filter) : apps();
+        return filter && filter !== "__all__"
+            ? apps().filter((a) => a.projectId === filter)
+            : apps();
     };
     const selectedApp = () => apps().find((a) => a.id === selectedAppId());
     const deployments = () => {
-        const data = appData();
+        const data = appDetailsQuery.data;
         return data && data.appId === selectedAppId() ? data.deployments : [];
     };
     const aliases = () => {
-        const data = appData();
+        const data = appDetailsQuery.data;
         return data && data.appId === selectedAppId() ? data.aliases : [];
     };
     const selectedDeployment = () => deployments().find((d) => d.id === selectedDeploymentId());
@@ -144,7 +179,7 @@ function OrganizationApps() {
     };
     const selectedAlias = () => aliases().find((a) => a.id === selectedAliasId());
     const aliasOperations = () => {
-        const data = aliasOpsData();
+        const data = aliasOpsQuery.data;
         return data && data.aliasId === selectedAliasId() ? data.operations : [];
     };
     const artifactId = () => {
@@ -156,62 +191,9 @@ function OrganizationApps() {
     };
     const appUrl = () => `${base()}/apps/${selectedAppId()}`;
 
-    // Refresh apps list
-    createEffect(
-        () => ({ tick: refreshTick(), currentBase: base() }),
-        ({ tick, currentBase }) => {
-            if (tick === 0) return;
-            const controller = new AbortController();
-            void apiCall<App[]>("GET", `${currentBase}/apps`, { signal: controller.signal }).then(
-                (res) => {
-                    if (controller.signal.aborted) return;
-                    if (res.ok) {
-                        setApps(res.data);
-                        setReadError(null);
-                    } else {
-                        setReadError(res.message);
-                    }
-                },
-            );
-            return () => controller.abort();
-        },
-    );
-
-    // Load selected app's deployments & aliases
-    createEffect(
-        () => ({ id: selectedAppId(), tick: refreshTick(), currentBase: base() }),
-        ({ id, currentBase }) => {
-            if (!id) {
-                setAppData(null);
-                return;
-            }
-            const controller = new AbortController();
-            void Promise.all([
-                apiCall<Deployment[]>("GET", `${currentBase}/apps/${id}/deployments`, {
-                    signal: controller.signal,
-                }),
-                apiCall<Alias[]>("GET", `${currentBase}/apps/${id}/aliases`, {
-                    signal: controller.signal,
-                }),
-            ]).then(([depRes, aliasRes]) => {
-                if (controller.signal.aborted) return;
-                if (depRes.ok && aliasRes.ok) {
-                    setAppData({ appId: id, deployments: depRes.data, aliases: aliasRes.data });
-                    setReadError(null);
-                } else {
-                    setAppData(null);
-                    setReadError(
-                        !depRes.ok
-                            ? depRes.message
-                            : !aliasRes.ok
-                              ? aliasRes.message
-                              : "Could not load app details.",
-                    );
-                }
-            });
-            return () => controller.abort();
-        },
-    );
+    async function refreshAll() {
+        await queryClient.invalidateQueries({ queryKey: ["orgs", orgId()] });
+    }
 
     // Load selected deployment's events
     async function loadEvents(deploymentId: string, afterSeq?: string) {
@@ -252,31 +234,6 @@ function OrganizationApps() {
         },
     );
 
-    // Load selected alias's operations
-    createEffect(
-        () => ({ aliasId: selectedAliasId(), tick: refreshTick(), currentBase: base() }),
-        ({ aliasId, currentBase }) => {
-            if (!aliasId) {
-                setAliasOpsData(null);
-                return;
-            }
-            const controller = new AbortController();
-            void apiCall<Operation[]>(
-                "GET",
-                `${currentBase}/aliases/${encodeURIComponent(aliasId)}/operations`,
-                { signal: controller.signal },
-            ).then((res) => {
-                if (controller.signal.aborted) return;
-                if (res.ok) setAliasOpsData({ aliasId, operations: res.data });
-                else {
-                    setAliasOpsData(null);
-                    setMessage({ error: true, text: res.message });
-                }
-            });
-            return () => controller.abort();
-        },
-    );
-
     async function run<T>(
         work: () => Promise<ApiResult<T>>,
         success: (data: T) => string,
@@ -290,11 +247,14 @@ function OrganizationApps() {
             const result = await work();
             if (!result.ok) {
                 setMessage({ error: true, text: result.message });
+                toaster.error({ title: "Action failed", description: result.message });
                 return false;
             }
-            setMessage({ text: success(result.data) });
+            const text = success(result.data);
+            setMessage({ text });
+            toaster.success({ title: text });
             if (update) {
-                setRefreshTick((n) => n + 1);
+                await refreshAll();
             }
             return true;
         } finally {
@@ -342,66 +302,141 @@ function OrganizationApps() {
     const projectName = (projectId: string) =>
         view().projects.find((p) => p.id === projectId)?.name ?? projectId;
 
+    function deploymentActionItems(dep: Deployment): ActionMenuItem[] {
+        const items: ActionMenuItem[] = [
+            {
+                value: "events",
+                label: selectedDeploymentId() === dep.id ? "Events (selected)" : "View events",
+                icon: "receipt_long",
+                tone: "info",
+                onSelect: () => setSelectedDeploymentId(dep.id),
+            },
+        ];
+        if (dep.status === "succeeded" && dep.desiredState === "active") {
+            items.push({
+                value: "preview",
+                label: "Open preview",
+                icon: "open_in_new",
+                tone: "primary",
+                onSelect: () =>
+                    window.open(`https://${dep.hostname}`, "_blank", "noopener,noreferrer"),
+            });
+        }
+        if (
+            canDeleteDeployment() &&
+            dep.desiredState === "active" &&
+            ["succeeded", "failed", "cancelled"].includes(dep.status)
+        ) {
+            items.push({
+                value: "delete",
+                label: "Delete deployment",
+                icon: "delete",
+                tone: "error",
+                onSelect: () =>
+                    setConfirmAction({
+                        headline: "Delete deployment?",
+                        body: `Delete deployment ${dep.id}? Pinned deployments cannot be deleted.`,
+                        confirmLabel: "Delete",
+                        confirmColor: "error",
+                        onConfirm: async () => {
+                            setConfirmAction(null);
+                            await run(
+                                () => apiCall("DELETE", `${base()}/deployments/${dep.id}`),
+                                () => "Deletion queued.",
+                            );
+                        },
+                    }),
+            });
+        }
+        if (
+            canReconcile() &&
+            (dep.status === "reconciliation-needed" || dep.desiredState === "deleting")
+        ) {
+            items.push({
+                value: "review",
+                label: "Request review",
+                icon: "support_agent",
+                tone: "warning",
+                disabled: !fresh(),
+                onSelect: () =>
+                    void requestReconciliation(
+                        `${base()}/deployments/${dep.id}/reconciliation-requests`,
+                    ),
+            });
+        }
+        return items;
+    }
+
     return (
-        <div class="lp-stack">
-            <div class="lp-row-between">
-                <div>
-                    <Text as="h1" textStyle="headlineMedium">
-                        Apps, Deployments & Aliases
-                    </Text>
-                    <Text as="p" textStyle="bodySmall" class="lp-muted">
-                        Inspect apps, upload archives, queue deployments, stream deployment events,
-                        and manage stable alias routing.
-                    </Text>
-                </div>
-                <Button
-                    type="button"
-                    variant="tonal"
-                    label="Refresh"
-                    disabled={pending()}
-                    onClick={() => setRefreshTick((n) => n + 1)}
-                />
-            </div>
+        <div class={vstack({ gap: "4", alignItems: "stretch" })}>
+            <PageHeader
+                title="Apps, Deployments & Aliases"
+                description="Inspect apps, upload archives, queue deployments, stream deployment events, and manage stable alias routing."
+                actions={
+                    <IconButton
+                        type="button"
+                        variant="tonal"
+                        aria-label="Refresh"
+                        title="Refresh"
+                        icon={<MaterialSymbol name="refresh" />}
+                        disabled={pending() || isRefreshing()}
+                        onClick={() => void refreshAll()}
+                    />
+                }
+            />
 
             <Show when={readError()}>
                 {(err) => (
-                    <div role="alert" class="lp-banner lp-banner-error">
+                    <AlertBanner tone="error">
                         <Text as="span" textStyle="bodySmall">
                             {err()}
                         </Text>
-                    </div>
+                    </AlertBanner>
                 )}
             </Show>
 
             <Show when={message()}>
                 {(msg) => (
-                    <div
+                    <AlertBanner
+                        tone={msg().error ? "error" : "info"}
                         role={msg().error ? "alert" : "status"}
-                        class={msg().error ? "lp-banner lp-banner-error" : "lp-banner"}
                     >
                         <Text as="span" textStyle="bodySmall">
                             {msg().text}
                         </Text>
-                    </div>
+                    </AlertBanner>
                 )}
             </Show>
 
-            <fieldset class="lp-fieldset" disabled={pending()}>
-                <div class="lp-master-detail">
+            <fieldset class={fieldsetResetClass} disabled={pending()}>
+                <div
+                    class={css({
+                        display: "grid",
+                        gap: "4",
+                        alignItems: "start",
+                        gridTemplateColumns: {
+                            base: "1fr",
+                            lg: "minmax(18rem, 22rem) minmax(0, 1fr)",
+                        },
+                    })}
+                >
                     {/* Left master pane: App list + Create app */}
-                    <div class="lp-stack">
+                    <div class={vstack({ gap: "4", alignItems: "stretch" })}>
                         <Card variant="outlined">
-                            <div class="lp-card-body">
+                            <div class={cardBodyClass}>
                                 <Text as="h2" textStyle="titleMedium">
                                     Apps ({filteredApps().length})
                                 </Text>
                                 <Show when={view().projects.length > 0}>
-                                    <NativeSelect
-                                        aria-label="Filter by project"
+                                    <Select
+                                        variant="outlined"
+                                        label="Filter by project"
                                         value={projectFilter()}
-                                        onValueChange={(details) => setProjectFilter(details.value)}
+                                        onValueChange={(details) =>
+                                            setProjectFilter(details.value ?? "__all__")
+                                        }
                                         items={[
-                                            { value: "", label: "All projects" },
+                                            { value: "__all__", label: "All projects" },
                                             ...view().projects.map((p) => ({
                                                 value: p.id,
                                                 label: p.name,
@@ -412,22 +447,25 @@ function OrganizationApps() {
                                 <Show
                                     when={filteredApps().length > 0}
                                     fallback={
-                                        <Text as="p" textStyle="bodySmall" class="lp-muted">
+                                        <Text as="p" textStyle="bodySmall" class={mutedTextClass}>
                                             No apps yet.
                                         </Text>
                                     }
                                 >
-                                    <ul class="lp-list-reset">
+                                    <List.Root>
                                         <For each={filteredApps()}>
                                             {(item) => (
-                                                <li>
-                                                    <button
-                                                        type="button"
-                                                        class="lp-select-item"
-                                                        data-selected={
-                                                            selectedAppId() === item.id
-                                                                ? "true"
-                                                                : "false"
+                                                <List.Item>
+                                                    <ListItem
+                                                        as="button"
+                                                        selected={selectedAppId() === item.id}
+                                                        headline={item.slug}
+                                                        supportingText={projectName(item.projectId)}
+                                                        trailing={
+                                                            <StatusChip
+                                                                label={item.state}
+                                                                color={toneForStatus(item.state)}
+                                                            />
                                                         }
                                                         onClick={() => {
                                                             setSelectedAppId(item.id);
@@ -436,47 +474,34 @@ function OrganizationApps() {
                                                             setArtifactInput(null);
                                                             setMessage(null);
                                                         }}
-                                                    >
-                                                        <div class="lp-row-between">
-                                                            <strong>{item.slug}</strong>
-                                                            <span
-                                                                class={statusPillClass(item.state)}
-                                                            >
-                                                                {item.state}
-                                                            </span>
-                                                        </div>
-                                                        <span class="lp-muted">
-                                                            {projectName(item.projectId)}
-                                                        </span>
-                                                    </button>
-                                                </li>
+                                                    />
+                                                </List.Item>
                                             )}
                                         </For>
-                                    </ul>
+                                    </List.Root>
                                 </Show>
                             </div>
                         </Card>
 
                         <Show when={canDeploy() && view().projects.length > 0}>
                             <Card variant="outlined">
-                                <div class="lp-card-body">
+                                <div class={cardBodyClass}>
                                     <Text as="h2" textStyle="titleMedium">
                                         Create app
                                     </Text>
                                     <form
-                                        class="lp-stack-sm"
+                                        class={vstack({ gap: "3", alignItems: "stretch" })}
                                         onSubmit={async (event) => {
                                             event.preventDefault();
                                             const parsed = createAppSchema.safeParse({
                                                 slug: newAppSlug(),
                                             });
                                             if (!parsed.success) {
-                                                setMessage({
-                                                    error: true,
-                                                    text:
-                                                        parsed.error.issues[0]?.message ??
-                                                        "Invalid app slug.",
-                                                });
+                                                const msg =
+                                                    parsed.error.issues[0]?.message ??
+                                                    "Invalid app slug.";
+                                                setMessage({ error: true, text: msg });
+                                                toaster.error({ title: msg });
                                                 return;
                                             }
                                             const ok = await run(
@@ -496,12 +521,15 @@ function OrganizationApps() {
                                             if (ok) setNewAppSlug("");
                                         }}
                                     >
-                                        <NativeSelect
-                                            aria-label="Project for new app"
+                                        <Select
+                                            variant="outlined"
+                                            label="Project"
                                             value={newAppProjectId()}
-                                            onValueChange={(details) =>
-                                                setNewAppProjectId(details.value)
-                                            }
+                                            onValueChange={(details) => {
+                                                if (details.value) {
+                                                    setNewAppProjectId(details.value);
+                                                }
+                                            }}
                                             items={view().projects.map((p) => ({
                                                 value: p.id,
                                                 label: p.name,
@@ -531,13 +559,13 @@ function OrganizationApps() {
                     </div>
 
                     {/* Right detail pane: Selected App */}
-                    <div class="lp-stack">
+                    <div class={vstack({ gap: "4", alignItems: "stretch", minWidth: 0 })}>
                         <Show
                             when={selectedApp()}
                             fallback={
                                 <Card variant="outlined">
-                                    <div class="lp-card-body">
-                                        <Text as="p" textStyle="bodyMedium" class="lp-muted">
+                                    <div class={cardBodyClass}>
+                                        <Text as="p" textStyle="bodyMedium" class={mutedTextClass}>
                                             Select an app to inspect deployments, events, and
                                             aliases.
                                         </Text>
@@ -548,21 +576,39 @@ function OrganizationApps() {
                             {(app) => (
                                 <>
                                     <Card variant="outlined">
-                                        <div class="lp-card-body">
-                                            <div class="lp-row-between">
-                                                <div>
-                                                    <div class="lp-row">
+                                        <div class={cardBodyClass}>
+                                            <div
+                                                class={flex({
+                                                    justify: "space-between",
+                                                    align: "flex-start",
+                                                    gap: "4",
+                                                    flexWrap: "wrap",
+                                                })}
+                                            >
+                                                <div
+                                                    class={vstack({
+                                                        gap: "1",
+                                                        alignItems: "flex-start",
+                                                    })}
+                                                >
+                                                    <div
+                                                        class={hstack({
+                                                            gap: "2",
+                                                            flexWrap: "wrap",
+                                                        })}
+                                                    >
                                                         <Text as="h2" textStyle="headlineSmall">
                                                             {app().slug}
                                                         </Text>
-                                                        <span class={statusPillClass(app().state)}>
-                                                            {app().state}
-                                                        </span>
+                                                        <StatusChip
+                                                            label={app().state}
+                                                            color={toneForStatus(app().state)}
+                                                        />
                                                     </div>
                                                     <Text
                                                         as="p"
                                                         textStyle="bodySmall"
-                                                        class="lp-muted"
+                                                        class={mutedTextClass}
                                                     >
                                                         App ID: <code>{app().id}</code> · Project:{" "}
                                                         {projectName(app().projectId)}
@@ -576,35 +622,42 @@ function OrganizationApps() {
                                                     <Button
                                                         type="button"
                                                         variant="outlined"
+                                                        color="error"
                                                         label={
                                                             app().state === "shutting-down"
                                                                 ? "Continue shutdown"
                                                                 : "Shut down app"
                                                         }
-                                                        onClick={() => {
-                                                            if (
-                                                                window.confirm(
-                                                                    `Shut down ${app().slug}? All live aliases must be withdrawn before deployments are deleted.`,
-                                                                )
-                                                            ) {
-                                                                void run(
-                                                                    () =>
-                                                                        apiCall<
-                                                                            z.infer<
-                                                                                typeof appShutdownSchema
-                                                                            >
-                                                                        >("DELETE", appUrl()),
-                                                                    (result) =>
-                                                                        `App ${result.state}. ${result.withdrawalsQueued} withdrawals and ${result.deletionsQueued} deletions queued.${result.blockedBy.length ? ` Blocked by: ${result.blockedBy.join(", ")}.` : ""}`,
-                                                                );
-                                                            }
-                                                        }}
+                                                        onClick={() =>
+                                                            setConfirmAction({
+                                                                headline: `Shut down ${app().slug}?`,
+                                                                body: "All live aliases must be withdrawn before deployments are deleted.",
+                                                                confirmLabel:
+                                                                    app().state === "shutting-down"
+                                                                        ? "Continue shutdown"
+                                                                        : "Shut down app",
+                                                                confirmColor: "error",
+                                                                onConfirm: async () => {
+                                                                    setConfirmAction(null);
+                                                                    await run(
+                                                                        () =>
+                                                                            apiCall<
+                                                                                z.infer<
+                                                                                    typeof appShutdownSchema
+                                                                                >
+                                                                            >("DELETE", appUrl()),
+                                                                        (result) =>
+                                                                            `App ${result.state}. ${result.withdrawalsQueued} withdrawals and ${result.deletionsQueued} deletions queued.${result.blockedBy.length ? ` Blocked by: ${result.blockedBy.join(", ")}.` : ""}`,
+                                                                    );
+                                                                },
+                                                            })
+                                                        }
                                                     />
                                                 </Show>
                                             </div>
 
                                             <Show when={canReconcile() && !fresh()}>
-                                                <div class="lp-banner lp-banner-warn">
+                                                <AlertBanner tone="warning">
                                                     <Text as="span" textStyle="bodySmall">
                                                         Requesting operator reconciliation requires
                                                         a sign-in from the last 15 minutes.
@@ -620,7 +673,7 @@ function OrganizationApps() {
                                                             }
                                                         />
                                                     </div>
-                                                </div>
+                                                </AlertBanner>
                                             </Show>
                                         </div>
                                     </Card>
@@ -654,9 +707,15 @@ function OrganizationApps() {
 
                                         {/* Deployments + Events Tab */}
                                         <Tabs.Content value="deployments">
-                                            <div class="lp-stack" style={{ "margin-top": "1rem" }}>
+                                            <div
+                                                class={vstack({
+                                                    gap: "4",
+                                                    alignItems: "stretch",
+                                                    marginTop: "3",
+                                                })}
+                                            >
                                                 <Card variant="outlined">
-                                                    <div class="lp-card-body">
+                                                    <div class={cardBodyClass}>
                                                         <Text as="h3" textStyle="titleMedium">
                                                             Deployment history
                                                         </Text>
@@ -666,184 +725,150 @@ function OrganizationApps() {
                                                                 <Text
                                                                     as="p"
                                                                     textStyle="bodySmall"
-                                                                    class="lp-muted"
+                                                                    class={mutedTextClass}
                                                                 >
                                                                     No deployments yet.
                                                                 </Text>
                                                             }
                                                         >
-                                                            <div class="lp-table-wrap">
-                                                                <table class="lp-table">
-                                                                    <thead>
-                                                                        <tr>
-                                                                            <th>Deployment</th>
-                                                                            <th>Status</th>
-                                                                            <th>Expires</th>
-                                                                            <th>Actions</th>
-                                                                        </tr>
-                                                                    </thead>
-                                                                    <tbody>
+                                                            <div class={tableWrapClass}>
+                                                                <Table.Root
+                                                                    density="-1"
+                                                                    class={tableRootClass}
+                                                                >
+                                                                    <Table.Header>
+                                                                        <Table.HeaderRow>
+                                                                            <Table.HeaderCell>
+                                                                                Deployment
+                                                                            </Table.HeaderCell>
+                                                                            <Table.HeaderCell>
+                                                                                Status
+                                                                            </Table.HeaderCell>
+                                                                            <Table.HeaderCell>
+                                                                                Expires
+                                                                            </Table.HeaderCell>
+                                                                            <Table.HeaderCell
+                                                                                class={
+                                                                                    tableActionCellClass
+                                                                                }
+                                                                            >
+                                                                                <span aria-label="Actions" />
+                                                                            </Table.HeaderCell>
+                                                                        </Table.HeaderRow>
+                                                                    </Table.Header>
+                                                                    <Table.Body>
                                                                         <For each={deployments()}>
-                                                                            {(dep) => (
-                                                                                <tr>
-                                                                                    <td>
-                                                                                        <div>
-                                                                                            <code>
-                                                                                                {dep.id.slice(
-                                                                                                    0,
-                                                                                                    8,
-                                                                                                )}
-                                                                                            </code>
-                                                                                            {dep.spa
-                                                                                                ? " · SPA"
-                                                                                                : ""}
-                                                                                        </div>
-                                                                                        <div class="lp-muted">
-                                                                                            {
-                                                                                                dep.hostname
-                                                                                            }
-                                                                                        </div>
-                                                                                        <Show
-                                                                                            when={
-                                                                                                dep.failureCode
+                                                                            {(dep, idx) => (
+                                                                                <Table.Row
+                                                                                    value={dep.id}
+                                                                                    index={idx()}
+                                                                                >
+                                                                                    <Table.Cell
+                                                                                        class={
+                                                                                            tableCellClass
+                                                                                        }
+                                                                                    >
+                                                                                        <div
+                                                                                            class={
+                                                                                                tableCellStackClass
                                                                                             }
                                                                                         >
-                                                                                            <div class="lp-muted">
-                                                                                                {
-                                                                                                    dep.failureCode
-                                                                                                }
-                                                                                                {dep.failureMessage
-                                                                                                    ? `: ${dep.failureMessage}`
+                                                                                            <div>
+                                                                                                <code>
+                                                                                                    {dep.id.slice(
+                                                                                                        0,
+                                                                                                        8,
+                                                                                                    )}
+                                                                                                </code>
+                                                                                                {dep.spa
+                                                                                                    ? " · SPA"
                                                                                                     : ""}
                                                                                             </div>
-                                                                                        </Show>
-                                                                                    </td>
-                                                                                    <td>
-                                                                                        <div class="lp-row">
-                                                                                            <span
-                                                                                                class={statusPillClass(
-                                                                                                    dep.status,
-                                                                                                )}
+                                                                                            <div
+                                                                                                class={
+                                                                                                    mutedTextClass
+                                                                                                }
                                                                                             >
                                                                                                 {
+                                                                                                    dep.hostname
+                                                                                                }
+                                                                                            </div>
+                                                                                            <Show
+                                                                                                when={
+                                                                                                    dep.failureCode
+                                                                                                }
+                                                                                            >
+                                                                                                <div
+                                                                                                    class={
+                                                                                                        mutedTextClass
+                                                                                                    }
+                                                                                                >
+                                                                                                    {
+                                                                                                        dep.failureCode
+                                                                                                    }
+                                                                                                    {dep.failureMessage
+                                                                                                        ? `: ${dep.failureMessage}`
+                                                                                                        : ""}
+                                                                                                </div>
+                                                                                            </Show>
+                                                                                        </div>
+                                                                                    </Table.Cell>
+                                                                                    <Table.Cell
+                                                                                        class={
+                                                                                            tableCellClass
+                                                                                        }
+                                                                                    >
+                                                                                        <div
+                                                                                            class={hstack(
+                                                                                                {
+                                                                                                    gap: "2",
+                                                                                                    flexWrap:
+                                                                                                        "wrap",
+                                                                                                },
+                                                                                            )}
+                                                                                        >
+                                                                                            <StatusChip
+                                                                                                label={
                                                                                                     dep.status
                                                                                                 }
-                                                                                            </span>
-                                                                                            <span class="lp-pill lp-pill-tonal">
-                                                                                                {
+                                                                                                color={toneForStatus(
+                                                                                                    dep.status,
+                                                                                                )}
+                                                                                            />
+                                                                                            <StatusChip
+                                                                                                label={
                                                                                                     dep.desiredState
                                                                                                 }
-                                                                                            </span>
+                                                                                                color="secondary"
+                                                                                            />
                                                                                         </div>
-                                                                                    </td>
-                                                                                    <td>
+                                                                                    </Table.Cell>
+                                                                                    <Table.Cell
+                                                                                        class={
+                                                                                            tableCellClass
+                                                                                        }
+                                                                                    >
                                                                                         {
                                                                                             dep.expiresAt
                                                                                         }
-                                                                                    </td>
-                                                                                    <td>
-                                                                                        <div class="lp-row">
-                                                                                            <Button
-                                                                                                type="button"
-                                                                                                size="small"
-                                                                                                variant={
-                                                                                                    selectedDeploymentId() ===
-                                                                                                    dep.id
-                                                                                                        ? "filled"
-                                                                                                        : "tonal"
-                                                                                                }
-                                                                                                label="Events"
-                                                                                                onClick={() =>
-                                                                                                    setSelectedDeploymentId(
-                                                                                                        dep.id,
-                                                                                                    )
-                                                                                                }
-                                                                                            />
-                                                                                            <Show
-                                                                                                when={
-                                                                                                    dep.status ===
-                                                                                                        "succeeded" &&
-                                                                                                    dep.desiredState ===
-                                                                                                        "active"
-                                                                                                }
-                                                                                            >
-                                                                                                <a
-                                                                                                    href={`https://${dep.hostname}`}
-                                                                                                    target="_blank"
-                                                                                                    rel="noopener noreferrer"
-                                                                                                >
-                                                                                                    Preview
-                                                                                                </a>
-                                                                                            </Show>
-                                                                                            <Show
-                                                                                                when={
-                                                                                                    canDeleteDeployment() &&
-                                                                                                    dep.desiredState ===
-                                                                                                        "active" &&
-                                                                                                    [
-                                                                                                        "succeeded",
-                                                                                                        "failed",
-                                                                                                        "cancelled",
-                                                                                                    ].includes(
-                                                                                                        dep.status,
-                                                                                                    )
-                                                                                                }
-                                                                                            >
-                                                                                                <Button
-                                                                                                    type="button"
-                                                                                                    size="small"
-                                                                                                    variant="outlined"
-                                                                                                    label="Delete"
-                                                                                                    onClick={() => {
-                                                                                                        if (
-                                                                                                            window.confirm(
-                                                                                                                `Delete deployment ${dep.id}? Pinned deployments cannot be deleted.`,
-                                                                                                            )
-                                                                                                        ) {
-                                                                                                            void run(
-                                                                                                                () =>
-                                                                                                                    apiCall(
-                                                                                                                        "DELETE",
-                                                                                                                        `${base()}/deployments/${dep.id}`,
-                                                                                                                    ),
-                                                                                                                () =>
-                                                                                                                    "Deletion queued.",
-                                                                                                            );
-                                                                                                        }
-                                                                                                    }}
-                                                                                                />
-                                                                                            </Show>
-                                                                                            <Show
-                                                                                                when={
-                                                                                                    canReconcile() &&
-                                                                                                    (dep.status ===
-                                                                                                        "reconciliation-needed" ||
-                                                                                                        dep.desiredState ===
-                                                                                                            "deleting")
-                                                                                                }
-                                                                                            >
-                                                                                                <Button
-                                                                                                    type="button"
-                                                                                                    size="small"
-                                                                                                    variant="tonal"
-                                                                                                    label="Request review"
-                                                                                                    disabled={
-                                                                                                        !fresh()
-                                                                                                    }
-                                                                                                    onClick={() =>
-                                                                                                        void requestReconciliation(
-                                                                                                            `${base()}/deployments/${dep.id}/reconciliation-requests`,
-                                                                                                        )
-                                                                                                    }
-                                                                                                />
-                                                                                            </Show>
-                                                                                        </div>
-                                                                                    </td>
-                                                                                </tr>
+                                                                                    </Table.Cell>
+                                                                                    <Table.Cell
+                                                                                        class={
+                                                                                            tableActionCellClass
+                                                                                        }
+                                                                                    >
+                                                                                        <ActionMenu
+                                                                                            ariaLabel={`Actions for deployment ${dep.id.slice(0, 8)}`}
+                                                                                            items={deploymentActionItems(
+                                                                                                dep,
+                                                                                            )}
+                                                                                        />
+                                                                                    </Table.Cell>
+                                                                                </Table.Row>
                                                                             )}
                                                                         </For>
-                                                                    </tbody>
-                                                                </table>
+                                                                    </Table.Body>
+                                                                </Table.Root>
                                                             </div>
                                                         </Show>
                                                     </div>
@@ -852,8 +877,15 @@ function OrganizationApps() {
                                                 <Show when={selectedDeployment()}>
                                                     {(dep) => (
                                                         <Card variant="outlined">
-                                                            <div class="lp-card-body">
-                                                                <div class="lp-row-between">
+                                                            <div class={cardBodyClass}>
+                                                                <div
+                                                                    class={flex({
+                                                                        justify: "space-between",
+                                                                        align: "flex-start",
+                                                                        gap: "3",
+                                                                        flexWrap: "wrap",
+                                                                    })}
+                                                                >
                                                                     <div>
                                                                         <Text
                                                                             as="h3"
@@ -870,7 +902,7 @@ function OrganizationApps() {
                                                                         <Text
                                                                             as="p"
                                                                             textStyle="bodySmall"
-                                                                            class="lp-muted"
+                                                                            class={mutedTextClass}
                                                                         >
                                                                             Created:{" "}
                                                                             {dep().createdAt}
@@ -879,16 +911,19 @@ function OrganizationApps() {
                                                                                 : ""}
                                                                         </Text>
                                                                     </div>
-                                                                    <Button
+                                                                    <IconButton
                                                                         type="button"
                                                                         size="small"
                                                                         variant="tonal"
-                                                                        label={
-                                                                            eventsLoading()
-                                                                                ? "Loading…"
-                                                                                : "Load newer events"
+                                                                        aria-label="Load newer events"
+                                                                        title="Load newer events"
+                                                                        icon={
+                                                                            <MaterialSymbol name="refresh" />
                                                                         }
-                                                                        disabled={eventsLoading()}
+                                                                        disabled={
+                                                                            pending() ||
+                                                                            eventsLoading()
+                                                                        }
                                                                         onClick={() =>
                                                                             void loadEvents(
                                                                                 dep().id,
@@ -899,7 +934,19 @@ function OrganizationApps() {
                                                                         }
                                                                     />
                                                                 </div>
-                                                                <div class="lp-events-log">
+                                                                <div
+                                                                    class={css({
+                                                                        display: "flex",
+                                                                        flexDirection: "column",
+                                                                        gap: "2",
+                                                                        padding: "3",
+                                                                        borderRadius: "medium",
+                                                                        backgroundColor:
+                                                                            "surfaceContainerLow",
+                                                                        maxHeight: "20rem",
+                                                                        overflowY: "auto",
+                                                                    })}
+                                                                >
                                                                     <Show
                                                                         when={
                                                                             deploymentEvents()
@@ -909,7 +956,9 @@ function OrganizationApps() {
                                                                             <Text
                                                                                 as="p"
                                                                                 textStyle="bodySmall"
-                                                                                class="lp-muted"
+                                                                                class={
+                                                                                    mutedTextClass
+                                                                                }
                                                                             >
                                                                                 No events recorded
                                                                                 yet.
@@ -920,24 +969,37 @@ function OrganizationApps() {
                                                                             each={deploymentEvents()}
                                                                         >
                                                                             {(ev) => (
-                                                                                <div class="lp-row">
+                                                                                <div
+                                                                                    class={hstack({
+                                                                                        gap: "2",
+                                                                                        flexWrap:
+                                                                                            "wrap",
+                                                                                        alignItems:
+                                                                                            "center",
+                                                                                    })}
+                                                                                >
                                                                                     <code>
                                                                                         #{ev.seq}
                                                                                     </code>
-                                                                                    <span
-                                                                                        class={statusPillClass(
+                                                                                    <StatusChip
+                                                                                        label={
+                                                                                            ev.level
+                                                                                        }
+                                                                                        color={toneForStatus(
                                                                                             ev.level,
                                                                                         )}
-                                                                                    >
-                                                                                        {ev.level}
-                                                                                    </span>
+                                                                                    />
                                                                                     <code>
                                                                                         {ev.phase}
                                                                                     </code>
                                                                                     <span>
                                                                                         {ev.message}
                                                                                     </span>
-                                                                                    <span class="lp-muted">
+                                                                                    <span
+                                                                                        class={
+                                                                                            mutedTextClass
+                                                                                        }
+                                                                                    >
                                                                                         {
                                                                                             ev.createdAt
                                                                                         }
@@ -956,9 +1018,15 @@ function OrganizationApps() {
 
                                         {/* Aliases + Operations Tab */}
                                         <Tabs.Content value="aliases">
-                                            <div class="lp-stack" style={{ "margin-top": "1rem" }}>
+                                            <div
+                                                class={vstack({
+                                                    gap: "4",
+                                                    alignItems: "stretch",
+                                                    marginTop: "3",
+                                                })}
+                                            >
                                                 <Card variant="outlined">
-                                                    <div class="lp-card-body">
+                                                    <div class={cardBodyClass}>
                                                         <Text as="h3" textStyle="titleMedium">
                                                             Stable aliases
                                                         </Text>
@@ -968,24 +1036,33 @@ function OrganizationApps() {
                                                                 <Text
                                                                     as="p"
                                                                     textStyle="bodySmall"
-                                                                    class="lp-muted"
+                                                                    class={mutedTextClass}
                                                                 >
                                                                     No aliases reserved yet.
                                                                 </Text>
                                                             }
                                                         >
-                                                            <ul class="lp-list-reset">
+                                                            <List.Root>
                                                                 <For each={aliases()}>
                                                                     {(item) => (
-                                                                        <li>
-                                                                            <button
-                                                                                type="button"
-                                                                                class="lp-select-item"
-                                                                                data-selected={
+                                                                        <List.Item>
+                                                                            <ListItem
+                                                                                as="button"
+                                                                                selected={
                                                                                     selectedAliasId() ===
                                                                                     item.id
-                                                                                        ? "true"
-                                                                                        : "false"
+                                                                                }
+                                                                                headline={item.slug}
+                                                                                supportingText={`${item.hostname} · gen ${item.committedGeneration}/${item.reservedGeneration} · target ${item.targetDeploymentId?.slice(0, 8) ?? "none"}`}
+                                                                                trailing={
+                                                                                    <StatusChip
+                                                                                        label={
+                                                                                            item.state
+                                                                                        }
+                                                                                        color={toneForStatus(
+                                                                                            item.state,
+                                                                                        )}
+                                                                                    />
                                                                                 }
                                                                                 onClick={() => {
                                                                                     setSelectedAliasId(
@@ -995,40 +1072,11 @@ function OrganizationApps() {
                                                                                         "",
                                                                                     );
                                                                                 }}
-                                                                            >
-                                                                                <div class="lp-row-between">
-                                                                                    <strong>
-                                                                                        {item.slug}
-                                                                                    </strong>
-                                                                                    <span
-                                                                                        class={statusPillClass(
-                                                                                            item.state,
-                                                                                        )}
-                                                                                    >
-                                                                                        {item.state}
-                                                                                    </span>
-                                                                                </div>
-                                                                                <span class="lp-muted">
-                                                                                    {item.hostname}{" "}
-                                                                                    · gen{" "}
-                                                                                    {
-                                                                                        item.committedGeneration
-                                                                                    }
-                                                                                    /
-                                                                                    {
-                                                                                        item.reservedGeneration
-                                                                                    }{" "}
-                                                                                    · target{" "}
-                                                                                    {item.targetDeploymentId?.slice(
-                                                                                        0,
-                                                                                        8,
-                                                                                    ) ?? "none"}
-                                                                                </span>
-                                                                            </button>
-                                                                        </li>
+                                                                            />
+                                                                        </List.Item>
                                                                     )}
                                                                 </For>
-                                                            </ul>
+                                                            </List.Root>
                                                         </Show>
 
                                                         <Show
@@ -1038,7 +1086,11 @@ function OrganizationApps() {
                                                             }
                                                         >
                                                             <form
-                                                                class="lp-row"
+                                                                class={hstack({
+                                                                    gap: "3",
+                                                                    flexWrap: "wrap",
+                                                                    alignItems: "center",
+                                                                })}
                                                                 onSubmit={async (event) => {
                                                                     event.preventDefault();
                                                                     const parsed =
@@ -1048,13 +1100,16 @@ function OrganizationApps() {
                                                                             },
                                                                         );
                                                                     if (!parsed.success) {
+                                                                        const msg =
+                                                                            parsed.error.issues[0]
+                                                                                ?.message ??
+                                                                            "Invalid alias slug.";
                                                                         setMessage({
                                                                             error: true,
-                                                                            text:
-                                                                                parsed.error
-                                                                                    .issues[0]
-                                                                                    ?.message ??
-                                                                                "Invalid alias slug.",
+                                                                            text: msg,
+                                                                        });
+                                                                        toaster.error({
+                                                                            title: msg,
                                                                         });
                                                                         return;
                                                                     }
@@ -1098,7 +1153,7 @@ function OrganizationApps() {
                                                 <Show when={selectedAlias()}>
                                                     {(alias) => (
                                                         <Card variant="outlined">
-                                                            <div class="lp-card-body">
+                                                            <div class={cardBodyClass}>
                                                                 <Text
                                                                     as="h3"
                                                                     textStyle="titleMedium"
@@ -1117,48 +1172,66 @@ function OrganizationApps() {
                                                                 >
                                                                     <Show when={canPromote()}>
                                                                         <form
-                                                                            class="lp-row"
+                                                                            class={hstack({
+                                                                                gap: "3",
+                                                                                flexWrap: "wrap",
+                                                                                alignItems:
+                                                                                    "center",
+                                                                            })}
                                                                             onSubmit={(event) => {
                                                                                 event.preventDefault();
                                                                                 const id =
                                                                                     promoteTargetId();
                                                                                 if (!id) return;
-                                                                                if (
-                                                                                    window.confirm(
-                                                                                        `Point ${alias().hostname} at deployment ${id}?`,
-                                                                                    )
-                                                                                ) {
-                                                                                    void routeChange(
-                                                                                        "promote",
-                                                                                        id,
-                                                                                    );
-                                                                                }
+                                                                                setConfirmAction({
+                                                                                    headline: `Promote to ${alias().slug}?`,
+                                                                                    body: `Point ${alias().hostname} at deployment ${id}?`,
+                                                                                    confirmLabel:
+                                                                                        "Promote",
+                                                                                    confirmColor:
+                                                                                        "primary",
+                                                                                    onConfirm:
+                                                                                        async () => {
+                                                                                            setConfirmAction(
+                                                                                                null,
+                                                                                            );
+                                                                                            await routeChange(
+                                                                                                "promote",
+                                                                                                id,
+                                                                                            );
+                                                                                        },
+                                                                                });
                                                                             }}
                                                                         >
-                                                                            <NativeSelect
-                                                                                aria-label="Target deployment"
-                                                                                value={promoteTargetId()}
-                                                                                onValueChange={(
-                                                                                    details,
-                                                                                ) =>
-                                                                                    setPromoteTargetId(
-                                                                                        details.value,
-                                                                                    )
-                                                                                }
-                                                                                items={[
-                                                                                    {
-                                                                                        value: "",
-                                                                                        label: "Choose deployment (or retained release to roll back)",
-                                                                                    },
-                                                                                    ...eligibleTargets(
+                                                                            <div
+                                                                                class={css({
+                                                                                    flex: "1 1 18rem",
+                                                                                })}
+                                                                            >
+                                                                                <Select
+                                                                                    variant="outlined"
+                                                                                    label="Target deployment"
+                                                                                    value={
+                                                                                        promoteTargetId() ||
+                                                                                        null
+                                                                                    }
+                                                                                    onValueChange={(
+                                                                                        details,
+                                                                                    ) =>
+                                                                                        setPromoteTargetId(
+                                                                                            details.value ??
+                                                                                                "",
+                                                                                        )
+                                                                                    }
+                                                                                    items={eligibleTargets(
                                                                                         alias(),
                                                                                         deployments(),
                                                                                     ).map((d) => ({
                                                                                         value: d.id,
                                                                                         label: `${d.hostname} — ${d.createdAt}`,
-                                                                                    })),
-                                                                                ]}
-                                                                            />
+                                                                                    }))}
+                                                                                />
+                                                                            </div>
                                                                             <Button
                                                                                 type="submit"
                                                                                 variant="filled"
@@ -1174,18 +1247,30 @@ function OrganizationApps() {
                                                                             <Button
                                                                                 type="button"
                                                                                 variant="outlined"
+                                                                                color="error"
                                                                                 label="Withdraw alias permanently"
-                                                                                onClick={() => {
-                                                                                    if (
-                                                                                        window.confirm(
-                                                                                            `Permanently withdraw ${alias().hostname}? Its hostname cannot be reused.`,
-                                                                                        )
-                                                                                    ) {
-                                                                                        void routeChange(
-                                                                                            "withdraw",
-                                                                                        );
-                                                                                    }
-                                                                                }}
+                                                                                onClick={() =>
+                                                                                    setConfirmAction(
+                                                                                        {
+                                                                                            headline:
+                                                                                                "Withdraw alias permanently?",
+                                                                                            body: `Permanently withdraw ${alias().hostname}? Its hostname cannot be reused.`,
+                                                                                            confirmLabel:
+                                                                                                "Withdraw alias",
+                                                                                            confirmColor:
+                                                                                                "error",
+                                                                                            onConfirm:
+                                                                                                async () => {
+                                                                                                    setConfirmAction(
+                                                                                                        null,
+                                                                                                    );
+                                                                                                    await routeChange(
+                                                                                                        "withdraw",
+                                                                                                    );
+                                                                                                },
+                                                                                        },
+                                                                                    )
+                                                                                }
                                                                             />
                                                                         </div>
                                                                     </Show>
@@ -1199,54 +1284,91 @@ function OrganizationApps() {
                                                                         <Text
                                                                             as="p"
                                                                             textStyle="bodySmall"
-                                                                            class="lp-muted"
+                                                                            class={mutedTextClass}
                                                                         >
                                                                             No routing operations
                                                                             yet.
                                                                         </Text>
                                                                     }
                                                                 >
-                                                                    <div class="lp-table-wrap">
-                                                                        <table class="lp-table">
-                                                                            <thead>
-                                                                                <tr>
-                                                                                    <th>Gen</th>
-                                                                                    <th>Action</th>
-                                                                                    <th>Status</th>
-                                                                                    <th>Target</th>
-                                                                                    <th>Action</th>
-                                                                                </tr>
-                                                                            </thead>
-                                                                            <tbody>
+                                                                    <div class={tableWrapClass}>
+                                                                        <Table.Root
+                                                                            density="-1"
+                                                                            class={tableRootClass}
+                                                                        >
+                                                                            <Table.Header>
+                                                                                <Table.HeaderRow>
+                                                                                    <Table.HeaderCell>
+                                                                                        Gen
+                                                                                    </Table.HeaderCell>
+                                                                                    <Table.HeaderCell>
+                                                                                        Action
+                                                                                    </Table.HeaderCell>
+                                                                                    <Table.HeaderCell>
+                                                                                        Status
+                                                                                    </Table.HeaderCell>
+                                                                                    <Table.HeaderCell>
+                                                                                        Target
+                                                                                    </Table.HeaderCell>
+                                                                                    <Table.HeaderCell
+                                                                                        class={
+                                                                                            tableActionCellClass
+                                                                                        }
+                                                                                    >
+                                                                                        <span aria-label="Actions" />
+                                                                                    </Table.HeaderCell>
+                                                                                </Table.HeaderRow>
+                                                                            </Table.Header>
+                                                                            <Table.Body>
                                                                                 <For
                                                                                     each={aliasOperations()}
                                                                                 >
-                                                                                    {(op) => (
-                                                                                        <tr>
-                                                                                            <td>
+                                                                                    {(op, idx) => (
+                                                                                        <Table.Row
+                                                                                            value={
+                                                                                                op.id
+                                                                                            }
+                                                                                            index={idx()}
+                                                                                        >
+                                                                                            <Table.Cell
+                                                                                                class={
+                                                                                                    tableCellClass
+                                                                                                }
+                                                                                            >
                                                                                                 <code>
                                                                                                     {
                                                                                                         op.generation
                                                                                                     }
                                                                                                 </code>
-                                                                                            </td>
-                                                                                            <td>
+                                                                                            </Table.Cell>
+                                                                                            <Table.Cell
+                                                                                                class={
+                                                                                                    tableCellClass
+                                                                                                }
+                                                                                            >
                                                                                                 {
                                                                                                     op.action
                                                                                                 }
-                                                                                            </td>
-                                                                                            <td>
-                                                                                                <span
-                                                                                                    class={statusPillClass(
-                                                                                                        op.status,
-                                                                                                    )}
-                                                                                                >
-                                                                                                    {
+                                                                                            </Table.Cell>
+                                                                                            <Table.Cell
+                                                                                                class={
+                                                                                                    tableCellClass
+                                                                                                }
+                                                                                            >
+                                                                                                <StatusChip
+                                                                                                    label={
                                                                                                         op.status
                                                                                                     }
-                                                                                                </span>
-                                                                                            </td>
-                                                                                            <td>
+                                                                                                    color={toneForStatus(
+                                                                                                        op.status,
+                                                                                                    )}
+                                                                                                />
+                                                                                            </Table.Cell>
+                                                                                            <Table.Cell
+                                                                                                class={
+                                                                                                    tableCellClass
+                                                                                                }
+                                                                                            >
                                                                                                 <code>
                                                                                                     {op.desiredTargetDeploymentId?.slice(
                                                                                                         0,
@@ -1254,8 +1376,12 @@ function OrganizationApps() {
                                                                                                     ) ??
                                                                                                         "none"}
                                                                                                 </code>
-                                                                                            </td>
-                                                                                            <td>
+                                                                                            </Table.Cell>
+                                                                                            <Table.Cell
+                                                                                                class={
+                                                                                                    tableActionCellClass
+                                                                                                }
+                                                                                            >
                                                                                                 <Show
                                                                                                     when={
                                                                                                         canReconcile() &&
@@ -1263,27 +1389,31 @@ function OrganizationApps() {
                                                                                                             "reconciliation-needed"
                                                                                                     }
                                                                                                 >
-                                                                                                    <Button
-                                                                                                        type="button"
-                                                                                                        size="small"
-                                                                                                        variant="tonal"
-                                                                                                        label="Request review"
-                                                                                                        disabled={
-                                                                                                            !fresh()
-                                                                                                        }
-                                                                                                        onClick={() =>
-                                                                                                            void requestReconciliation(
-                                                                                                                `${base()}/promotion-operations/${op.id}/reconciliation-requests`,
-                                                                                                            )
-                                                                                                        }
+                                                                                                    <ActionMenu
+                                                                                                        ariaLabel={`Actions for operation ${op.generation}`}
+                                                                                                        items={[
+                                                                                                            {
+                                                                                                                value: "review",
+                                                                                                                label: "Request review",
+                                                                                                                icon: "support_agent",
+                                                                                                                tone: "warning",
+                                                                                                                disabled:
+                                                                                                                    !fresh(),
+                                                                                                                onSelect:
+                                                                                                                    () =>
+                                                                                                                        void requestReconciliation(
+                                                                                                                            `${base()}/promotion-operations/${op.id}/reconciliation-requests`,
+                                                                                                                        ),
+                                                                                                            },
+                                                                                                        ]}
                                                                                                     />
                                                                                                 </Show>
-                                                                                            </td>
-                                                                                        </tr>
+                                                                                            </Table.Cell>
+                                                                                        </Table.Row>
                                                                                     )}
                                                                                 </For>
-                                                                            </tbody>
-                                                                        </table>
+                                                                            </Table.Body>
+                                                                        </Table.Root>
                                                                     </div>
                                                                 </Show>
                                                             </div>
@@ -1297,16 +1427,23 @@ function OrganizationApps() {
                                         <Show when={canDeploy() && app().state === "active"}>
                                             <Tabs.Content value="deploy">
                                                 <div
-                                                    class="lp-two-col"
-                                                    style={{ "margin-top": "1rem" }}
+                                                    class={grid({
+                                                        columns: { base: 1, lg: 2 },
+                                                        gap: "4",
+                                                        alignItems: "start",
+                                                        marginTop: "3",
+                                                    })}
                                                 >
                                                     <Card variant="outlined">
-                                                        <div class="lp-card-body">
+                                                        <div class={cardBodyClass}>
                                                             <Text as="h3" textStyle="titleMedium">
                                                                 1. Upload archive (.tar.gz)
                                                             </Text>
                                                             <form
-                                                                class="lp-stack-sm"
+                                                                class={vstack({
+                                                                    gap: "3",
+                                                                    alignItems: "stretch",
+                                                                })}
                                                                 onSubmit={(event) => {
                                                                     event.preventDefault();
                                                                     const file = archiveFile();
@@ -1342,17 +1479,20 @@ function OrganizationApps() {
                                                                     );
                                                                 }}
                                                             >
-                                                                <input
-                                                                    class="lp-input-file"
-                                                                    type="file"
+                                                                <FileUpload
+                                                                    label="Archive file"
                                                                     accept=".tar.gz,.tgz,application/gzip"
-                                                                    onChange={(event) =>
+                                                                    maxFiles={1}
+                                                                    headline="Drop a .tar.gz archive here"
+                                                                    supportingText="Accepts .tar.gz or .tgz archives"
+                                                                    trigger="Choose archive"
+                                                                    value={archiveFiles()}
+                                                                    onValueChange={(details) =>
                                                                         setArchiveFile(
-                                                                            event.currentTarget
-                                                                                .files?.[0] ?? null,
+                                                                            details.value[0] ??
+                                                                                null,
                                                                         )
                                                                     }
-                                                                    required
                                                                 />
                                                                 <div>
                                                                     <Button
@@ -1367,12 +1507,15 @@ function OrganizationApps() {
                                                     </Card>
 
                                                     <Card variant="outlined">
-                                                        <div class="lp-card-body">
+                                                        <div class={cardBodyClass}>
                                                             <Text as="h3" textStyle="titleMedium">
                                                                 2. Queue deployment
                                                             </Text>
                                                             <form
-                                                                class="lp-stack-sm"
+                                                                class={vstack({
+                                                                    gap: "3",
+                                                                    alignItems: "stretch",
+                                                                })}
                                                                 onSubmit={(event) => {
                                                                     event.preventDefault();
                                                                     const unitsText =
@@ -1388,6 +1531,9 @@ function OrganizationApps() {
                                                                             setMessage({
                                                                                 error: true,
                                                                                 text: "Units must be valid JSON.",
+                                                                            });
+                                                                            toaster.error({
+                                                                                title: "Units must be valid JSON.",
                                                                             });
                                                                             return;
                                                                         }
@@ -1412,14 +1558,20 @@ function OrganizationApps() {
                                                                             },
                                                                         );
                                                                     if (!parsed.success) {
-                                                                        setMessage({
-                                                                            error: true,
-                                                                            text: parsed.error.issues
+                                                                        const msg =
+                                                                            parsed.error.issues
                                                                                 .map(
                                                                                     (i) =>
                                                                                         `${i.path.join(".") || "input"}: ${i.message}`,
                                                                                 )
-                                                                                .join("; "),
+                                                                                .join("; ");
+                                                                        setMessage({
+                                                                            error: true,
+                                                                            text: msg,
+                                                                        });
+                                                                        toaster.error({
+                                                                            title: "Invalid deployment input",
+                                                                            description: msg,
                                                                         });
                                                                         return;
                                                                     }
@@ -1465,7 +1617,7 @@ function OrganizationApps() {
                                                                         setDeployTtl(details.value)
                                                                     }
                                                                 />
-                                                                <label class="lp-checkbox-row">
+                                                                <label class={checkboxRowClass}>
                                                                     <Checkbox
                                                                         checked={deploySpa()}
                                                                         onCheckedChange={(
@@ -1483,10 +1635,11 @@ function OrganizationApps() {
                                                                         fallback
                                                                     </span>
                                                                 </label>
-                                                                <TextField
+                                                                <TextArea
                                                                     variant="outlined"
                                                                     label="Multi-unit config JSON (optional)"
                                                                     name="units"
+                                                                    rows={3}
                                                                     value={deployUnitsJson()}
                                                                     onValueChange={(details) =>
                                                                         setDeployUnitsJson(
@@ -1514,6 +1667,27 @@ function OrganizationApps() {
                     </div>
                 </div>
             </fieldset>
+
+            <ConfirmDialog
+                open={confirmAction() !== null}
+                onOpenChange={(open) => {
+                    if (!open) setConfirmAction(null);
+                }}
+                icon="warning"
+                headline={confirmAction()?.headline ?? ""}
+                body={
+                    <Text as="p" textStyle="bodyMedium">
+                        {confirmAction()?.body ?? ""}
+                    </Text>
+                }
+                confirmLabel={confirmAction()?.confirmLabel ?? "Confirm"}
+                confirmColor={confirmAction()?.confirmColor ?? "error"}
+                pending={pending()}
+                onConfirm={() => {
+                    const action = confirmAction();
+                    if (action) void action.onConfirm();
+                }}
+            />
         </div>
     );
 }

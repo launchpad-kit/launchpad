@@ -4,6 +4,8 @@ import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { createSignal, Show } from "solid-js";
+import { flex, vstack } from "../../styled-system/patterns";
+import { AlertBanner, linkClass } from "../components/ui";
 import { apiRequest } from "../lib/api";
 import { authClient } from "../lib/auth-client";
 import { getInvitationPreviewFn } from "../server/data";
@@ -44,31 +46,26 @@ function AcceptInvitation() {
 
     return (
         <main
-            style={{
-                margin: "0 auto",
-                "min-height": "100dvh",
-                "max-width": "26rem",
-                display: "flex",
-                "flex-direction": "column",
-                "justify-content": "center",
-                padding: "1.5rem",
-            }}
+            class={flex({
+                direction: "column",
+                justify: "center",
+                minHeight: "100dvh",
+                maxWidth: "26rem",
+                marginInline: "auto",
+                padding: "6",
+            })}
         >
             <Card variant="outlined">
-                <div
-                    style={{
-                        display: "flex",
-                        "flex-direction": "column",
-                        gap: "1rem",
-                        padding: "1.75rem",
-                    }}
-                >
+                <div class={vstack({ gap: "4", alignItems: "stretch" })}>
                     <Show
                         when={invitation()}
                         fallback={
-                            <Text as="p" role="alert" textStyle="bodyMedium">
-                                This invitation is not valid. It may have expired or been revoked.
-                            </Text>
+                            <AlertBanner tone="error">
+                                <Text as="p" textStyle="bodyMedium">
+                                    This invitation is not valid. It may have expired or been
+                                    revoked.
+                                </Text>
+                            </AlertBanner>
                         }
                     >
                         {(inv) => (
@@ -83,14 +80,20 @@ function AcceptInvitation() {
                                 <Show
                                     when={!done()}
                                     fallback={
-                                        <Text as="p" role="status" textStyle="bodyMedium">
-                                            {done() === "joined"
-                                                ? "You joined the organization."
-                                                : "Your account is ready."}{" "}
-                                            <Link to="/login" search={{ next: "/" }}>
-                                                Continue to Launchpad
-                                            </Link>
-                                        </Text>
+                                        <AlertBanner tone="info" role="status">
+                                            <Text as="p" textStyle="bodyMedium">
+                                                {done() === "joined"
+                                                    ? "You joined the organization."
+                                                    : "Your account is ready."}{" "}
+                                                <Link
+                                                    to="/login"
+                                                    search={{ next: "/" }}
+                                                    class={linkClass}
+                                                >
+                                                    Continue to Launchpad
+                                                </Link>
+                                            </Text>
+                                        </AlertBanner>
                                     }
                                 >
                                     <Show
@@ -104,11 +107,7 @@ function AcceptInvitation() {
                                                         password: password(),
                                                     });
                                                 }}
-                                                style={{
-                                                    display: "flex",
-                                                    "flex-direction": "column",
-                                                    gap: "1rem",
-                                                }}
+                                                class={vstack({ gap: "4", alignItems: "stretch" })}
                                             >
                                                 <TextField
                                                     variant="outlined"
@@ -157,6 +156,7 @@ function AcceptInvitation() {
                                                                 search={{
                                                                     next: `/accept-invitation?token=${encodeURIComponent(search().token)}`,
                                                                 }}
+                                                                class={linkClass}
                                                             >
                                                                 Sign in
                                                             </Link>
@@ -164,11 +164,10 @@ function AcceptInvitation() {
                                                     }
                                                 >
                                                     <div
-                                                        style={{
-                                                            display: "flex",
-                                                            "flex-direction": "column",
-                                                            gap: "0.75rem",
-                                                        }}
+                                                        class={vstack({
+                                                            gap: "3",
+                                                            alignItems: "stretch",
+                                                        })}
                                                     >
                                                         <Text as="p" textStyle="bodyMedium">
                                                             You are signed in as a different user.
@@ -218,17 +217,11 @@ function AcceptInvitation() {
                                 </Show>
                                 <Show when={error()}>
                                     {(msg) => (
-                                        <Text
-                                            as="p"
-                                            role="alert"
-                                            textStyle="bodySmall"
-                                            style={{
-                                                color: "var(--pf-colors-error, #ba1a1a)",
-                                                margin: 0,
-                                            }}
-                                        >
-                                            {msg()}
-                                        </Text>
+                                        <AlertBanner tone="error">
+                                            <Text as="p" textStyle="bodySmall">
+                                                {msg()}
+                                            </Text>
+                                        </AlertBanner>
                                     )}
                                 </Show>
                             </>

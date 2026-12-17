@@ -66,6 +66,7 @@ tasks:
           append:
             - ".output/**/*"
             - ".pureform/**/*"
+            - "styled-system/**/*"
             - "src/routeTree.gen.ts"
 
   check:types:

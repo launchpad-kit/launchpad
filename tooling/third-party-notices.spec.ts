@@ -25,6 +25,7 @@ describe("third-party notices", () => {
             readFileSync(path.join(import.meta.dirname, "../apps/controller/package.json"), "utf8"),
         );
         const names = collect().map((entry) => entry.name);
+        expect(names).toContain("@pandacss/dev");
         for (const name of SHIPPED_DEV_ROOTS.controller!) {
             expect(manifest.devDependencies[name]).toBeDefined();
             expect(names).toContain(name);

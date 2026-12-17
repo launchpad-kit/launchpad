@@ -20,8 +20,8 @@ own files hold the full terms. For the build-time packages the full dependency c
 
 | Licence | Packages |
 | ------- | -------- |
-| MIT | 378 |
-| Apache-2.0 | 16 |
+| MIT | 409 |
+| Apache-2.0 | 17 |
 | ISC | 6 |
 | BlueOak-1.0.0 | 4 |
 | BSD-3-Clause | 4 |
@@ -54,6 +54,8 @@ own files hold the full terms. For the build-time packages the full dependency c
 | @better-auth/telemetry | 1.7.23 | MIT |
 | @better-auth/utils | 0.5.1 | MIT |
 | @better-fetch/fetch | 1.3.3 | MIT |
+| @clack/core | 1.4.3 | MIT |
+| @clack/prompts | 1.7.0 | MIT |
 | @codemirror/autocomplete | 6.20.4 | MIT |
 | @codemirror/commands | 6.11.1 | MIT |
 | @codemirror/lang-css | 6.3.1 | MIT |
@@ -95,9 +97,19 @@ own files hold the full terms. For the build-time packages the full dependency c
 | @lezer/xml | 1.0.6 | MIT |
 | @lezer/yaml | 1.0.4 | MIT |
 | @marijn/find-cluster-break | 1.0.4 | MIT |
+| @napi-rs/wasm-runtime | 1.2.6 | MIT |
 | @noble/ciphers | 2.4.0 | MIT |
 | @noble/hashes | 2.4.0 | MIT |
 | @nothing-but/utils | 0.17.0 | MIT |
+| @oxc-project/types | 0.148.0 | MIT |
+| @pandacss/cli | 2.7.0 | MIT |
+| @pandacss/compiler | 2.7.0 | MIT |
+| @pandacss/compiler-shared | 2.7.0 | MIT |
+| @pandacss/config | 2.7.0 | MIT |
+| @pandacss/dev | 2.7.0 | MIT |
+| @pandacss/postcss | 2.7.0 | MIT |
+| @pandacss/types | 2.7.0 | MIT |
+| @parcel/watcher | 2.5.6 | MIT |
 | @phosphor-icons/core | 2.1.1 | MIT |
 | @poupe/material-color-utilities | 0.4.1 | Apache-2.0 |
 | @pureform/anatomy | 0.1.0-rc.2 | MIT |
@@ -172,6 +184,7 @@ own files hold the full terms. For the build-time packages the full dependency c
 | @tanstack/solid-router | 2.0.0-rc.12 | MIT |
 | @tanstack/virtual-core | 3.19.11 | MIT |
 | @tanstack/vue-virtual | 3.13.52 | MIT |
+| @tybys/wasm-util | 0.10.4 | MIT |
 | @types/debug | 4.1.13 | MIT |
 | @types/har-format | 1.2.16 | MIT |
 | @types/hast | 3.0.5 | MIT |
@@ -255,6 +268,7 @@ own files hold the full terms. For the build-time packages the full dependency c
 | @zag-js/types | 1.49.3 | MIT |
 | @zag-js/utils | 1.49.3 | MIT |
 | ai | 7.0.142 | Apache-2.0 |
+| ansi-regex | 6.6.0 | MIT |
 | aria-hidden | 1.2.6 | MIT |
 | bail | 2.0.2 | MIT |
 | better-auth | 1.7.23 | MIT |
@@ -266,6 +280,7 @@ own files hold the full terms. For the build-time packages the full dependency c
 | character-entities-legacy | 3.0.0 | MIT |
 | chownr | 3.0.0 | BlueOak-1.0.0 |
 | chroma-js | 3.3.0 | (BSD-3-Clause AND Apache-2.0) |
+| citty | 0.2.2 | MIT |
 | clsx | 2.1.1 | MIT |
 | collapse-white-space | 2.1.0 | MIT |
 | comma-separated-tokens | 2.0.3 | MIT |
@@ -279,9 +294,11 @@ own files hold the full terms. For the build-time packages the full dependency c
 | decode-named-character-reference | 1.3.0 | MIT |
 | defu | 6.1.7 | MIT |
 | dequal | 2.0.3 | MIT |
+| detect-libc | 2.1.2 | Apache-2.0 |
 | deuri | 3.0.1 | MIT |
 | devlop | 1.1.0 | MIT |
 | elysia | 2.0.0-rc.3 | MIT |
+| emoji-regex | 10.6.0 | MIT |
 | entities | 7.0.1 | BSD-2-Clause |
 | entities | 9.0.0 | BSD-2-Clause |
 | escape-string-regexp | 5.0.0 | MIT |
@@ -289,9 +306,15 @@ own files hold the full terms. For the build-time packages the full dependency c
 | eventsource-parser | 3.1.1 | MIT |
 | extend | 3.0.2 | MIT |
 | fast-deep-equal | 3.1.3 | MIT |
+| fast-string-truncated-width | 3.0.3 | MIT |
+| fast-string-width | 3.0.2 | MIT |
+| fast-wrap-ansi | 0.2.4 | MIT |
+| fflate | 0.8.3 | MIT |
 | flatted | 3.4.4 | ISC |
 | focus-trap | 8.2.4 | MIT |
 | fuse.js | 7.5.0 | Apache-2.0 |
+| get-east-asian-width | 1.7.0 | MIT |
+| get-tsconfig | 4.14.7 | MIT |
 | guess-json-indent | 3.0.1 | MIT |
 | hast-util-embedded | 3.0.0 | MIT |
 | hast-util-format | 1.1.0 | MIT |
@@ -317,8 +340,11 @@ own files hold the full terms. For the build-time packages the full dependency c
 | html-void-elements | 3.0.0 | MIT |
 | html-whitespace-sensitive-tag-names | 3.0.1 | MIT |
 | is-absolute-url | 4.0.1 | MIT |
+| is-extglob | 2.1.1 | MIT |
+| is-glob | 4.0.3 | MIT |
 | is-plain-obj | 4.1.0 | MIT |
 | isbot | 5.2.3 | Unlicense |
+| javascript-stringify | 2.1.0 | MIT |
 | jose | 6.2.17 | MIT |
 | js-base64 | 3.9.6 | BSD-3-Clause |
 | json-schema | 0.4.0 | (AFL-2.1 OR BSD-3-Clause) |
@@ -380,6 +406,7 @@ own files hold the full terms. For the build-time packages the full dependency c
 | nanoid | 5.1.16 | MIT |
 | nanostores | 1.5.5 | MIT |
 | neverpanic | 0.0.8 | MIT |
+| node-addon-api | 7.1.1 | MIT |
 | nodemailer | 10.5.0 | MIT-0 |
 | oxc-walker | 1.1.1 | MIT |
 | parse5 | 8.1.1 | MIT |
@@ -403,17 +430,22 @@ own files hold the full terms. For the build-time packages the full dependency c
 | remark-parse | 11.0.0 | MIT |
 | remark-rehype | 11.1.2 | MIT |
 | remark-stringify | 11.0.0 | MIT |
+| resolve-pkg-maps | 1.0.0 | MIT |
+| rolldown | 1.2.7 | MIT |
 | rou3 | 0.9.2 | MIT |
 | seroval | 1.8.1 | MIT |
 | seroval-plugins | 1.8.0 | MIT |
 | set-cookie-parser | 3.1.3 | MIT |
 | set-cookie-parser | 3.2.2 | MIT |
+| sisteransi | 1.0.5 | MIT |
 | solid-js | 2.0.5 | MIT |
 | source-map-js | 1.2.2 | BSD-3-Clause |
 | space-separated-tokens | 2.0.2 | MIT |
 | string-byte-length | 3.0.1 | MIT |
 | string-byte-slice | 3.0.1 | MIT |
+| string-width | 7.2.0 | MIT |
 | stringify-entities | 4.0.4 | MIT |
+| strip-ansi | 7.2.0 | MIT |
 | style-mod | 4.1.4 | MIT |
 | swrv | 1.3.0 | Apache-2.0 |
 | tabbable | 6.5.1 | MIT |

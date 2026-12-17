@@ -1,17 +1,30 @@
-import type { statusSchema } from "@launchpad-kit/contracts";
-import { Button } from "@pureform/solid/button";
+import { MaterialSymbol } from "@pureform/icons-material-symbols/solid";
 import { Card } from "@pureform/solid/card";
+import { IconButton } from "@pureform/solid/icon-button";
+import { Table } from "@pureform/solid/table";
 import { Text } from "@pureform/solid/text";
+import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, redirect } from "@tanstack/solid-router";
 import { createSignal, For, Show } from "solid-js";
-import type { z } from "zod";
+import { css } from "../../styled-system/css";
+import { grid, vstack } from "../../styled-system/patterns";
 import { AppShell, type NavItem } from "../components/app-shell";
-import { apiCall } from "../lib/api";
+import {
+    AlertBanner,
+    cardBodyClass,
+    mutedTextClass,
+    PageHeader,
+    StatusChip,
+    tableCellClass,
+    tableRootClass,
+    tableWrapClass,
+    type SemanticTone,
+} from "../components/ui";
 import { formatBytes } from "../lib/pagination";
-import { getFeaturesFn, getOperatorStatusFn } from "../server/data";
+import { operatorStatusQueryOptions, operatorStatusServerQueryOptions } from "../lib/queries";
+import { toaster } from "../lib/toaster";
+import { getFeaturesFn } from "../server/data";
 import { getCurrentUser } from "../server/session";
-
-type OperatorStatus = z.infer<typeof statusSchema>;
 
 export const Route = createFileRoute("/operator")({
     beforeLoad: async () => {
@@ -24,25 +37,29 @@ export const Route = createFileRoute("/operator")({
         }
         return { user };
     },
-    loader: async () => {
-        const [status, features] = await Promise.all([getOperatorStatusFn(), getFeaturesFn()]);
+    loader: async ({ context }) => {
+        const [status, features] = await Promise.all([
+            context.queryClient.ensureQueryData(operatorStatusServerQueryOptions()),
+            getFeaturesFn(),
+        ]);
         return { status, features };
     },
     component: OperatorStatusPage,
 });
 
-function pillClassForWorkerState(state: string): string {
-    if (state === "ok") return "lp-pill lp-pill-success";
-    if (state === "off" || state === "stopped") return "lp-pill lp-pill-tonal";
-    return "lp-pill lp-pill-error";
+function toneForWorkerState(state: string): SemanticTone {
+    if (state === "ok") return "success";
+    if (state === "off" || state === "stopped") return "secondary";
+    return "error";
 }
 
 function OperatorStatusPage() {
     const context = Route.useRouteContext();
     const initial = Route.useLoaderData();
-    const [status, setStatus] = createSignal<OperatorStatus>(initial().status);
-    const [refreshing, setRefreshing] = createSignal(false);
+    const statusQuery = useQuery(() => operatorStatusQueryOptions(initial().status));
     const [error, setError] = createSignal<string | null>(null);
+
+    const status = () => statusQuery.data;
 
     const navItems: NavItem[] = [
         { value: "orgs", label: "Organizations", icon: "domain", to: "/" },
@@ -50,15 +67,15 @@ function OperatorStatusPage() {
     ];
 
     async function refresh() {
-        setRefreshing(true);
         setError(null);
-        const result = await apiCall<OperatorStatus>("GET", "/status");
-        setRefreshing(false);
-        if (!result.ok) {
-            setError(result.message);
+        const result = await statusQuery.refetch();
+        if (result.error) {
+            const msg = result.error.message || "Could not refresh instance status.";
+            setError(msg);
+            toaster.error({ title: "Status refresh failed", description: msg });
             return;
         }
-        setStatus(result.data);
+        toaster.info({ title: "Instance status refreshed" });
     }
 
     return (
@@ -68,100 +85,101 @@ function OperatorStatusPage() {
             activeNav="operator"
             showDocsLink={initial().features.docs}
         >
-            <div class="lp-stack">
-                <div class="lp-row-between">
-                    <div>
-                        <Text as="h1" textStyle="headlineMedium">
-                            Instance Status
-                        </Text>
-                        <Text as="p" textStyle="bodySmall" class="lp-muted">
+            <div class={vstack({ gap: "4", alignItems: "stretch" })}>
+                <PageHeader
+                    title="Instance Status"
+                    description={
+                        <>
                             Operator-only telemetry (<code>GET /api/v1/status</code>) · Snapshot:{" "}
                             {status().generatedAt}
-                        </Text>
-                    </div>
-                    <Button
-                        type="button"
-                        variant="tonal"
-                        label={refreshing() ? "Refreshing…" : "Refresh status"}
-                        disabled={refreshing()}
-                        onClick={() => void refresh()}
-                    />
-                </div>
+                        </>
+                    }
+                    actions={
+                        <IconButton
+                            type="button"
+                            variant="tonal"
+                            aria-label="Refresh status"
+                            title="Refresh status"
+                            icon={<MaterialSymbol name="refresh" />}
+                            disabled={statusQuery.isFetching}
+                            onClick={() => void refresh()}
+                        />
+                    }
+                />
 
                 <Show when={error()}>
                     {(msg) => (
-                        <div role="alert" class="lp-banner lp-banner-error">
+                        <AlertBanner tone="error">
                             <Text as="span" textStyle="bodySmall">
                                 {msg()}
                             </Text>
-                        </div>
+                        </AlertBanner>
                     )}
                 </Show>
 
                 <Show when={status().warnings.length > 0}>
-                    <div role="alert" class="lp-banner lp-banner-warn">
-                        <Text as="strong" textStyle="titleSmall">
-                            Active warnings
-                        </Text>
-                        <ul class="lp-list-reset">
+                    <AlertBanner tone="warning" title="Active warnings">
+                        <ul class={css({ listStyle: "none", margin: 0, padding: 0 })}>
                             <For each={status().warnings}>{(warning) => <li>{warning}</li>}</For>
                         </ul>
-                    </div>
+                    </AlertBanner>
                 </Show>
 
-                <div class="lp-grid-cards">
+                <div class={grid({ columns: { base: 1, sm: 2, lg: 4 }, gap: "3" })}>
                     <Card variant="outlined">
-                        <div class="lp-card-body">
-                            <Text as="span" textStyle="labelMedium" class="lp-muted">
+                        <div class={cardBodyClass}>
+                            <Text as="span" textStyle="labelMedium" class={mutedTextClass}>
                                 Database
                             </Text>
                             <div>
-                                <span class="lp-pill lp-pill-success">
-                                    {status().dependencies.database}
-                                </span>
+                                <StatusChip
+                                    label={status().dependencies.database}
+                                    color="success"
+                                />
                             </div>
                         </div>
                     </Card>
 
                     <Card variant="outlined">
-                        <div class="lp-card-body">
-                            <Text as="span" textStyle="labelMedium" class="lp-muted">
+                        <div class={cardBodyClass}>
+                            <Text as="span" textStyle="labelMedium" class={mutedTextClass}>
                                 Stored Artifacts
                             </Text>
                             <Text as="span" textStyle="headlineSmall">
                                 {status().artifacts.stored}
                             </Text>
-                            <Text as="span" textStyle="bodySmall" class="lp-muted">
+                            <Text as="span" textStyle="bodySmall" class={mutedTextClass}>
                                 {formatBytes(status().artifacts.bytes)} total
                             </Text>
                         </div>
                     </Card>
 
                     <Card variant="outlined">
-                        <div class="lp-card-body">
-                            <Text as="span" textStyle="labelMedium" class="lp-muted">
+                        <div class={cardBodyClass}>
+                            <Text as="span" textStyle="labelMedium" class={mutedTextClass}>
                                 Deployment Workers
                             </Text>
                             <div>
-                                <span class={pillClassForWorkerState(status().workers.state)}>
-                                    {status().workers.state}
-                                </span>
+                                <StatusChip
+                                    label={status().workers.state}
+                                    color={toneForWorkerState(status().workers.state)}
+                                />
                             </div>
-                            <Text as="span" textStyle="bodySmall" class="lp-muted">
+                            <Text as="span" textStyle="bodySmall" class={mutedTextClass}>
                                 {status().workers.items.length} heartbeat record(s)
                             </Text>
                         </div>
                     </Card>
 
                     <Card variant="outlined">
-                        <div class="lp-card-body">
-                            <Text as="span" textStyle="labelMedium" class="lp-muted">
+                        <div class={cardBodyClass}>
+                            <Text as="span" textStyle="labelMedium" class={mutedTextClass}>
                                 Active Leases
                             </Text>
                             <Text as="span" textStyle="headlineSmall">
                                 {status().leases.inFlight}
                             </Text>
-                            <Text as="span" textStyle="bodySmall" class="lp-muted">
+                            <Text as="span" textStyle="bodySmall" class={mutedTextClass}>
                                 {status().leases.expiring} expiring · {status().leases.expired}{" "}
                                 expired
                             </Text>
@@ -170,51 +188,52 @@ function OperatorStatusPage() {
                 </div>
 
                 <Card variant="outlined">
-                    <div class="lp-card-body">
+                    <div class={cardBodyClass}>
                         <Text as="h2" textStyle="titleLarge">
                             Worker Heartbeats
                         </Text>
                         <Show
                             when={status().workers.items.length > 0}
                             fallback={
-                                <Text as="p" textStyle="bodyMedium" class="lp-muted">
+                                <Text as="p" textStyle="bodyMedium" class={mutedTextClass}>
                                     No deployment workers have reported yet.
                                 </Text>
                             }
                         >
-                            <div class="lp-table-wrap">
-                                <table class="lp-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Worker</th>
-                                            <th>State</th>
-                                            <th>Last seen</th>
-                                            <th>Run started</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
+                            <div class={tableWrapClass}>
+                                <Table.Root density="-1" class={tableRootClass}>
+                                    <Table.Header>
+                                        <Table.HeaderRow>
+                                            <Table.HeaderCell>Worker</Table.HeaderCell>
+                                            <Table.HeaderCell>State</Table.HeaderCell>
+                                            <Table.HeaderCell>Last seen</Table.HeaderCell>
+                                            <Table.HeaderCell>Run started</Table.HeaderCell>
+                                        </Table.HeaderRow>
+                                    </Table.Header>
+                                    <Table.Body>
                                         <For each={status().workers.items}>
-                                            {(worker) => (
-                                                <tr>
-                                                    <td>
+                                            {(worker, idx) => (
+                                                <Table.Row value={worker.name} index={idx()}>
+                                                    <Table.Cell class={tableCellClass}>
                                                         <code>{worker.name}</code>
-                                                    </td>
-                                                    <td>
-                                                        <span
-                                                            class={pillClassForWorkerState(
-                                                                worker.state,
-                                                            )}
-                                                        >
-                                                            {worker.state}
-                                                        </span>
-                                                    </td>
-                                                    <td>{worker.lastSeenSecondsAgo}s ago</td>
-                                                    <td>{worker.runStartedAt}</td>
-                                                </tr>
+                                                    </Table.Cell>
+                                                    <Table.Cell class={tableCellClass}>
+                                                        <StatusChip
+                                                            label={worker.state}
+                                                            color={toneForWorkerState(worker.state)}
+                                                        />
+                                                    </Table.Cell>
+                                                    <Table.Cell class={tableCellClass}>
+                                                        {worker.lastSeenSecondsAgo}s ago
+                                                    </Table.Cell>
+                                                    <Table.Cell class={tableCellClass}>
+                                                        {worker.runStartedAt}
+                                                    </Table.Cell>
+                                                </Table.Row>
                                             )}
                                         </For>
-                                    </tbody>
-                                </table>
+                                    </Table.Body>
+                                </Table.Root>
                             </div>
                         </Show>
                     </div>

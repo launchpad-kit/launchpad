@@ -1,8 +1,10 @@
 import { Card } from "@pureform/solid/card";
 import { Text } from "@pureform/solid/text";
 import { createFileRoute, Link, Outlet, redirect, useLocation } from "@tanstack/solid-router";
+import { css } from "../../styled-system/css";
 import { AppShell, type NavItem } from "../components/app-shell";
 import { ErrorPage } from "../components/service-unavailable";
+import { cardBodyClass, linkClass } from "../components/ui";
 import { describeProblem } from "../lib/problem";
 import { getOrganizationContextFn } from "../server/data";
 import { getCurrentUser } from "../server/session";
@@ -18,13 +20,22 @@ export const Route = createFileRoute("/orgs/$orgId")({
     loader: ({ params }) => getOrganizationContextFn(params.orgId),
     errorComponent: ({ error }) =>
         describeProblem(error)?.code === "not-found" ? (
-            <main style={{ margin: "0 auto", "max-width": "40rem", padding: "3rem 1.5rem" }}>
+            <main
+                class={css({
+                    marginInline: "auto",
+                    maxWidth: "40rem",
+                    paddingBlock: "3rem",
+                    paddingInline: "1.5rem",
+                })}
+            >
                 <Card variant="outlined">
-                    <div class="lp-card-body">
+                    <div class={cardBodyClass}>
                         <Text as="p" role="alert" textStyle="titleMedium">
                             Organization not found.
                         </Text>
-                        <Link to="/">Back to organizations</Link>
+                        <Link to="/" class={linkClass}>
+                            Back to organizations
+                        </Link>
                     </div>
                 </Card>
             </main>

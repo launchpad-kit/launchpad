@@ -1,3 +1,4 @@
+import { pandacss } from "@pandacss/vite";
 import pureform from "@pureform/bundler/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -42,10 +43,11 @@ export function copyScalarBundle(outputDir: string): string {
 export function sharedUiPlugins() {
     return [
         pureform({
-            target: "css",
-            options: { prefix: "pf", tokenPrefix: "pf" },
+            target: "panda",
+            options: { prefix: "pf", pandaPrefix: "pf" },
             prune: false,
         }),
         tanstackRouter({ target: "solid", autoCodeSplitting: true }),
+        pandacss({ transform: true }),
     ];
 }

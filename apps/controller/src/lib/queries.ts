@@ -1,0 +1,118 @@
+import type { appSchema, promotionOperationSchema, statusSchema } from "@launchpad-kit/contracts";
+import { queryOptions } from "@tanstack/solid-query";
+import type { z } from "zod";
+import { apiCall } from "./api";
+import { readKeys } from "./api-keys";
+import type { Alias, Deployment } from "./deployment-apps";
+import { getOperatorStatusFn } from "../server/data";
+
+type App = z.infer<typeof appSchema>;
+type Operation = z.infer<typeof promotionOperationSchema>;
+type OperatorStatus = z.infer<typeof statusSchema>;
+
+export function operatorStatusQueryOptions(initial?: OperatorStatus) {
+    return queryOptions({
+        queryKey: ["operator", "status"] as const,
+        queryFn: async ({ signal }) => {
+            const result = await apiCall<OperatorStatus>("GET", "/status", { signal });
+            if (!result.ok) {
+                throw new Error(result.message);
+            }
+            return result.data;
+        },
+        ...(initial ? { initialData: initial } : {}),
+    });
+}
+
+export function operatorStatusServerQueryOptions() {
+    return queryOptions({
+        queryKey: ["operator", "status"] as const,
+        queryFn: () => getOperatorStatusFn(),
+    });
+}
+
+export function organizationAppsQueryOptions(orgId: string, initial?: App[]) {
+    return queryOptions({
+        queryKey: ["orgs", orgId, "apps"] as const,
+        queryFn: async ({ signal }) => {
+            const base = `/organizations/${encodeURIComponent(orgId)}`;
+            const result = await apiCall<App[]>("GET", `${base}/apps`, { signal });
+            if (!result.ok) {
+                throw new Error(result.message);
+            }
+            return result.data;
+        },
+        ...(initial ? { initialData: initial } : {}),
+    });
+}
+
+export function appDetailsQueryOptions(orgId: string, appId: string) {
+    return queryOptions({
+        queryKey: ["orgs", orgId, "apps", appId, "details"] as const,
+        queryFn: async ({ signal }) => {
+            const base = `/organizations/${encodeURIComponent(orgId)}`;
+            const [depRes, aliasRes] = await Promise.all([
+                apiCall<Deployment[]>(
+                    "GET",
+                    `${base}/apps/${encodeURIComponent(appId)}/deployments`,
+                    {
+                        signal,
+                    },
+                ),
+                apiCall<Alias[]>("GET", `${base}/apps/${encodeURIComponent(appId)}/aliases`, {
+                    signal,
+                }),
+            ]);
+            if (!depRes.ok) {
+                throw new Error(depRes.message);
+            }
+            if (!aliasRes.ok) {
+                throw new Error(aliasRes.message);
+            }
+            return {
+                appId,
+                deployments: depRes.data,
+                aliases: aliasRes.data,
+            };
+        },
+        enabled: Boolean(appId),
+        placeholderData: {
+            appId,
+            deployments: [] as Deployment[],
+            aliases: [] as Alias[],
+        },
+    });
+}
+
+export function aliasOperationsQueryOptions(orgId: string, aliasId: string) {
+    return queryOptions({
+        queryKey: ["orgs", orgId, "aliases", aliasId, "operations"] as const,
+        queryFn: async ({ signal }) => {
+            const base = `/organizations/${encodeURIComponent(orgId)}`;
+            const result = await apiCall<Operation[]>(
+                "GET",
+                `${base}/aliases/${encodeURIComponent(aliasId)}/operations`,
+                { signal },
+            );
+            if (!result.ok) {
+                throw new Error(result.message);
+            }
+            return {
+                aliasId,
+                operations: result.data,
+            };
+        },
+        enabled: Boolean(aliasId),
+        placeholderData: {
+            aliasId,
+            operations: [] as Operation[],
+        },
+    });
+}
+
+export function apiKeysQueryOptions(orgId: string) {
+    return queryOptions({
+        queryKey: ["orgs", orgId, "api-keys"] as const,
+        queryFn: () => readKeys(orgId),
+    });
+}
