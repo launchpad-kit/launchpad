@@ -1,7 +1,22 @@
 import { createRootRoute, Outlet } from "@tanstack/solid-router";
+import { MockBanner } from "../components/mock-banner";
 import { ErrorPage } from "../components/service-unavailable";
 
+function RootLayout() {
+    return (
+        <>
+            <MockBanner />
+            <Outlet />
+        </>
+    );
+}
+
 export const Route = createRootRoute({
-    component: Outlet,
-    errorComponent: ({ error }) => <ErrorPage error={error} />,
+    component: RootLayout,
+    errorComponent: ({ error }) => (
+        <>
+            <MockBanner />
+            <ErrorPage error={error} />
+        </>
+    ),
 });

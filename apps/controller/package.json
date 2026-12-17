@@ -6,8 +6,11 @@
     "type": "module",
     "scripts": {
         "dev": "bun --bun vite dev --host 127.0.0.1",
+        "dev:mock": "bun --bun vite dev --config vite.config.mock.ts --host 127.0.0.1 --port 5173",
         "build": "vite build && cp -r dist/client/. .output/public/ && bun build src/server/bun-entry.ts --target=bun --outfile=.output/server/index.mjs && bun ../../packages/database/scripts/bundle-migrations.mjs .output/migrations && bun build src/admin/main.ts --target=bun --outfile=.output/admin.mjs",
+        "build:mock": "vite build --config vite.config.mock.ts",
         "start": "bun .output/server/index.mjs",
+        "start:mock": "bun --bun vite preview --config vite.config.mock.ts --host 127.0.0.1 --port 4173",
         "test:unit": "bun --bun vitest run",
         "check:types": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
         "admin": "bun src/admin/main.ts",

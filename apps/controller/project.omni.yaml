@@ -80,6 +80,28 @@ tasks:
     cache:
       enabled: false
 
+  dev:mock:
+    description: Start the static SPA dashboard dev server in mock mode (in-browser seeded demo data, no server)
+    exec: bun run dev:mock
+    persistent: true
+    cache:
+      enabled: false
+
+  build:mock:
+    description: Build the controller as a completely static SPA in mock mode (dist-mock/)
+    exec: bun run build:mock
+    dependencies:
+      - ^build
+    cache:
+      enabled: false
+
+  start:mock:
+    description: Preview the built static mock-mode SPA (dist-mock/)
+    exec: bun run start:mock
+    persistent: true
+    cache:
+      enabled: false
+
   # Operator commands. Omni's --arg is KEY=value, so the command and its options
   # are named arguments:
   #   omni -i run admin -p @launchpad-kit/controller -a command=migrate

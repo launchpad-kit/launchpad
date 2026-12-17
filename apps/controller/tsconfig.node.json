@@ -1,4 +1,4 @@
 {
-    "extends": ["@launchpad-kit/tsconfig/node.json"],
-    "include": ["vite.config.ts"]
+    "extends": "@launchpad-kit/tsconfig/node.json",
+    "include": ["vite.config.ts", "vite.config.shared.ts", "vite.config.mock.ts"]
 }
