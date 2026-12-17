@@ -40,6 +40,11 @@ From the CLI (substitute IDs from the command output):
 launchpad artifact upload "$PROJECT" ./dist --directory  # record the artifact ID
 launchpad app create "$PROJECT" web                     # record the app ID
 launchpad app deploy "$APP" --artifact "$ARTIFACT" --ttl 7d
+# Or deploy a workerd / container / multi-unit deployment (note: the current artifact
+# upload path still requires a root index.html alongside the worker entrypoint):
+launchpad app deploy "$APP" --artifact "$ARTIFACT" --runtime workerd --entrypoint index.js
+launchpad app deploy "$APP" --artifact "$ARTIFACT" --runtime container --image ghcr.io/org/api:1.0.0 --port 8080
+launchpad app deploy "$APP" --artifact "$ARTIFACT" --units-file ./units.json
 launchpad deployment get "$DEPLOYMENT"
 launchpad alias create "$APP" prod
 launchpad alias list "$APP"                             # read reservedGeneration and alias ID
