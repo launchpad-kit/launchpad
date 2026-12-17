@@ -2,6 +2,9 @@ import { apiKeySummarySchema } from "@launchpad-kit/contracts";
 import { z } from "zod";
 import { keySessionFreshness } from "../lib/api-keys";
 
+const orgIdSchema = z.string().min(1).max(64);
+const previewTokenSchema = z.string().max(200);
+
 async function guarded<T>(run: () => Promise<T>): Promise<T> {
     const { withDatabaseProblems } = await import("./database-problem");
     return withDatabaseProblems(run);
@@ -50,7 +53,7 @@ export async function getOperatorStatusFn() {
 
 export async function getOrganizationContextFn(orgIdInput: string) {
     "use server";
-    const orgId = z.string().min(1).max(64).parse(orgIdInput);
+    const orgId = orgIdSchema.parse(orgIdInput);
     return guarded(async () => {
         const services = await import("@launchpad-kit/services");
         const { runtime, who, sessionCreatedAt } = await principal();
@@ -90,7 +93,7 @@ export async function getOrganizationContextFn(orgIdInput: string) {
 
 export async function getOrganizationViewFn(orgIdInput: string) {
     "use server";
-    const orgId = z.string().min(1).max(64).parse(orgIdInput);
+    const orgId = orgIdSchema.parse(orgIdInput);
     return guarded(async () => {
         const services = await import("@launchpad-kit/services");
         const { runtime, who, sessionCreatedAt } = await principal();
@@ -161,7 +164,7 @@ export async function getFeaturesFn() {
 
 export async function getInvitationPreviewFn(tokenInput: string) {
     "use server";
-    const token = z.string().max(200).parse(tokenInput);
+    const token = previewTokenSchema.parse(tokenInput);
     return guarded(async () => {
         const { previewInvitation } = await import("@launchpad-kit/services");
         const { getReadyRuntime } = await import("./runtime");

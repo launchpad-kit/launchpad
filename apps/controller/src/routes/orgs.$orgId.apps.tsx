@@ -1,9 +1,12 @@
-import type {
-    appSchema,
-    appShutdownSchema,
-    artifactSchema,
-    deploymentEventSchema,
-    promotionOperationSchema,
+import {
+    createAliasSchema,
+    createAppSchema,
+    createDeploymentSchema,
+    type appSchema,
+    type appShutdownSchema,
+    type artifactSchema,
+    type deploymentEventSchema,
+    type promotionOperationSchema,
 } from "@launchpad-kit/contracts";
 import { Button } from "@pureform/solid/button";
 import { Card } from "@pureform/solid/card";
@@ -464,12 +467,24 @@ function OrganizationApps() {
                                         class="lp-stack-sm"
                                         onSubmit={async (event) => {
                                             event.preventDefault();
+                                            const parsed = createAppSchema.safeParse({
+                                                slug: newAppSlug(),
+                                            });
+                                            if (!parsed.success) {
+                                                setMessage({
+                                                    error: true,
+                                                    text:
+                                                        parsed.error.issues[0]?.message ??
+                                                        "Invalid app slug.",
+                                                });
+                                                return;
+                                            }
                                             const ok = await run(
                                                 () =>
                                                     apiCall<App>(
                                                         "POST",
                                                         `${base()}/projects/${newAppProjectId()}/apps`,
-                                                        { json: { slug: newAppSlug() } },
+                                                        { json: parsed.data },
                                                     ),
                                                 (created) => {
                                                     setSelectedAppId(created.id);
@@ -1026,15 +1041,30 @@ function OrganizationApps() {
                                                                 class="lp-row"
                                                                 onSubmit={async (event) => {
                                                                     event.preventDefault();
+                                                                    const parsed =
+                                                                        createAliasSchema.safeParse(
+                                                                            {
+                                                                                slug: newAliasSlug(),
+                                                                            },
+                                                                        );
+                                                                    if (!parsed.success) {
+                                                                        setMessage({
+                                                                            error: true,
+                                                                            text:
+                                                                                parsed.error
+                                                                                    .issues[0]
+                                                                                    ?.message ??
+                                                                                "Invalid alias slug.",
+                                                                        });
+                                                                        return;
+                                                                    }
                                                                     const ok = await run(
                                                                         () =>
                                                                             apiCall<Alias>(
                                                                                 "POST",
                                                                                 `${appUrl()}/aliases`,
                                                                                 {
-                                                                                    json: {
-                                                                                        slug: newAliasSlug(),
-                                                                                    },
+                                                                                    json: parsed.data,
                                                                                 },
                                                                             ),
                                                                         (created) =>
@@ -1361,20 +1391,37 @@ function OrganizationApps() {
                                                                             });
                                                                             return;
                                                                         }
-                                                                        if (
-                                                                            typeof parsedUnits !==
-                                                                                "object" ||
-                                                                            parsedUnits === null ||
-                                                                            Array.isArray(
-                                                                                parsedUnits,
-                                                                            )
-                                                                        ) {
-                                                                            setMessage({
-                                                                                error: true,
-                                                                                text: "Units must be a JSON object mapping unit names to runtime configs.",
-                                                                            });
-                                                                            return;
-                                                                        }
+                                                                    }
+                                                                    const parsed =
+                                                                        createDeploymentSchema.safeParse(
+                                                                            {
+                                                                                artifactId:
+                                                                                    artifactId(),
+                                                                                spa: deploySpa(),
+                                                                                ...(deployTtl().trim()
+                                                                                    ? {
+                                                                                          ttl: deployTtl().trim(),
+                                                                                      }
+                                                                                    : {}),
+                                                                                ...(unitsText.length >
+                                                                                0
+                                                                                    ? {
+                                                                                          units: parsedUnits,
+                                                                                      }
+                                                                                    : {}),
+                                                                            },
+                                                                        );
+                                                                    if (!parsed.success) {
+                                                                        setMessage({
+                                                                            error: true,
+                                                                            text: parsed.error.issues
+                                                                                .map(
+                                                                                    (i) =>
+                                                                                        `${i.path.join(".") || "input"}: ${i.message}`,
+                                                                                )
+                                                                                .join("; "),
+                                                                        });
+                                                                        return;
                                                                     }
                                                                     void run(
                                                                         () =>
@@ -1382,22 +1429,7 @@ function OrganizationApps() {
                                                                                 "POST",
                                                                                 `${appUrl()}/deployments`,
                                                                                 {
-                                                                                    json: {
-                                                                                        artifactId:
-                                                                                            artifactId(),
-                                                                                        spa: deploySpa(),
-                                                                                        ...(deployTtl().trim()
-                                                                                            ? {
-                                                                                                  ttl: deployTtl().trim(),
-                                                                                              }
-                                                                                            : {}),
-                                                                                        ...(unitsText.length >
-                                                                                        0
-                                                                                            ? {
-                                                                                                  units: parsedUnits,
-                                                                                              }
-                                                                                            : {}),
-                                                                                    },
+                                                                                    json: parsed.data,
                                                                                 },
                                                                             ),
                                                                         (created) => {

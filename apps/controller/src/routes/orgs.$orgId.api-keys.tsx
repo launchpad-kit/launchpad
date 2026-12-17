@@ -1,3 +1,4 @@
+import { createApiKeySchema } from "@launchpad-kit/contracts";
 import { Button } from "@pureform/solid/button";
 import { Card } from "@pureform/solid/card";
 import { Checkbox } from "@pureform/solid/checkbox";
@@ -387,32 +388,21 @@ function ApiKeysPanel(props: {
                                         ) {
                                             return;
                                         }
-                                        const trimmedName = name().trim();
-                                        const days = Number(expiresInDays());
-                                        const chosenScopes = scopes();
-                                        const projectIds = limited()
-                                            ? selectedProjects()
-                                            : undefined;
-                                        if (
-                                            !trimmedName ||
-                                            chosenScopes.length === 0 ||
-                                            !Number.isInteger(days) ||
-                                            (limited() &&
-                                                (!projectIds ||
-                                                    projectIds.length === 0 ||
-                                                    projectIds.length > 50))
-                                        ) {
+                                        const parsed = createApiKeySchema.safeParse({
+                                            name: name(),
+                                            scopes: scopes(),
+                                            expiresInDays: Number(expiresInDays()),
+                                            ...(limited()
+                                                ? { projectIds: selectedProjects() }
+                                                : {}),
+                                        });
+                                        if (!parsed.success) {
                                             setError(
                                                 "Choose a name, at least one scope, an expiry and (if restricted) 1–50 projects.",
                                             );
                                             return;
                                         }
-                                        const input = {
-                                            name: trimmedName,
-                                            scopes: chosenScopes as (typeof SCOPES)[number][0][],
-                                            expiresInDays: days,
-                                            ...(projectIds ? { projectIds } : {}),
-                                        };
+                                        const input = parsed.data;
                                         const current = epoch;
                                         const pendingAttempt = snapshotAttempt(input.name, keys());
                                         activeAttempt = pendingAttempt;

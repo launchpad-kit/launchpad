@@ -1,3 +1,4 @@
+import { createProjectSchema } from "@launchpad-kit/contracts";
 import { Button } from "@pureform/solid/button";
 import { Card } from "@pureform/solid/card";
 import { Text } from "@pureform/solid/text";
@@ -25,12 +26,18 @@ function OrganizationProjects() {
 
     async function onCreate(event: SubmitEvent) {
         event.preventDefault();
+        const parsed = createProjectSchema.safeParse({ name: name(), slug: slug() });
+        if (!parsed.success) {
+            setError(
+                parsed.error.issues
+                    .map((i) => `${i.path.join(".") || "input"}: ${i.message}`)
+                    .join("; "),
+            );
+            return;
+        }
         setPending(true);
         setError(null);
-        const result = await apiRequest("POST", `${orgPath()}/projects`, {
-            name: name(),
-            slug: slug(),
-        });
+        const result = await apiRequest("POST", `${orgPath()}/projects`, parsed.data);
         setPending(false);
         if (!result.ok) {
             setError(result.message);
