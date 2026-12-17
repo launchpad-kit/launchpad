@@ -5,23 +5,9 @@ import { TextField } from "@pureform/solid/text-field";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/solid-router";
 import { createSignal, Show } from "solid-js";
 import { authClient } from "../lib/auth-client";
-import { safeNext } from "../lib/safe-next";
+import { nextDestination, safeNext } from "../lib/safe-next";
 import { getFeaturesFn } from "../server/data";
 import { getCurrentUser } from "../server/session";
-
-function nextDestination(next?: string) {
-    if (!next) return { to: "/" as const };
-    const parsed = new URL(next, "http://launchpad.invalid");
-    const search: Record<string, string> = {};
-    for (const [key, value] of parsed.searchParams.entries()) {
-        search[key] = value;
-    }
-    return {
-        to: parsed.pathname,
-        ...(parsed.searchParams.size > 0 ? { search } : {}),
-        ...(parsed.hash ? { hash: parsed.hash.slice(1) } : {}),
-    };
-}
 
 export const Route = createFileRoute("/login")({
     validateSearch: (search: Record<string, unknown>): { next?: string } => {
