@@ -47,9 +47,9 @@
     },
     "packageManager": "bun@1.4.5",
     "catalog": {
-        "@hatsu-js/cli": "0.7.2",
-        "@hatsu-js/config": "0.7.2",
-        "@hatsu-js/presets": "0.7.2",
+        "@hatsu-js/cli": "0.8.0",
+        "@hatsu-js/config": "0.8.0",
+        "@hatsu-js/presets": "0.8.0",
         "@modelcontextprotocol/sdk": "1.32.2",
         "@types/bun": "1.4.5",
         "@types/node": "26.6.6",
