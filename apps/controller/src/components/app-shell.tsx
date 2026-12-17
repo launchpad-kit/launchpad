@@ -98,14 +98,23 @@ export function AppShell(props: {
         await navigate({ to: "/login" });
     }
 
-    function onNavSelect(value: string) {
+    function isOrdinaryClick(event: MouseEvent): boolean {
+        return (
+            !event.defaultPrevented &&
+            event.button === 0 &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.shiftKey &&
+            !event.altKey
+        );
+    }
+
+    function onNavClick(event: MouseEvent, value: string) {
+        if (!isOrdinaryClick(event)) return;
         const item = props.navItems.find((entry) => entry.value === value);
-        if (!item) return;
-        if (item.external) {
-            window.open(item.to, "_blank", "noopener,noreferrer");
-            return;
-        }
-        void navigate({ href: item.to });
+        if (!item || item.external) return;
+        event.preventDefault();
+        void navigate({ to: item.to });
     }
 
     const navigationEntries = () =>
@@ -115,6 +124,16 @@ export function AppShell(props: {
             href: item.to,
             icon: <MaterialSymbol name={item.icon as "home"} />,
         }));
+
+    const navItemSlotProps = {
+        item: ({ item }: { item: { value: string } }) => {
+            const entry = props.navItems.find((candidate) => candidate.value === item.value);
+            return {
+                onClick: (event: MouseEvent) => onNavClick(event, item.value),
+                ...(entry?.external ? { target: "_blank", rel: "noopener noreferrer" } : {}),
+            };
+        },
+    };
 
     return (
         <div class="lp-shell" data-size={sizeClass()}>
@@ -136,6 +155,7 @@ export function AppShell(props: {
                             href="/"
                             class="lp-brand-link"
                             onClick={(event) => {
+                                if (!isOrdinaryClick(event)) return;
                                 event.preventDefault();
                                 void navigate({ to: "/" });
                             }}
@@ -161,7 +181,7 @@ export function AppShell(props: {
                                             /^\/orgs\/[^/]+/,
                                             "",
                                         );
-                                        void navigate({ href: `/orgs/${nextOrgId}${sub}` });
+                                        void navigate({ to: `/orgs/${nextOrgId}${sub}` });
                                     }}
                                     items={(props.organizations ?? []).map((o) => ({
                                         value: o.id,
@@ -228,9 +248,7 @@ export function AppShell(props: {
                             aria-label="Primary navigation"
                             expanded={isExpandedRail()}
                             value={props.activeNav}
-                            onValueChange={(details) => {
-                                if (typeof details.value === "string") onNavSelect(details.value);
-                            }}
+                            slotProps={navItemSlotProps}
                             items={navigationEntries()}
                         />
                     </aside>
@@ -244,9 +262,7 @@ export function AppShell(props: {
                     <NavigationBar
                         aria-label="Primary navigation"
                         value={props.activeNav}
-                        onValueChange={(details) => {
-                            if (typeof details.value === "string") onNavSelect(details.value);
-                        }}
+                        slotProps={navItemSlotProps}
                         items={navigationEntries().slice(0, 5)}
                     />
                 </div>

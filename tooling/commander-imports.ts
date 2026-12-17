@@ -14,7 +14,15 @@ import ts from "@typescript/typescript6";
 import { SOURCE, scriptKind, syntaxProblems, walkSources } from "./ts-scan";
 
 export const ROOTS = ["apps", "packages", "tooling"];
-const SKIPPED = new Set(["node_modules", "dist", ".data", "build", ".output", ".turbo"]);
+const SKIPPED = new Set([
+    "node_modules",
+    "dist",
+    "dist-mock",
+    ".data",
+    "build",
+    ".output",
+    ".turbo",
+]);
 
 const isCommander = (text: string) => text === "commander" || text.startsWith("commander/");
 

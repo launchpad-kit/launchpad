@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { randomInt } from "./crypto";
 
 // Leaf helpers shared by previews and the hostname templates: no database, no framework, so a
 // module that needs only these does not load the services around them.

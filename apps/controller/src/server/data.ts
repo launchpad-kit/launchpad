@@ -71,7 +71,7 @@ export async function getOrganizationContextFn(orgIdInput: string) {
                 invitations: runtime.features.invitations,
                 deployments: runtime.deployments.settings.enabled,
                 aliases: runtime.aliases.enabled,
-                docs: process.env.LAUNCHPAD_API_DOCS !== "false",
+                docs: runtime.features.docs,
             },
             can: {
                 createProject: services.can(organization.role, "project:create"),
@@ -157,7 +157,6 @@ export async function getFeaturesFn() {
         const runtime = await getReadyRuntime();
         return {
             ...runtime.features,
-            docs: process.env.LAUNCHPAD_API_DOCS !== "false",
         };
     });
 }

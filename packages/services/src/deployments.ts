@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUuid as randomUUID } from "./crypto";
 import { createDeploymentSchema, parseDuration } from "@launchpad-kit/contracts";
 import type { Database } from "@launchpad-kit/database";
 import { type Kysely, sql } from "kysely";

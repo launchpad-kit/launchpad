@@ -1,9 +1,28 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { type Kysely, sql } from "kysely";
-import type { Database } from "./index";
+import type { Database } from "./schema";
 
 type Db = Kysely<Database>;
 const LOCK = "launchpad:deployment-recovery";
+
+function delayWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+    if (!signal) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+    if (signal.aborted) {
+        return Promise.reject(signal.reason);
+    }
+    return new Promise((resolve, reject) => {
+        const onAbort = () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+        };
+        const timer = setTimeout(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+        }, ms);
+        signal.addEventListener("abort", onAbort, { once: true });
+    });
+}
 
 export async function lockDeploymentRecovery(db: Db, exclusive: boolean) {
     if (exclusive)
@@ -30,7 +49,7 @@ export async function withDeploymentRecoveryMaintenance<T>(
                 );
                 if (locked.rows[0]!.acquired) break;
                 // Use the caller's abort reason, including TimeoutError, consistently.
-                await delay(25, undefined, { signal }).catch((error: unknown) => {
+                await delayWithSignal(25, signal).catch((error: unknown) => {
                     signal.throwIfAborted();
                     throw error;
                 });

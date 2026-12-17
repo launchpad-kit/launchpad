@@ -368,3 +368,57 @@ html.dark .lp-banner-warn {
 html.dark .lp-events-log {
     background-color: var(--pf-colors-surface-container-low, #1a1d24);
 }
+
+.lp-mock-banner {
+    background-color: var(--pf-colors-tertiary-container, #fde68a);
+    color: var(--pf-colors-on-tertiary-container, #271900);
+    border-bottom: 1px solid var(--pf-colors-outline-variant, #c4c6d0);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+}
+
+.lp-mock-banner-inner {
+    max-width: 90rem;
+    margin: 0 auto;
+    padding: 0.5rem 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+
+.lp-mock-banner-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.lp-mock-badge {
+    display: inline-block;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    background-color: var(--pf-colors-tertiary, #7c5800);
+    color: var(--pf-colors-on-tertiary, #ffffff);
+}
+
+.lp-mock-creds {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 1rem;
+}
+
+.lp-mock-cred code {
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.25rem;
+    background-color: rgba(0, 0, 0, 0.08);
+}
+
+html.dark .lp-mock-cred code {
+    background-color: rgba(255, 255, 255, 0.12);
+}

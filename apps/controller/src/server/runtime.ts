@@ -52,7 +52,8 @@ function compose() {
     void sweepStaleUploads(dataDir).catch((error) =>
         console.error("Could not sweep stale uploads", error),
     );
-    const features = { emailRecovery: mailer !== null, invitations: invitations.enabled };
+    const docs = process.env.LAUNCHPAD_API_DOCS !== "false";
+    const features = { emailRecovery: mailer !== null, invitations: invitations.enabled, docs };
     const api = createApi({
         auth,
         db,
@@ -62,7 +63,7 @@ function compose() {
         deployments,
         aliases,
         // Serves the OpenAPI document and Scalar reference; set to "false" to remove them.
-        docs: process.env.LAUNCHPAD_API_DOCS !== "false",
+        docs,
         readiness: () => getSchemaGate().check({ includeDataDirectory: true }),
         onSchemaError: () => getSchemaGate().invalidate(),
         heartbeat: parseHeartbeatConfig(process.env, "controller"),

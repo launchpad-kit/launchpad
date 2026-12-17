@@ -5,6 +5,7 @@
 .dev-infra/
 node_modules/
 dist/
+dist-mock/
 .output/
 .release-dry-run/
 .release-dry-run.lock/

@@ -22,7 +22,15 @@ export interface Project {
 }
 
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
-const SKIP_DIRS = new Set(["node_modules", "dist", ".output", ".tanstack", "coverage", ".omni"]);
+const SKIP_DIRS = new Set([
+    "node_modules",
+    "dist",
+    "dist-mock",
+    ".output",
+    ".tanstack",
+    "coverage",
+    ".omni",
+]);
 const BUILTINS = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 const IMPORT = /(?<![\w$])(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["']([^"']+)["']/g;
 
