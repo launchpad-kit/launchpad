@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.7] - 2026-12-17
+
+#### Features
+- (**cli**) support workerd, container, and multi-unit deployments in app deploy (#173) - (1580dd2) - Clarence Delmacio Manuel
+
 ## [v0.1.0-rc.6] - 2026-12-16
 
 ## [v0.1.0-rc.5] - 2026-12-16
