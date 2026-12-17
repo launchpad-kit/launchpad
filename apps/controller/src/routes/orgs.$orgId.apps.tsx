@@ -24,7 +24,7 @@ import { TextArea } from "@pureform/solid/text-area";
 import { TextField } from "@pureform/solid/text-field";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
 import type { z } from "zod";
 import { css } from "../../styled-system/css";
 import { flex, grid, hstack, vstack } from "../../styled-system/patterns";
@@ -92,7 +92,7 @@ function OrganizationApps() {
     const canShutdown = () => canPerform(role(), "app:shutdown");
     const canReconcile = () => canPerform(role(), "app:request-reconciliation");
 
-    const [fresh, setFresh] = createSignal(view().keySessionFresh);
+    const [fresh, setFresh] = createSignal(untrack(() => view().keySessionFresh));
     createEffect(
         () => ({ isFresh: view().keySessionFresh, ms: view().keySessionFreshForMs }),
         ({ isFresh, ms }) => {
@@ -104,7 +104,7 @@ function OrganizationApps() {
         },
     );
 
-    const [selectedAppId, setSelectedAppId] = createSignal(view().apps[0]?.id ?? "");
+    const [selectedAppId, setSelectedAppId] = createSignal(untrack(() => view().apps[0]?.id ?? ""));
     const [projectFilter, setProjectFilter] = createSignal("__all__");
     const [activeTab, setActiveTab] = createSignal("deployments");
 
@@ -118,7 +118,9 @@ function OrganizationApps() {
     const [selectedAliasId, setSelectedAliasId] = createSignal("");
     const [promoteTargetId, setPromoteTargetId] = createSignal("");
 
-    const [newAppProjectId, setNewAppProjectId] = createSignal(view().projects[0]?.id ?? "");
+    const [newAppProjectId, setNewAppProjectId] = createSignal(
+        untrack(() => view().projects[0]?.id ?? ""),
+    );
     const [newAppSlug, setNewAppSlug] = createSignal("");
     const [archiveFile, setArchiveFile] = createSignal<File | null>(null);
     const [uploadedArtifact, setUploadedArtifact] = createSignal<{
@@ -196,14 +198,14 @@ function OrganizationApps() {
     }
 
     // Load selected deployment's events
-    async function loadEvents(deploymentId: string, afterSeq?: string) {
+    async function loadEvents(deploymentId: string, afterSeq?: string, orgBase = base()) {
         if (!deploymentId) return;
         const reqId = ++eventsRequestId;
         setEventsLoading(true);
         const query = afterSeq ? `?after=${encodeURIComponent(afterSeq)}&limit=100` : "?limit=100";
         const res = await apiCall<DeploymentEvent[]>(
             "GET",
-            `${base()}/deployments/${encodeURIComponent(deploymentId)}/events${query}`,
+            `${orgBase}/deployments/${encodeURIComponent(deploymentId)}/events${query}`,
         );
         if (reqId !== eventsRequestId || selectedDeploymentId() !== deploymentId) return;
         setEventsLoading(false);
@@ -221,13 +223,13 @@ function OrganizationApps() {
     }
 
     createEffect(
-        () => selectedDeploymentId(),
-        (depId) => {
+        () => ({ depId: selectedDeploymentId(), orgBase: base() }),
+        ({ depId, orgBase }) => {
             eventsRequestId++;
             setEventsData(null);
             setEventsLoading(false);
             if (!depId) return;
-            void loadEvents(depId);
+            void loadEvents(depId, undefined, orgBase);
             return () => {
                 eventsRequestId++;
             };

@@ -114,12 +114,12 @@ function OrganizationMembers() {
                                 <Table.Body>
                                     <For each={view().members}>
                                         {(m, idx) => {
-                                            const isSelf = m.userId === view().you;
+                                            const isSelf = () => m.userId === view().you;
                                             const removable = () =>
                                                 canRemoveMemberUi({
                                                     actorRole: view().organization.role,
                                                     targetRole: m.role,
-                                                    isSelf,
+                                                    isSelf: isSelf(),
                                                     ownerCount: ownerCount(),
                                                 });
                                             return (
@@ -150,22 +150,23 @@ function OrganizationMembers() {
                                                                 items={[
                                                                     {
                                                                         value: "remove",
-                                                                        label: isSelf
+                                                                        label: isSelf()
                                                                             ? "Leave organization"
                                                                             : "Remove member",
-                                                                        icon: isSelf
+                                                                        icon: isSelf()
                                                                             ? "logout"
                                                                             : "person_remove",
                                                                         tone: "error",
-                                                                        onSelect: () =>
+                                                                        onSelect: () => {
+                                                                            const self = isSelf();
                                                                             setConfirmAction({
-                                                                                headline: isSelf
+                                                                                headline: self
                                                                                     ? "Leave organization?"
                                                                                     : `Remove ${m.name}?`,
-                                                                                body: isSelf
+                                                                                body: self
                                                                                     ? `You will lose access to ${view().organization.name} and any API keys you created here will be disabled.`
                                                                                     : `Remove ${m.email} (${m.role}) from ${view().organization.name}? Any API keys they created will be disabled.`,
-                                                                                confirmLabel: isSelf
+                                                                                confirmLabel: self
                                                                                     ? "Leave"
                                                                                     : "Remove member",
                                                                                 onConfirm:
@@ -180,12 +181,13 @@ function OrganizationMembers() {
                                                                                                     `${orgPath()}/members/${m.userId}`,
                                                                                                 ),
                                                                                             setMemberError,
-                                                                                            isSelf
+                                                                                            self
                                                                                                 ? "Left organization"
                                                                                                 : `Removed ${m.email}`,
                                                                                         );
                                                                                     },
-                                                                            }),
+                                                                            });
+                                                                        },
                                                                     },
                                                                 ]}
                                                             />

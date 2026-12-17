@@ -10,7 +10,7 @@ import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { css } from "../../styled-system/css";
 import { flex, hstack, vstack } from "../../styled-system/patterns";
 import {
@@ -102,13 +102,13 @@ function ApiKeysPanel(props: {
 }) {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
-    const initialInterrupted = interruptedAttempts.get(props.organizationId) ?? null;
+    const initialInterrupted = interruptedAttempts.get(untrack(() => props.organizationId)) ?? null;
     const keysQuery = useQuery(() => ({
         ...apiKeysQueryOptions(props.organizationId),
         initialData: props.initialKeys,
     }));
     const keys = () => keysQuery.data;
-    const [fresh, setFresh] = createSignal(props.initialFresh);
+    const [fresh, setFresh] = createSignal(untrack(() => props.initialFresh));
     const [revealed, setRevealed] = createSignal<RevealedKey | null>(null);
     const [uncertain, setUncertain] = createSignal<KeyAttempt | null>(initialInterrupted);
     const [restoreRefresh, setRestoreRefresh] = createSignal(initialInterrupted !== null);
@@ -131,9 +131,9 @@ function ApiKeysPanel(props: {
     let secretInput: HTMLInputElement | undefined;
 
     createEffect(
-        () => props.initialKeys,
-        (nextKeys) => {
-            queryClient.setQueryData(apiKeysQueryOptions(props.organizationId).queryKey, nextKeys);
+        () => ({ organizationId: props.organizationId, nextKeys: props.initialKeys }),
+        ({ organizationId, nextKeys }) => {
+            queryClient.setQueryData(apiKeysQueryOptions(organizationId).queryKey, nextKeys);
         },
     );
 
@@ -158,7 +158,10 @@ function ApiKeysPanel(props: {
             if (secretInput) secretInput.value = "";
             setRevealed(null);
             if (abandoned) {
-                interruptedAttempts.set(props.organizationId, abandoned);
+                interruptedAttempts.set(
+                    untrack(() => props.organizationId),
+                    abandoned,
+                );
                 setUncertain(abandoned);
                 setReviewReady(false);
             }
@@ -174,7 +177,10 @@ function ApiKeysPanel(props: {
         return () => {
             const abandoned = shownAttempt ?? activeAttempt;
             if (abandoned) {
-                interruptedAttempts.set(props.organizationId, abandoned);
+                interruptedAttempts.set(
+                    untrack(() => props.organizationId),
+                    abandoned,
+                );
             }
             epoch++;
             activeRequest?.abort();
