@@ -9,7 +9,6 @@ export {
     migrationStatus,
     type MigrationStatus,
 } from "./migrate";
-export { migrateWithStaticMigrations, STATIC_MIGRATIONS } from "./static-migrations";
 export { classifyDatabaseError, SchemaMismatchError, type DatabaseErrorKind } from "./errors";
 
 // Explicit construction only; importing this package never opens a connection.
