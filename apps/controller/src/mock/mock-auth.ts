@@ -119,8 +119,8 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
                 u."image" as "image",
                 u."createdAt" as "userCreatedAt",
                 u."updatedAt" as "userUpdatedAt"
-            from "session" s
-            inner join "user" u on u."id" = s."userId"
+            from public.session s
+            inner join public."user" u on u."id" = s."userId"
             where s."token" = ${token} and s."expiresAt" > now()
             limit 1
         `.execute(db);
@@ -226,7 +226,7 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
         if (request.method === "POST" && pathname === "/api/auth/sign-out") {
             const token = parseSessionCookie(request.headers.get("cookie")) ?? activeToken;
             if (token) {
-                await sql`delete from "session" where "token" = ${token}`.execute(db);
+                await sql`delete from public.session where "token" = ${token}`.execute(db);
             }
             activeToken = null;
             return Response.json(
@@ -284,7 +284,7 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
                 .where("id", "=", account.id)
                 .execute();
             if (body?.revokeOtherSessions && token) {
-                await sql`delete from "session" where "userId" = ${session.user.id} and "token" <> ${token}`.execute(
+                await sql`delete from public.session where "userId" = ${session.user.id} and "token" <> ${token}`.execute(
                     db,
                 );
             }
