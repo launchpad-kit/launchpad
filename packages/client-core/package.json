@@ -1,6 +1,6 @@
 {
     "name": "@launchpad-kit/client-core",
-    "version": "0.1.0-rc.7",
+    "version": "0.1.0-rc.8",
     "private": true,
     "description": "Profiles, credentials and workflows shared by the CLI and MCP server",
     "homepage": "https://github.com/launchpad-kit/launchpad#readme",

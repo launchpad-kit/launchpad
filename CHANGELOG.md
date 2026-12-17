@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.8] - 2026-12-17
+
+#### Features
+- (**workerd-host**) add self-hosted workerd runtime host app and OCI image (#175) - (73d8a01) - Clarence Delmacio Manuel
+
 ## [v0.1.0-rc.7] - 2026-12-17
 
 #### Features
