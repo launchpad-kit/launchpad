@@ -105,14 +105,13 @@ export function AppShell(props: {
             window.open(item.to, "_blank", "noopener,noreferrer");
             return;
         }
-        void navigate({ href: item.to });
+        void navigate({ to: item.to });
     }
 
     const navigationEntries = () =>
         props.navItems.map((item) => ({
             value: item.value,
             label: item.label,
-            href: item.to,
             icon: <MaterialSymbol name={item.icon as "home"} />,
         }));
 
@@ -161,7 +160,7 @@ export function AppShell(props: {
                                             /^\/orgs\/[^/]+/,
                                             "",
                                         );
-                                        void navigate({ href: `/orgs/${nextOrgId}${sub}` });
+                                        void navigate({ to: `/orgs/${nextOrgId}${sub}` });
                                     }}
                                     items={(props.organizations ?? []).map((o) => ({
                                         value: o.id,

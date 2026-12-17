@@ -16,7 +16,7 @@ export const Route = createFileRoute("/login")({
     },
     beforeLoad: async ({ search }) => {
         if (await getCurrentUser()) {
-            throw redirect({ href: search.next ?? "/" });
+            throw redirect({ to: search.next ?? "/" });
         }
     },
     loader: () => getFeaturesFn(),
@@ -56,7 +56,7 @@ function Login() {
             );
             return;
         }
-        await navigate({ href: search().next ?? "/" });
+        await navigate({ to: search().next ?? "/" });
     }
 
     return (
