@@ -79,8 +79,14 @@ class PGliteDriver implements Driver {
         await connection.executeQuery(CompiledQuery.raw(sql));
     }
 
-    async commitTransaction(connection: DatabaseConnection): Promise<void> {
-        await connection.executeQuery(CompiledQuery.raw("commit"));
+    async commitTransaction(_connection: DatabaseConnection): Promise<void> {
+        const results = await this.client.exec("commit");
+        const command = results.at(-1)?.command;
+        if (command === "ROLLBACK") {
+            throw new Error(
+                "Transaction was aborted before commit and was rolled back by PostgreSQL.",
+            );
+        }
     }
 
     async rollbackTransaction(connection: DatabaseConnection): Promise<void> {

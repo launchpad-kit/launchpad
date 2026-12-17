@@ -53,9 +53,12 @@ function mockBrowserAliasesPlugin(): Plugin {
 }
 
 function mockHtmlEntryPlugin(): Plugin {
-    const outDir = path.resolve(import.meta.dirname, "dist-mock");
+    let outDir = path.resolve(import.meta.dirname, "dist-mock");
     return {
         name: "launchpad-mock-html-entry",
+        configResolved(config) {
+            outDir = path.resolve(config.root, config.build.outDir);
+        },
         configureServer(server) {
             server.middlewares.use((req, _res, next) => {
                 const pathname = req.url?.split("?", 1)[0];

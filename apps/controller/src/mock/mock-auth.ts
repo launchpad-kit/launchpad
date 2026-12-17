@@ -170,11 +170,17 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
 
         if (request.method === "POST" && pathname === "/api/auth/sign-in/email") {
             const body = (await request.json().catch(() => null)) as {
-                email?: string;
-                password?: string;
+                email?: unknown;
+                password?: unknown;
             } | null;
-            const email = body?.email?.trim().toLowerCase() ?? "";
-            const password = body?.password ?? "";
+            if (typeof body?.email !== "string" || typeof body?.password !== "string") {
+                return Response.json(
+                    { code: "INVALID_INPUT", message: "Email and password must be strings." },
+                    { status: 400 },
+                );
+            }
+            const email = body.email.trim().toLowerCase();
+            const password = body.password;
             const user = await db
                 .selectFrom("user")
                 .selectAll()
@@ -250,12 +256,24 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
                 );
             }
             const body = (await request.json().catch(() => null)) as {
-                currentPassword?: string;
-                newPassword?: string;
-                revokeOtherSessions?: boolean;
+                currentPassword?: unknown;
+                newPassword?: unknown;
+                revokeOtherSessions?: unknown;
             } | null;
-            const currentPassword = body?.currentPassword ?? "";
-            const newPassword = body?.newPassword ?? "";
+            if (
+                typeof body?.currentPassword !== "string" ||
+                typeof body?.newPassword !== "string"
+            ) {
+                return Response.json(
+                    {
+                        code: "INVALID_INPUT",
+                        message: "Current password and new password must be strings.",
+                    },
+                    { status: 400 },
+                );
+            }
+            const currentPassword = body.currentPassword;
+            const newPassword = body.newPassword;
             if (newPassword.length < 12) {
                 return Response.json(
                     {

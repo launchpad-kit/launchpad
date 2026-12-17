@@ -1,17 +1,124 @@
 import { CLIENT_IP_HEADER } from "@launchpad-kit/auth";
+import { DEFAULT_ARTIFACT_LIMITS } from "@launchpad-kit/services";
+import { framingResponse } from "../server/body-framing";
 import { SESSION_COOKIE_NAME } from "./mock-auth";
 import { getReadyRuntime, type MockRuntime } from "./runtime.mock";
 
 let installed = false;
 
+const MAX_MOCK_BODY_BYTES = DEFAULT_ARTIFACT_LIMITS.maxUploadBytes;
+const textEncoder = new TextEncoder();
+
+function abortError(signal: AbortSignal): unknown {
+    return signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
+
+function throwIfAborted(signal?: AbortSignal | null): void {
+    if (signal?.aborted) {
+        throw abortError(signal);
+    }
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) {
+        return Promise.reject(abortError(signal));
+    }
+    return new Promise<T>((resolve, reject) => {
+        const onAbort = () => reject(abortError(signal));
+        signal.addEventListener("abort", onAbort, { once: true });
+        promise.then(
+            (value) => {
+                signal.removeEventListener("abort", onAbort);
+                resolve(value);
+            },
+            (error) => {
+                signal.removeEventListener("abort", onAbort);
+                reject(error);
+            },
+        );
+    });
+}
+
+function knownBodyByteLength(body: BodyInit | null | undefined): number | null {
+    if (body == null) return 0;
+    if (typeof body === "string") return textEncoder.encode(body).byteLength;
+    if (body instanceof Blob) return body.size;
+    if (body instanceof ArrayBuffer) return body.byteLength;
+    if (ArrayBuffer.isView(body)) return body.byteLength;
+    if (body instanceof URLSearchParams) return textEncoder.encode(body.toString()).byteLength;
+    return null;
+}
+
+async function readBoundedBody(
+    stream: ReadableStream<Uint8Array>,
+    limit: number,
+    signal?: AbortSignal | null,
+): Promise<ArrayBuffer | null> {
+    const reader = stream.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        for (;;) {
+            throwIfAborted(signal);
+            const result = await raceWithAbort(reader.read(), signal);
+            if (result.done) break;
+            total += result.value.byteLength;
+            if (total > limit) {
+                void reader.cancel().catch(() => {});
+                return null;
+            }
+            chunks.push(result.value);
+        }
+    } catch (error) {
+        void reader.cancel().catch(() => {});
+        throw error;
+    } finally {
+        reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return merged.buffer;
+}
+
+// Browsers strip forbidden request headers (`cookie`, `origin`, `content-length`) when
+// constructing a `Request`. Attaching the unguarded `Headers` object (and preserving it
+// across `clone()`) lets the in-process API receive the same metadata a real server sees.
+function attachMockHeaders(request: Request, headers: Headers): Request {
+    Object.defineProperty(request, "headers", {
+        value: headers,
+        enumerable: true,
+        configurable: true,
+    });
+    const nativeClone = request.clone.bind(request);
+    Object.defineProperty(request, "clone", {
+        value: () => attachMockHeaders(nativeClone(), new Headers(headers)),
+        configurable: true,
+    });
+    return request;
+}
+
 export async function dispatchMockRequest(
     runtime: MockRuntime,
-    url: string,
+    input: RequestInfo | URL,
     init?: RequestInit,
 ): Promise<Response> {
-    const request = new Request(url, init);
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    throwIfAborted(signal);
+
+    const request = new Request(input, init);
     const headers = new Headers(request.headers);
-    const origin = new URL(url).origin;
+    if (init?.headers) {
+        const initHeaders = new Headers(init.headers);
+        initHeaders.forEach((value, key) => {
+            headers.set(key, value);
+        });
+    }
+    const origin = new URL(request.url).origin;
     headers.set(CLIENT_IP_HEADER, "127.0.0.1");
     if (!headers.has("origin")) {
         headers.set("origin", origin);
@@ -24,18 +131,39 @@ export async function dispatchMockRequest(
     const method = request.method.toUpperCase();
     let body: ArrayBuffer | undefined;
     if (method !== "GET" && method !== "HEAD" && request.body !== null) {
-        body = await request.arrayBuffer();
+        const declaredHeader = headers.get("content-length");
+        if (declaredHeader !== null && /^\d+$/.test(declaredHeader)) {
+            if (Number(declaredHeader) > MAX_MOCK_BODY_BYTES) {
+                void request.body.cancel().catch(() => {});
+                return framingResponse({ status: 413, title: "Payload Too Large" });
+            }
+        }
+        const knownSize = knownBodyByteLength(init?.body);
+        if (knownSize !== null && knownSize > MAX_MOCK_BODY_BYTES) {
+            void request.body.cancel().catch(() => {});
+            return framingResponse({ status: 413, title: "Payload Too Large" });
+        }
+        const buffered = await readBoundedBody(request.body, MAX_MOCK_BODY_BYTES, signal);
+        if (buffered === null) {
+            return framingResponse({ status: 413, title: "Payload Too Large" });
+        }
+        body = buffered;
         if (!headers.has("content-length")) {
             headers.set("content-length", String(body.byteLength));
         }
     }
 
-    const forwarded = new Request(url, {
-        method,
+    throwIfAborted(signal);
+    const forwarded = attachMockHeaders(
+        new Request(request.url, {
+            method,
+            headers,
+            body,
+            signal,
+        }),
         headers,
-        body,
-    });
-    return runtime.api.fetch(forwarded);
+    );
+    return raceWithAbort(Promise.resolve(runtime.api.fetch(forwarded)), signal);
 }
 
 export function installMockFetch() {
@@ -53,8 +181,12 @@ export function installMockFetch() {
             return nativeFetch(input, init);
         }
 
-        const runtime = await getReadyRuntime();
-        return dispatchMockRequest(runtime, parsed.toString(), init);
+        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        throwIfAborted(signal);
+        const runtime = await raceWithAbort(getReadyRuntime(), signal);
+        throwIfAborted(signal);
+        const normalizedInput = input instanceof Request ? input : parsed.toString();
+        return dispatchMockRequest(runtime, normalizedInput, init);
     };
     window.fetch = Object.assign(mockedFetch, {
         preconnect: nativeFetch.preconnect?.bind(window.fetch) ?? (() => {}),

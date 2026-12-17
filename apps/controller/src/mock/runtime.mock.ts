@@ -8,10 +8,10 @@ import {
     type AppDeps,
     type InvitationDeps,
 } from "@launchpad-kit/services";
-import { Kysely } from "kysely";
+import { Kysely, sql } from "kysely";
 import { createApi } from "../server/api";
 import { createMockAuth, type MockAuthController } from "./mock-auth";
-import { seedMockDatabase } from "./mock-seed";
+import { DEMO_WORKER_NAMES, seedMockDatabase } from "./mock-seed";
 import { PGliteDialect } from "./pglite-dialect";
 
 export interface MockRuntime {
@@ -20,7 +20,7 @@ export interface MockRuntime {
     authController: MockAuthController;
     api: ReturnType<typeof createApi>;
     invitations: InvitationDeps;
-    features: { emailRecovery: boolean; invitations: boolean };
+    features: { emailRecovery: boolean; invitations: boolean; docs: boolean };
     artifacts: { dataDir: string; limits: Record<string, never> };
     deployments: AppDeps;
     aliases: AliasSettings;
@@ -34,66 +34,92 @@ const MOCK_ROUTING_ENV = {
     LAUNCHPAD_BASE_URL: "https://launchpad.mock.local",
 };
 
+const HEARTBEAT_REFRESH_MS = 15_000;
+
 export async function createMockRuntime(options?: { dataDir?: string }): Promise<MockRuntime> {
     const pg = new PGlite();
     const db = new Kysely<Database>({ dialect: new PGliteDialect(pg) });
-    await migrateWithStaticMigrations(db);
 
-    const origin =
-        typeof window !== "undefined" ? window.location.origin : "http://mock.launchpad.local";
-    const dataDir = options?.dataDir ?? "/mock-data";
-    const authController = createMockAuth(db);
-    const invitations: InvitationDeps = {
-        enabled: true,
-        mailer: {
-            async send() {
-                // Mock mode records invitations in PGlite without sending real mail.
+    try {
+        await migrateWithStaticMigrations(db);
+
+        const origin =
+            typeof window !== "undefined" ? window.location.origin : "http://mock.launchpad.local";
+        const dataDir = options?.dataDir ?? "/mock-data";
+        const authController = createMockAuth(db);
+        const invitations: InvitationDeps = {
+            enabled: false,
+            mailer: null,
+            baseUrl: origin,
+            publicSignup: false,
+            hashPassword: authController.hashPassword,
+        };
+        const deployments: AppDeps = {
+            dataDir,
+            settings: parseDeploymentConfig(MOCK_ROUTING_ENV),
+        };
+        const aliases = parseAliasConfig(MOCK_ROUTING_ENV);
+        const artifacts = { dataDir, limits: {} };
+        const features = { emailRecovery: false, invitations: false, docs: false };
+
+        await seedMockDatabase(db, authController, { deployments, aliases });
+
+        const api = createApi({
+            auth: authController.auth,
+            db,
+            origin,
+            invitations,
+            artifacts,
+            deployments,
+            aliases,
+            docs: features.docs,
+            readiness: async () => ({ kind: "ok" }),
+            heartbeat: DEFAULT_HEARTBEAT,
+        });
+
+        let destroyed = false;
+        const heartbeatTimer = setInterval(() => {
+            if (destroyed) return;
+            void db
+                .updateTable("worker_heartbeat")
+                .set({ seen_at: sql<Date>`now()` })
+                .where("name", "in", [...DEMO_WORKER_NAMES])
+                .execute()
+                .catch(() => {});
+        }, HEARTBEAT_REFRESH_MS);
+        if (typeof heartbeatTimer === "object" && "unref" in heartbeatTimer) {
+            heartbeatTimer.unref();
+        }
+
+        return {
+            db,
+            auth: authController.auth,
+            authController,
+            api,
+            invitations,
+            features,
+            artifacts,
+            deployments,
+            aliases,
+            destroy: async () => {
+                destroyed = true;
+                clearInterval(heartbeatTimer);
+                await db.destroy();
             },
-        },
-        baseUrl: origin,
-        publicSignup: false,
-        hashPassword: authController.hashPassword,
-    };
-    const deployments: AppDeps = {
-        dataDir,
-        settings: parseDeploymentConfig(MOCK_ROUTING_ENV),
-    };
-    const aliases = parseAliasConfig(MOCK_ROUTING_ENV);
-    const artifacts = { dataDir, limits: {} };
-
-    await seedMockDatabase(db, authController, { deployments, aliases, invitations });
-
-    const api = createApi({
-        auth: authController.auth,
-        db,
-        origin,
-        invitations,
-        artifacts,
-        deployments,
-        aliases,
-        docs: false,
-        readiness: async () => ({ kind: "ok" }),
-        heartbeat: DEFAULT_HEARTBEAT,
-    });
-
-    return {
-        db,
-        auth: authController.auth,
-        authController,
-        api,
-        invitations,
-        features: { emailRecovery: true, invitations: true },
-        artifacts,
-        deployments,
-        aliases,
-        destroy: () => db.destroy(),
-    };
+        };
+    } catch (error) {
+        await db.destroy().catch(() => {});
+        throw error;
+    }
 }
 
 let sharedRuntimePromise: Promise<MockRuntime> | undefined;
 
 export function getReadyRuntime(): Promise<MockRuntime> {
-    sharedRuntimePromise ??= createMockRuntime();
+    sharedRuntimePromise ??= createMockRuntime().catch((error) => {
+        sharedRuntimePromise = undefined;
+        throw error;
+    });
     return sharedRuntimePromise;
 }
 

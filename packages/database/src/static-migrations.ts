@@ -1,7 +1,12 @@
 import type { Kysely } from "kysely";
 import { Migrator, type Migration } from "kysely/migration";
 
-const migrationModules = import.meta.glob<Migration>("./migrations/*.ts", { eager: true });
+const migrationModules = import.meta.glob<Migration>(
+    ["./migrations/*.ts", "!./migrations/*.d.ts"],
+    {
+        eager: true,
+    },
+);
 
 // Statically discovered migrations for runtimes without filesystem access (such as browser PGlite).
 // `static-migrations.spec.ts` verifies this registry stays in lockstep with `src/migrations/`.

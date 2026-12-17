@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MOCK_ACCOUNTS } from "../lib/mock-accounts";
 import { dispatchMockRequest } from "./fetch";
@@ -17,6 +18,9 @@ describe("PGlite mock runtime", () => {
 
     afterAll(async () => {
         await runtime?.destroy();
+    });
+
+    afterAll(() => {
         if (dataDir) {
             rmSync(dataDir, { recursive: true, force: true });
         }
@@ -116,5 +120,77 @@ describe("PGlite mock runtime", () => {
             headers: { authorization: `Bearer ${keyBody.secret}` },
         });
         expect(keyInfo.status).toBe(200);
+    });
+
+    it("preserves Cookie, Origin, and Content-Length when Request strips forbidden headers", async () => {
+        const OriginalRequest = globalThis.Request;
+        const FORBIDDEN = new Set(["cookie", "origin", "content-length"]);
+        class BrowserGuardedRequest extends OriginalRequest {
+            constructor(input: RequestInfo | URL, init?: RequestInit) {
+                const sanitized = new Headers(
+                    init?.headers ?? (input instanceof OriginalRequest ? input.headers : undefined),
+                );
+                for (const name of FORBIDDEN) {
+                    sanitized.delete(name);
+                }
+                super(input, { ...init, headers: sanitized });
+            }
+        }
+        globalThis.Request = BrowserGuardedRequest as typeof globalThis.Request;
+        try {
+            const me = await callApi("/api/v1/me");
+            expect(me.status).toBe(200);
+
+            const operator = MOCK_ACCOUNTS[0]!;
+            const signIn = await callApi("/api/auth/sign-in/email", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ email: operator.email, password: operator.password }),
+            });
+            expect(signIn.status).toBe(200);
+        } finally {
+            globalThis.Request = OriginalRequest;
+        }
+    });
+
+    it("forwards Request objects, honors AbortSignal, validates auth payloads, and paginates cursors", async () => {
+        // Paginated query exercises browser-safe base64url cursor encoding/decoding.
+        const page = await callApi("/api/v1/organizations?limit=1");
+        expect(page.status).toBe(200);
+        expect(page.headers.get("link")).toContain("cursor=");
+
+        // Non-string auth payload returns 400 rather than throwing or coercing.
+        const badSignIn = await callApi("/api/auth/sign-in/email", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email: 12345, password: 67890 }),
+        });
+        expect(badSignIn.status).toBe(400);
+
+        // Pre-aborted signal rejects before dispatching.
+        const controller = new AbortController();
+        controller.abort(new DOMException("Cancelled", "AbortError"));
+        await expect(callApi("/api/v1/me", { signal: controller.signal })).rejects.toThrow(
+            "Cancelled",
+        );
+
+        // Passing a Request object preserves method without separate init.
+        const signOutReq = new Request("http://mock.launchpad.local/api/auth/sign-out", {
+            method: "POST",
+        });
+        const signOutRes = await dispatchMockRequest(runtime, signOutReq);
+        expect(signOutRes.status).toBe(200);
+    });
+
+    it("rejects commits when PostgreSQL rolls back an aborted transaction", async () => {
+        await expect(
+            runtime.db.transaction().execute(async (trx) => {
+                try {
+                    await sql`select 1 / 0`.execute(trx);
+                } catch {
+                    // Swallow statement error to verify commitTransaction rejects ROLLBACK.
+                }
+            }),
+        ).rejects.toThrow(/rolled back/i);
     });
 });

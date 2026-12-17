@@ -4,16 +4,16 @@ import {
     createAlias,
     createApiKey,
     createApp,
-    createInvitation,
     createOrganization,
     createProject,
     type AliasSettings,
     type AppDeps,
-    type InvitationDeps,
 } from "@launchpad-kit/services";
 import type { Kysely } from "kysely";
 import { MOCK_ACCOUNTS } from "../lib/mock-accounts";
 import type { MockAuthController } from "./mock-auth";
+
+export const DEMO_WORKER_NAMES = ["worker-eu-west-1", "worker-us-east-1"] as const;
 
 export async function seedMockDatabase(
     db: Kysely<Database>,
@@ -21,7 +21,6 @@ export async function seedMockDatabase(
     deps: {
         deployments: AppDeps;
         aliases: AliasSettings;
-        invitations: InvitationDeps;
     },
 ) {
     const now = new Date();
@@ -653,13 +652,4 @@ export async function seedMockDatabase(
         .set({ revoked_at: hoursAgo(10) })
         .where("id", "=", revokedKey.id)
         .execute();
-
-    // 8. Seed one pending invitation via the real service.
-    await createInvitation(
-        db,
-        mayaPrincipal,
-        acme.id,
-        { email: "new.teammate@acme.example", role: "deployer" },
-        deps.invitations,
-    );
 }

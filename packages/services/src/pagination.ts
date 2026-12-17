@@ -68,6 +68,31 @@ interface Decoded {
     values: string[];
 }
 
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+
+function encodeBase64Url(input: string): string {
+    const bytes = utf8Encoder.encode(input);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]!);
+    }
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeBase64Url(input: string): string {
+    const padded = input
+        .replace(/-/g, "+")
+        .replace(/_/g, "/")
+        .padEnd(Math.ceil(input.length / 4) * 4, "=");
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return utf8Decoder.decode(bytes);
+}
+
 export function encodeCursor(spec: PageSpec, values: string[]): string {
     const payload = {
         v: CURSOR_VERSION,
@@ -76,7 +101,7 @@ export function encodeCursor(spec: PageSpec, values: string[]): string {
         k: values.slice(0, -1),
         id: values.at(-1),
     };
-    return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+    return encodeBase64Url(JSON.stringify(payload));
 }
 
 // Strict: size cap, exact keys, version, value shapes, and binding to this route and
@@ -87,7 +112,7 @@ export function decodeCursor(spec: PageSpec, cursor: string): Decoded {
     }
     let payload: unknown;
     try {
-        payload = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+        payload = JSON.parse(decodeBase64Url(cursor));
     } catch {
         throw invalidCursor();
     }
