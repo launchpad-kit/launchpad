@@ -312,11 +312,11 @@ Base images are pinned by tag **and** index digest; `check:compose` fails on an 
 `FROM`, a malformed digest, or an unpinned `postgres`. Digests were read with
 `docker buildx imagetools inspect <image>` (the manifest-list digest):
 
-| Image                 | Digest                                                                    | Used by                                    |
-| --------------------- | ------------------------------------------------------------------------- | ------------------------------------------ |
-| `oven/bun:1.4.4`      | `sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d` | build stages of controller, worker, router |
-| `oven/bun:1.4.4-slim` | `sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4` | runtime stages                             |
-| `postgres:17-alpine`  | `sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32` | `postgres` service (`POSTGRES_IMAGE`)      |
+| Image                 | Digest                                                                    | Used by                                                  |
+| --------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `oven/bun:1.4.5`      | `sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18` | build stages of controller, worker, router, workerd-host |
+| `oven/bun:1.4.5-slim` | `sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643` | runtime stages                                           |
+| `postgres:17-alpine`  | `sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32` | `postgres` service (`POSTGRES_IMAGE`)                    |
 
 To change a pin, change the tag and its digest together (the Dockerfile `ARG`s; overriding only
 `BUN_VERSION` makes the digest mismatch and the build fail closed), review the upstream diff,

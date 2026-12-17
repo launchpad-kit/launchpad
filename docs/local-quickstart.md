@@ -8,7 +8,7 @@ controller in Docker), follow [deploy a site on your machine](local-deploy.md) (
 worker and Dokku, which is root-equivalent on your machine); see
 [deployments](deployments.md) for the model.
 
-You need [Bun](https://bun.sh) 1.4.4, [Omni](https://github.com/omni-oss/omni), a checkout of
+You need [Bun](https://bun.sh) 1.4.5, [Omni](https://github.com/omni-oss/omni), a checkout of
 this repository, and a PostgreSQL 17 server you can reach. Run every command from the
 repository root unless a step says otherwise.
 

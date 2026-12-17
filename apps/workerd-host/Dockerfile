@@ -4,9 +4,9 @@
 # Self-hosted workerd runtime host: private control plane (8788) and isolate data plane (8787)
 # backed by SQLite registration state and Launchpad's BlobStore (local fs or S3/RustFS).
 # Base images and the official Cloudflare workerd binary are pinned by digest.
-ARG BUN_VERSION=1.4.4
-ARG BUN_DIGEST=sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
-ARG BUN_SLIM_DIGEST=sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4
+ARG BUN_VERSION=1.4.5
+ARG BUN_DIGEST=sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+ARG BUN_SLIM_DIGEST=sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
 ARG WORKERD_VERSION=v1.20261214.1
 ARG WORKERD_SHA256=065e22905f5a8ab872fdedf3386bc21a5ee0e301ffd84a83f53e9b422895983e
 
