@@ -73,7 +73,14 @@ type PendingConfirm = {
 
 export const Route = createFileRoute("/orgs/$orgId/apps")({
     remountDeps: ({ params }) => params.orgId,
-    loader: ({ params }) => getOrganizationViewFn(params.orgId),
+    loader: async ({ params, context }) => {
+        const data = await getOrganizationViewFn(params.orgId);
+        context.queryClient.setQueryData(
+            organizationAppsQueryOptions(data.organization.id).queryKey,
+            data.apps,
+        );
+        return data;
+    },
     component: OrganizationApps,
 });
 
@@ -145,14 +152,16 @@ function OrganizationApps() {
     const appDetailsQuery = useQuery(() => appDetailsQueryOptions(orgId(), selectedAppId()));
     const aliasOpsQuery = useQuery(() => aliasOperationsQueryOptions(orgId(), selectedAliasId()));
 
-    const apps = () => appsQuery.data;
+    const apps = () => (appsQuery.isSuccess ? appsQuery.data : view().apps);
     const readError = () =>
         appsQuery.error?.message ??
         appDetailsQuery.error?.message ??
         aliasOpsQuery.error?.message ??
         null;
     const isRefreshing = () =>
-        appsQuery.isFetching || appDetailsQuery.isFetching || aliasOpsQuery.isFetching;
+        appsQuery.fetchStatus === "fetching" ||
+        appDetailsQuery.fetchStatus === "fetching" ||
+        aliasOpsQuery.fetchStatus === "fetching";
 
     const archiveFiles = createMemo(() => {
         const file = archiveFile();
@@ -167,10 +176,12 @@ function OrganizationApps() {
     };
     const selectedApp = () => apps().find((a) => a.id === selectedAppId());
     const deployments = () => {
+        if (!appDetailsQuery.isSuccess) return [];
         const data = appDetailsQuery.data;
         return data && data.appId === selectedAppId() ? data.deployments : [];
     };
     const aliases = () => {
+        if (!appDetailsQuery.isSuccess) return [];
         const data = appDetailsQuery.data;
         return data && data.appId === selectedAppId() ? data.aliases : [];
     };
@@ -181,6 +192,7 @@ function OrganizationApps() {
     };
     const selectedAlias = () => aliases().find((a) => a.id === selectedAliasId());
     const aliasOperations = () => {
+        if (!aliasOpsQuery.isSuccess) return [];
         const data = aliasOpsQuery.data;
         return data && data.aliasId === selectedAliasId() ? data.operations : [];
     };

@@ -20,6 +20,7 @@ export function operatorStatusQueryOptions(initial?: OperatorStatus) {
             }
             return result.data;
         },
+        networkMode: "always",
         ...(initial ? { initialData: initial } : {}),
     });
 }
@@ -42,6 +43,7 @@ export function organizationAppsQueryOptions(orgId: string, initial?: App[]) {
             }
             return result.data;
         },
+        networkMode: "always",
         ...(initial ? { initialData: initial } : {}),
     });
 }
@@ -76,6 +78,7 @@ export function appDetailsQueryOptions(orgId: string, appId: string) {
             };
         },
         enabled: Boolean(appId),
+        networkMode: "always",
         placeholderData: {
             appId,
             deployments: [] as Deployment[],
@@ -103,6 +106,7 @@ export function aliasOperationsQueryOptions(orgId: string, aliasId: string) {
             };
         },
         enabled: Boolean(aliasId),
+        networkMode: "always",
         placeholderData: {
             aliasId,
             operations: [] as Operation[],
@@ -114,5 +118,6 @@ export function apiKeysQueryOptions(orgId: string) {
     return queryOptions({
         queryKey: ["orgs", orgId, "api-keys"] as const,
         queryFn: () => readKeys(orgId),
+        networkMode: "always",
     });
 }
