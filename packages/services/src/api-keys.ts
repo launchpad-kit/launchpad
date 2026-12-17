@@ -1,9 +1,9 @@
-import { createHash, randomBytes } from "node:crypto";
 import { createApiKeySchema, type ApiKeyStatus } from "@launchpad-kit/contracts";
 import type { Database } from "@launchpad-kit/database";
 import { sql, type Kysely } from "kysely";
 import { z } from "zod";
 import { API_KEY_SCOPES, can, type ApiKeyScope, type Principal } from "./authorization";
+import { randomBase64Url, sha256Hex } from "./crypto";
 import { ServiceError } from "./errors";
 import { orderedRows, pageRows, type PageRequest, type PageSpec } from "./pagination";
 import { parseInput, recordAudit, requireMembership } from "./organizations";
@@ -14,7 +14,7 @@ export const MAX_ACTIVE_KEYS_PER_ORGANIZATION = 100;
 const KEY_PREFIX = "lp_";
 const LAST_USED_GRANULARITY_MS = 5 * 60 * 1000;
 
-const hashSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");
+const hashSecret = (secret: string) => sha256Hex(secret);
 
 // The secret is shown once, in the creation response, and never stored.
 export async function createApiKey(
@@ -32,7 +32,8 @@ export async function createApiKey(
     const scopes = [...new Set(data.scopes)];
     const projectIds = data.projectIds ? [...new Set(data.projectIds)] : null;
 
-    const secret = KEY_PREFIX + randomBytes(32).toString("base64url");
+    const secret = KEY_PREFIX + randomBase64Url(32);
+    const secretHash = await hashSecret(secret);
     const expiresAt = new Date(Date.now() + data.expiresInDays * 86_400_000);
 
     const id = await db.transaction().execute(async (trx) => {
@@ -99,7 +100,7 @@ export async function createApiKey(
                 member_id: member.id,
                 name: data.name,
                 prefix: secret.slice(0, KEY_PREFIX.length + 6),
-                secret_hash: hashSecret(secret),
+                secret_hash: secretHash,
                 scopes,
                 project_ids: projectIds,
                 expires_at: expiresAt,
@@ -238,7 +239,7 @@ export async function authenticateApiKey(db: Db, secret: string): Promise<ApiKey
             "api_key.last_used_at",
             "member.role",
         ])
-        .where("api_key.secret_hash", "=", hashSecret(secret))
+        .where("api_key.secret_hash", "=", await hashSecret(secret))
         .where("api_key.revoked_at", "is", null)
         .where("api_key.expires_at", ">", new Date())
         .executeTakeFirst();

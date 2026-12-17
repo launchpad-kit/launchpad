@@ -16,6 +16,10 @@
                 "default": "./src/index.ts"
             }
         },
+        "./browser": {
+            "types": "./src/browser.ts",
+            "default": "./src/browser.ts"
+        },
         "./deployment-lock": {
             "types": "./src/deployment-lock.ts",
             "default": "./src/deployment-lock.ts"

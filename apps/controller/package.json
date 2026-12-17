@@ -41,6 +41,7 @@
         "zod": "catalog:"
     },
     "devDependencies": {
+        "@electric-sql/pglite": "catalog:",
         "@launchpad-kit/cli": "workspace:^",
         "@launchpad-kit/client-core": "workspace:^",
         "@launchpad-kit/mcp": "workspace:^",

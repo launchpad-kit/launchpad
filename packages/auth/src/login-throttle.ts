@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { Database } from "@launchpad-kit/database";
 import { type Kysely, sql } from "kysely";
 
@@ -17,14 +16,18 @@ export const LOGIN_RULES = {
     email: { scope: "email", windowSeconds: 600, max: 20 },
 } as const;
 
-const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+async function digest(value: string): Promise<string> {
+    const bytes = new TextEncoder().encode(value);
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 export async function hit(
     db: Kysely<Database>,
     rule: ThrottleRule,
     subject: string,
 ): Promise<boolean> {
-    const key = `${rule.scope}:${digest(subject)}`;
+    const key = `${rule.scope}:${await digest(subject)}`;
     const result = await sql<{ count: number }>`
         insert into login_attempt (key, window_start, count)
         values (${key}, now(), 1)

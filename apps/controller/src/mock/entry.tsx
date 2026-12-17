@@ -1,6 +1,6 @@
 import { render } from "@solidjs/web";
 import App from "../App";
-import { installMockFetch } from "./api";
+import { installMockFetch } from "./fetch";
 
 installMockFetch();
 

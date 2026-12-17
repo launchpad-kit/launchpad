@@ -1,9 +1,9 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { nameSchema } from "@launchpad-kit/contracts";
 import type { Database } from "@launchpad-kit/database";
 import { type Kysely, sql } from "kysely";
 import { z } from "zod";
 import { can, canAssignRole, ORGANIZATION_ROLES, type Principal } from "./authorization";
+import { randomBase64Url, randomUuid as randomUUID, sha256Hex } from "./crypto";
 import { isUniqueViolation, ServiceError } from "./errors";
 import { parseInput, recordAudit, requireMembership } from "./organizations";
 import { orderedRows, pageRows, type PageRequest, type PageSpec } from "./pagination";
@@ -24,7 +24,7 @@ export interface InvitationDeps {
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // Invitations send mail from the controller, so each organization is capped.
 export const MAX_INVITATIONS_PER_DAY = 50;
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+const hashToken = (token: string) => sha256Hex(token);
 const emailSchema = z.string().trim().toLowerCase().pipe(z.email());
 
 export const createInvitationSchema = z.object({
@@ -72,7 +72,8 @@ export async function createInvitation(
         throw new ServiceError("conflict", "That user is already a member.");
     }
 
-    const token = randomBytes(32).toString("base64url");
+    const token = randomBase64Url(32);
+    const tokenHash = await hashToken(token);
     let id: string;
     try {
         id = await db.transaction().execute(async (trx) => {
@@ -145,7 +146,7 @@ export async function createInvitation(
                     organization_id: organizationId,
                     email: data.email,
                     role: data.role,
-                    token_hash: hashToken(token),
+                    token_hash: tokenHash,
                     invited_by: principal.userId,
                     expires_at: new Date(Date.now() + INVITATION_TTL_MS),
                 })
@@ -308,7 +309,7 @@ export async function previewInvitation(
             "organization_invitation.role as role",
             "organization.name as organizationName",
         ])
-        .where("token_hash", "=", hashToken(token))
+        .where("token_hash", "=", await hashToken(token))
         .executeTakeFirst();
     if (!invitation) {
         throw new ServiceError("not-found", "This invitation is not valid.");
@@ -338,12 +339,13 @@ export async function acceptInvitation(
 ) {
     requireEnabled(deps);
     const data = parseInput(acceptInvitationSchema, input);
+    const tokenHash = await hashToken(data.token);
     try {
         return await db.transaction().execute(async (trx) => {
             const invitation = await trx
                 .selectFrom("organization_invitation")
                 .selectAll()
-                .where("token_hash", "=", hashToken(data.token))
+                .where("token_hash", "=", tokenHash)
                 .where("accepted_at", "is", null)
                 .where("revoked_at", "is", null)
                 .where("expires_at", ">", new Date())

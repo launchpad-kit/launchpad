@@ -18,8 +18,8 @@ export function MockBanner() {
                 <div class="lp-mock-banner-head">
                     <span class="lp-mock-badge">MOCK MODE</span>
                     <span>
-                        Running as a static SPA with in-browser seeded demo data (resets on tab
-                        close).
+                        Running as a static SPA with in-browser PGlite PostgreSQL and real services
+                        (resets on page reload).
                     </span>
                 </div>
                 <div class="lp-mock-creds">

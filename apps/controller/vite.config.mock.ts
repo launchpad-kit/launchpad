@@ -4,25 +4,48 @@ import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import { sharedUiPlugins } from "./vite.config.shared.ts";
 
-function mockServerFunctionsAliasPlugin(): Plugin {
-    const replacements = new Map<string, string>([
+const repoRoot = path.resolve(import.meta.dirname, "../..");
+
+function mockBrowserAliasesPlugin(): Plugin {
+    const fileReplacements = new Map<string, string>([
         [
-            path.resolve(import.meta.dirname, "src/server/data.ts"),
-            path.resolve(import.meta.dirname, "src/mock/data.mock.ts"),
+            path.resolve(import.meta.dirname, "src/server/runtime.ts"),
+            path.resolve(import.meta.dirname, "src/mock/runtime.mock.ts"),
         ],
         [
-            path.resolve(import.meta.dirname, "src/server/session.ts"),
-            path.resolve(import.meta.dirname, "src/mock/session.mock.ts"),
+            path.resolve(import.meta.dirname, "src/server/auth-session.ts"),
+            path.resolve(import.meta.dirname, "src/mock/auth-session.mock.ts"),
+        ],
+        [
+            path.resolve(repoRoot, "packages/database/src/index.ts"),
+            path.resolve(repoRoot, "packages/database/src/browser.ts"),
+        ],
+        [
+            path.resolve(repoRoot, "packages/auth/src/index.ts"),
+            path.resolve(repoRoot, "packages/auth/src/browser.ts"),
+        ],
+        [
+            path.resolve(repoRoot, "packages/services/src/index.ts"),
+            path.resolve(repoRoot, "packages/services/src/browser.ts"),
+        ],
+        [
+            path.resolve(repoRoot, "packages/services/src/deployment-recovery.ts"),
+            path.resolve(repoRoot, "packages/services/src/deployment-recovery.browser.ts"),
+        ],
+        [
+            path.resolve(repoRoot, "packages/services/src/artifacts.ts"),
+            path.resolve(repoRoot, "packages/services/src/artifacts.browser.ts"),
         ],
     ]);
+
     return {
         name: "launchpad-mock-spa-aliases",
         enforce: "pre",
         async resolveId(source, importer, options) {
             if (!importer) return null;
             const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
-            if (resolved?.id && replacements.has(resolved.id)) {
-                return replacements.get(resolved.id)!;
+            if (resolved?.id && fileReplacements.has(resolved.id)) {
+                return fileReplacements.get(resolved.id)!;
             }
             return null;
         },
@@ -61,6 +84,10 @@ export default defineConfig({
     define: {
         __SCALAR_VERSION__: JSON.stringify("mock"),
         __MOCK_MODE__: JSON.stringify(true),
+        "process.env": "{}",
+    },
+    optimizeDeps: {
+        exclude: ["@electric-sql/pglite"],
     },
     build: {
         target: "esnext",
@@ -71,7 +98,7 @@ export default defineConfig({
         },
     },
     plugins: [
-        mockServerFunctionsAliasPlugin(),
+        mockBrowserAliasesPlugin(),
         mockHtmlEntryPlugin(),
         ...sharedUiPlugins(),
         solid({ ssr: false }),
