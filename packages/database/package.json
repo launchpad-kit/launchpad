@@ -1,6 +1,6 @@
 {
     "name": "@launchpad-kit/database",
-    "version": "0.1.0-rc.6",
+    "version": "0.1.0-rc.7",
     "private": true,
     "description": "Kysely PostgreSQL access on Bun SQL, and migrations",
     "type": "module",

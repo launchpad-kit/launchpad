@@ -1,6 +1,6 @@
 {
     "name": "@launchpad-kit/auth",
-    "version": "0.1.0-rc.6",
+    "version": "0.1.0-rc.7",
     "private": true,
     "description": "Better Auth configuration and environment parsing",
     "type": "module",
