@@ -1532,6 +1532,7 @@ describe("a controller whose database changes underneath it", () => {
                         method: "POST",
                         headers: {
                             "content-type": "application/json",
+                            "x-server-function-format": "8",
                             accept: "application/json",
                             origin: instance!.base,
                             "sec-fetch-site": "same-origin",
