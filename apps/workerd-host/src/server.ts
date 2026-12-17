@@ -199,6 +199,10 @@ export function createDataHandler(options: WorkerdHostServerOptions) {
         upstreamUrl.pathname = incoming.pathname;
         upstreamUrl.search = incoming.search;
         const headers = new Headers(request.headers);
+        const forwardedHost = headers.get("x-forwarded-host")?.trim();
+        if (forwardedHost && !/[\r\n\s,/@]/.test(forwardedHost)) {
+            headers.set("host", forwardedHost);
+        }
         try {
             const upstream = await send(upstreamUrl, {
                 method: request.method,
