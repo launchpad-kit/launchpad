@@ -36,10 +36,10 @@ function resolveStaticFile(pathname: string): string | null {
     }
 }
 
-Bun.serve({
+const server = Bun.serve({
     hostname: host,
     port,
-    async fetch(request, server) {
+    async fetch(request, srv) {
         if (request.method === "GET" || request.method === "HEAD") {
             const url = new URL(request.url);
             const filePath = resolveStaticFile(url.pathname);
@@ -59,9 +59,22 @@ Bun.serve({
                 });
             }
         }
-        const socketIp = server.requestIP(request)?.address ?? null;
+        const socketIp = srv.requestIP(request)?.address ?? null;
         return handleRequest(request, {
             event: { nativeEvent: { socketIp } },
         });
     },
 });
+
+console.log(`Listening on http://${server.hostname}:${server.port}`);
+
+let stopping = false;
+async function shutdown() {
+    if (stopping) return;
+    stopping = true;
+    await server.stop();
+    process.exit(0);
+}
+
+process.on("SIGTERM", () => void shutdown());
+process.on("SIGINT", () => void shutdown());
