@@ -34,6 +34,37 @@ function verifyBearer(request: Request, tokenFile?: string): boolean {
     return timingSafeEqual(a, b);
 }
 
+function wrapBodyRelease(body: ReadableStream<Uint8Array> | null, release: () => void) {
+    if (!body) {
+        release();
+        return null;
+    }
+    const reader = body.getReader();
+    return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const { done, value } = await reader.read();
+                if (done) {
+                    release();
+                    controller.close();
+                } else {
+                    controller.enqueue(value);
+                }
+            } catch (error) {
+                release();
+                controller.error(error);
+            }
+        },
+        async cancel(reason) {
+            try {
+                await reader.cancel(reason);
+            } finally {
+                release();
+            }
+        },
+    });
+}
+
 export function createControlHandler(options: WorkerdHostServerOptions) {
     return async (request: Request): Promise<Response> => {
         const url = new URL(request.url);
@@ -79,35 +110,47 @@ export function createControlHandler(options: WorkerdHostServerOptions) {
             const entrypoint = typeof raw.entrypoint === "string" ? raw.entrypoint.trim() : "";
             const compatibilityDate =
                 typeof raw.compatibilityDate === "string" ? raw.compatibilityDate.trim() : "";
-            if (!bundleKey || bundleKey.includes("..") || bundleKey.startsWith("/")) {
+            if (
+                !bundleKey ||
+                bundleKey.includes("\0") ||
+                bundleKey.includes("..") ||
+                bundleKey.startsWith("/")
+            ) {
                 return json({ error: "invalid-bundle-key" }, 400);
             }
-            if (!entrypoint || entrypoint.length > 128 || entrypoint.includes("..")) {
+            if (
+                !entrypoint ||
+                entrypoint.length > 128 ||
+                entrypoint.includes("\0") ||
+                entrypoint.includes("..")
+            ) {
                 return json({ error: "invalid-entrypoint" }, 400);
             }
             if (!COMPAT_DATE.test(compatibilityDate)) {
                 return json({ error: "invalid-compatibility-date" }, 400);
             }
-            const env: Record<string, string> = {};
+            const env = Object.create(null) as Record<string, string>;
             if (raw.env !== undefined) {
                 if (!raw.env || typeof raw.env !== "object" || Array.isArray(raw.env)) {
                     return json({ error: "invalid-env" }, 400);
                 }
                 for (const [k, v] of Object.entries(raw.env as Record<string, unknown>)) {
-                    if (!ENV_NAME.test(k) || typeof v !== "string") {
+                    if (!ENV_NAME.test(k) || typeof v !== "string" || v.includes("\0")) {
                         return json({ error: "invalid-env-entry" }, 400);
                     }
                     env[k] = v;
                 }
             }
 
-            await options.runtime.stop(workerId);
-            const saved = options.store.put({
-                workerId,
-                bundleKey,
-                compatibilityDate,
-                entrypoint,
-                env,
+            const saved = await options.runtime.withWorkerLock(workerId, async ({ stop }) => {
+                await stop();
+                return options.store.put({
+                    workerId,
+                    bundleKey,
+                    compatibilityDate,
+                    entrypoint,
+                    env,
+                });
             });
             return json({
                 workerId: saved.workerId,
@@ -119,8 +162,10 @@ export function createControlHandler(options: WorkerdHostServerOptions) {
         }
 
         if (request.method === "DELETE") {
-            await options.runtime.stop(workerId);
-            const removed = options.store.delete(workerId);
+            const removed = await options.runtime.withWorkerLock(workerId, async ({ stop }) => {
+                await stop();
+                return options.store.delete(workerId);
+            });
             return removed
                 ? new Response(null, { status: 204 })
                 : json({ error: "not-found" }, 404);
@@ -143,17 +188,19 @@ export function createDataHandler(options: WorkerdHostServerOptions) {
             return new Response("Not found\n", { status: 404 });
         }
         let origin: string;
+        let release: () => void;
         try {
-            ({ origin } = await options.runtime.ensureRunning(record, request.signal));
+            ({ origin, release } = await options.runtime.acquire(record, request.signal));
         } catch {
             return new Response("Bad gateway\n", { status: 502 });
         }
         const incoming = new URL(request.url);
-        const upstreamUrl = new URL(`${incoming.pathname}${incoming.search}`, origin);
+        const upstreamUrl = new URL(origin);
+        upstreamUrl.pathname = incoming.pathname;
+        upstreamUrl.search = incoming.search;
         const headers = new Headers(request.headers);
-        headers.delete("host");
         try {
-            return await send(upstreamUrl, {
+            const upstream = await send(upstreamUrl, {
                 method: request.method,
                 headers,
                 body:
@@ -161,9 +208,17 @@ export function createDataHandler(options: WorkerdHostServerOptions) {
                         ? undefined
                         : request.body,
                 redirect: "manual",
+                decompress: false,
                 signal: request.signal,
+            } as RequestInit);
+            const wrappedBody = wrapBodyRelease(upstream.body, release);
+            return new Response(wrappedBody, {
+                status: upstream.status,
+                statusText: upstream.statusText,
+                headers: upstream.headers,
             });
         } catch {
+            release();
             return new Response("Bad gateway\n", { status: 502 });
         }
     };

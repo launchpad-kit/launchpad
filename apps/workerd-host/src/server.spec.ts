@@ -10,11 +10,24 @@ let tmpDir = "";
 let store: WorkerStore;
 let stopped: string[] = [];
 let started: WorkerRecord[] = [];
+let releasedCount = 0;
 
 const fakeRuntime: WorkerRuntimeManager = {
-    async ensureRunning(record) {
+    async acquire(record) {
         started.push(record);
-        return { origin: "http://127.0.0.1:49999" };
+        return {
+            origin: "http://127.0.0.1:49999",
+            release: () => {
+                releasedCount++;
+            },
+        };
+    },
+    async withWorkerLock(workerId, fn) {
+        return fn({
+            stop: async () => {
+                stopped.push(workerId);
+            },
+        });
     },
     async stop(workerId) {
         stopped.push(workerId);
@@ -30,6 +43,7 @@ beforeEach(async () => {
     store = new WorkerStore(path.join(tmpDir, "workers.sqlite"));
     stopped = [];
     started = [];
+    releasedCount = 0;
 });
 
 afterEach(async () => {
@@ -40,10 +54,16 @@ afterEach(async () => {
 describe("workerd-host control and data planes", () => {
     it("registers, inspects, dispatches, and deletes a worker", async () => {
         const control = createControlHandler({ store, runtime: fakeRuntime });
+        let capturedUrl = "";
+        let capturedHost: string | null = null;
+        let capturedDecompress: unknown;
         const data = createDataHandler({
             store,
             runtime: fakeRuntime,
-            fetch: (async (url: string | URL, init?: RequestInit) => {
+            fetch: (async (url: string | URL, init?: RequestInit & { decompress?: boolean }) => {
+                capturedUrl = url.toString();
+                capturedHost = new Headers(init?.headers).get("host");
+                capturedDecompress = init?.decompress;
                 return new Response(`proxied:${new URL(url).pathname}:${init?.method}`, {
                     status: 200,
                 });
@@ -78,14 +98,22 @@ describe("workerd-host control and data planes", () => {
             entrypoint: "index.js",
         });
 
+        // Leading // in path must stay anchored to isolate origin (no SSRF), and Host is preserved.
         const dataRes = await data(
-            new Request("http://data/hello?x=1", {
-                headers: { "x-launchpad-worker-id": "lp-abc-123" },
+            new Request("http://data//127.0.0.1:8788/secret?x=1", {
+                headers: {
+                    host: "app.example.com",
+                    "x-launchpad-worker-id": "lp-abc-123",
+                },
             }),
         );
         expect(dataRes.status).toBe(200);
-        expect(await dataRes.text()).toBe("proxied:/hello:GET");
+        expect(await dataRes.text()).toBe("proxied://127.0.0.1:8788/secret:GET");
+        expect(capturedUrl).toBe("http://127.0.0.1:49999//127.0.0.1:8788/secret?x=1");
+        expect(capturedHost).toBe("app.example.com");
+        expect(capturedDecompress).toBe(false);
         expect(started).toHaveLength(1);
+        expect(releasedCount).toBe(1);
 
         const delRes = await control(
             new Request("http://control/v1/workers/lp-abc-123", { method: "DELETE" }),
@@ -100,6 +128,52 @@ describe("workerd-host control and data planes", () => {
                 )
             ).status,
         ).toBe(404);
+    });
+
+    it("rejects NUL bytes in entrypoint or env without stopping existing worker", async () => {
+        const control = createControlHandler({ store, runtime: fakeRuntime });
+        const badEntry = await control(
+            new Request("http://control/v1/workers/lp-nul", {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                    bundleKey: "workers/abc/api/index.js",
+                    compatibilityDate: "2026-12-01",
+                    entrypoint: "index\0.js",
+                    env: {},
+                }),
+            }),
+        );
+        expect(badEntry.status).toBe(400);
+        expect(stopped).toEqual([]);
+
+        const badEnv = await control(
+            new Request("http://control/v1/workers/lp-nul", {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                    bundleKey: "workers/abc/api/index.js",
+                    compatibilityDate: "2026-12-01",
+                    entrypoint: "index.js",
+                    env: { FOO: "a\0b" },
+                }),
+            }),
+        );
+        expect(badEnv.status).toBe(400);
+        expect(stopped).toEqual([]);
+    });
+
+    it("preserves __proto__ as an own env binding", async () => {
+        const control = createControlHandler({ store, runtime: fakeRuntime });
+        const putRes = await control(
+            new Request("http://control/v1/workers/lp-proto", {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                body: '{"bundleKey":"workers/a/b/index.js","compatibilityDate":"2026-12-01","entrypoint":"index.js","env":{"__proto__":"val"}}',
+            }),
+        );
+        expect(putRes.status).toBe(200);
+        expect(store.get("lp-proto")?.env).toEqual(JSON.parse('{"__proto__":"val"}'));
     });
 
     it("enforces bearer token auth on control plane when tokenFile is configured", async () => {

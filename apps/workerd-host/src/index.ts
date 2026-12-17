@@ -97,8 +97,9 @@ program
             host: "0.0.0.0",
             port: 8788,
         });
-        const host =
+        const rawHost =
             control.host === "0.0.0.0" || control.host === "::" ? "127.0.0.1" : control.host;
+        const host = rawHost.includes(":") ? `[${rawHost}]` : rawHost;
         const res = await fetch(`http://${host}:${control.port}/healthz`, {
             signal: AbortSignal.timeout(3000),
         });
