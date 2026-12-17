@@ -2,7 +2,7 @@ import { Button } from "@pureform/solid/button";
 import { Card } from "@pureform/solid/card";
 import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
-import { createFileRoute, Link, redirect, useRouter } from "@tanstack/solid-router";
+import { createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/solid-router";
 import { createSignal, For, Show } from "solid-js";
 import { css } from "../../styled-system/css";
 import { flex, grid, vstack } from "../../styled-system/patterns";
@@ -10,7 +10,6 @@ import { AppShell, type NavItem } from "../components/app-shell";
 import {
     AlertBanner,
     cardBodyClass,
-    linkClass,
     mutedTextClass,
     PageHeader,
     StatusChip,
@@ -38,9 +37,21 @@ export const Route = createFileRoute("/")({
     component: Home,
 });
 
+function isOrdinaryClick(event: MouseEvent): boolean {
+    return (
+        !event.defaultPrevented &&
+        event.button === 0 &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !event.altKey
+    );
+}
+
 function Home() {
     const context = Route.useRouteContext();
     const data = Route.useLoaderData();
+    const navigate = useNavigate();
 
     const navItems = (): NavItem[] => {
         const items: NavItem[] = [
@@ -93,7 +104,18 @@ function Home() {
                     >
                         <For each={data().organizations}>
                             {(org) => (
-                                <Card variant="outlined">
+                                <Card
+                                    variant="elevated"
+                                    href={`/orgs/${org.id}`}
+                                    onClick={(event: MouseEvent) => {
+                                        if (!isOrdinaryClick(event)) return;
+                                        event.preventDefault();
+                                        void navigate({
+                                            to: "/orgs/$orgId",
+                                            params: { orgId: org.id },
+                                        });
+                                    }}
+                                >
                                     <div class={cardBodyClass}>
                                         <div
                                             class={flex({
@@ -102,15 +124,9 @@ function Home() {
                                                 gap: "3",
                                             })}
                                         >
-                                            <Link
-                                                to="/orgs/$orgId"
-                                                params={{ orgId: org.id }}
-                                                class={linkClass}
-                                            >
-                                                <Text as="span" textStyle="titleMedium">
-                                                    {org.name}
-                                                </Text>
-                                            </Link>
+                                            <Text as="span" textStyle="titleMedium">
+                                                {org.name}
+                                            </Text>
                                             <StatusChip label={org.role} color="secondary" />
                                         </div>
                                         <Text
