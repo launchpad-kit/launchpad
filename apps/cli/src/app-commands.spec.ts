@@ -277,6 +277,39 @@ describe("launchpad app deploy multi-runtime", () => {
         }
     });
 
+    it("preserves a bare unit named units in --units-file", async () => {
+        const unitsPath = path.join(work, "bare-units.json");
+        await fs.writeFile(unitsPath, JSON.stringify({ units: { runtime: "static", spa: true } }));
+        const { io } = makeIo();
+        const code = await run(
+            ["app", "deploy", APP, "--artifact", ARTIFACT, "--units-file", "bare-units.json"],
+            io,
+        );
+        expect(code).toBe(EXIT.ok);
+        expect(requests).toHaveLength(1);
+        expect(requests[0]!.body).toEqual({
+            artifactId: ARTIFACT,
+            units: {
+                units: { runtime: "static", spa: true },
+            },
+        });
+    });
+
+    it("rejects --spa with --units-file or non-static --runtime", async () => {
+        const unitsPath = path.join(work, "u.json");
+        await fs.writeFile(unitsPath, JSON.stringify({ web: { runtime: "static" } }));
+        for (const argv of [
+            ["app", "deploy", APP, "--artifact", ARTIFACT, "--units-file", "u.json", "--spa"],
+            ["app", "deploy", APP, "--artifact", ARTIFACT, "--runtime", "workerd", "--spa"],
+        ]) {
+            const { io, err } = makeIo();
+            const code = await run(argv, io);
+            expect(code, argv.join(" ")).toBe(EXIT.usage);
+            expect(err.join(""), argv.join(" ")).toMatch(/--spa/);
+            expect(requests).toHaveLength(0);
+        }
+    });
+
     it("refuses a symlinked --units-file", async () => {
         const target = path.join(work, "real.json");
         const link = path.join(work, "link.json");

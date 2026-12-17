@@ -9,7 +9,8 @@ import {
     workspaceContext,
     type Context,
 } from "@launchpad-kit/client-core";
-import { lstat, readFile, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open as openFile, realpath } from "node:fs/promises";
 import path from "node:path";
 
 const UNIT_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -59,30 +60,69 @@ function parseFloatOption(name: string, raw: string, min: number, max: number): 
     return n;
 }
 
+async function readBoundedUtf8(filePath: string, limit: number): Promise<string> {
+    let handle;
+    try {
+        handle = await openFile(
+            filePath,
+            constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+        );
+    } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ELOOP") {
+            throw new ClientCoreError(
+                "bad-input",
+                "Units file must be a regular file, not a symlink.",
+            );
+        }
+        if (code === "ENOENT") {
+            throw new ClientCoreError("bad-input", `Units file not found: ${filePath}`);
+        }
+        throw new ClientCoreError("bad-input", `Cannot open units file: ${filePath}`);
+    }
+    try {
+        const stat = await handle.stat();
+        if (!stat.isFile()) {
+            throw new ClientCoreError(
+                "bad-input",
+                "Units file must be a regular file, not a symlink.",
+            );
+        }
+        if (stat.size > limit) {
+            throw new ClientCoreError("bad-input", "Units file exceeds the 1 MiB size limit.");
+        }
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        for await (const chunk of handle.createReadStream({
+            autoClose: false,
+            highWaterMark: 64 * 1024,
+        })) {
+            const bytes = chunk as Uint8Array;
+            total += bytes.byteLength;
+            if (total > limit) {
+                throw new ClientCoreError("bad-input", "Units file exceeds the 1 MiB size limit.");
+            }
+            chunks.push(bytes);
+        }
+        return Buffer.concat(chunks).toString("utf8");
+    } finally {
+        await handle.close();
+    }
+}
+
 async function loadUnitsFile(
     workingDir: string,
     filePath: string,
     storeDirectory: string,
 ): Promise<Record<string, UnitInput>> {
     const resolved = path.resolve(workingDir, filePath);
-    let info;
-    try {
-        info = await lstat(resolved);
-    } catch {
-        throw new ClientCoreError("bad-input", `Units file not found: ${filePath}`);
-    }
-    if (info.isSymbolicLink() || !info.isFile()) {
-        throw new ClientCoreError("bad-input", "Units file must be a regular file, not a symlink.");
-    }
-    if (info.size > MAX_UNITS_FILE_BYTES) {
-        throw new ClientCoreError("bad-input", "Units file exceeds the 1 MiB size limit.");
-    }
-    const real = await realpath(resolved);
+    const parent = await realpath(path.dirname(resolved)).catch(() => path.dirname(resolved));
     const store = await realpath(storeDirectory).catch(() => storeDirectory);
-    checkLocation(real, [store, "/proc", "/sys"]);
+    checkLocation(path.join(parent, path.basename(resolved)), [store, "/proc", "/sys"]);
+    const rawText = await readBoundedUtf8(resolved, MAX_UNITS_FILE_BYTES);
     let parsed: unknown;
     try {
-        parsed = JSON.parse(await readFile(real, "utf8"));
+        parsed = JSON.parse(rawText);
     } catch {
         throw new ClientCoreError("bad-input", "Units file must contain valid JSON.");
     }
@@ -90,13 +130,14 @@ async function loadUnitsFile(
         throw new ClientCoreError("bad-input", "Units file must be a JSON object.");
     }
     const root = parsed as Record<string, unknown>;
-    const rawUnits =
-        "units" in root &&
-        root.units &&
-        typeof root.units === "object" &&
-        !Array.isArray(root.units)
-            ? (root.units as Record<string, unknown>)
-            : root;
+    const unitsField = root.units;
+    const isWrapper =
+        Object.keys(root).length === 1 &&
+        unitsField !== null &&
+        typeof unitsField === "object" &&
+        !Array.isArray(unitsField) &&
+        typeof (unitsField as Record<string, unknown>).runtime !== "string";
+    const rawUnits = isWrapper ? (unitsField as Record<string, unknown>) : root;
     const entries = Object.entries(rawUnits);
     if (entries.length < 1 || entries.length > 16) {
         throw new ClientCoreError(
@@ -181,11 +222,21 @@ export function addAppCommands(
 
             if (
                 options.unitsFile &&
-                (options.runtime || options.unit || hasWorkerdOpts || hasContainerOpts)
+                (options.runtime ||
+                    options.unit ||
+                    options.spa ||
+                    hasWorkerdOpts ||
+                    hasContainerOpts)
             ) {
                 throw new ClientCoreError(
                     "bad-input",
-                    "--units-file cannot be combined with --runtime, --unit, or runtime-specific flags.",
+                    "--units-file cannot be combined with --runtime, --unit, --spa, or runtime-specific flags.",
+                );
+            }
+            if (options.spa && options.runtime && options.runtime !== "static") {
+                throw new ClientCoreError(
+                    "bad-input",
+                    "--spa applies only to static deployments (omit --runtime or use --runtime static).",
                 );
             }
             if (options.unit && !options.runtime) {
