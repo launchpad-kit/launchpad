@@ -4,7 +4,10 @@ import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { createSignal, Show } from "solid-js";
+import { flex, vstack } from "../../styled-system/patterns";
+import { AlertBanner, linkClass } from "../components/ui";
 import { authClient } from "../lib/auth-client";
+import { toaster } from "../lib/toaster";
 
 export const Route = createFileRoute("/reset-password")({
     validateSearch: (search: Record<string, unknown>) => ({
@@ -42,44 +45,39 @@ function ResetPassword() {
             );
             return;
         }
+        toaster.success({ title: "Password updated", description: "You can now sign in." });
         await navigate({ to: "/login", search: { next: "/" } });
     }
 
     return (
         <main
-            style={{
-                margin: "0 auto",
-                "min-height": "100dvh",
-                "max-width": "26rem",
-                display: "flex",
-                "flex-direction": "column",
-                "justify-content": "center",
-                padding: "1.5rem",
-            }}
+            class={flex({
+                direction: "column",
+                justify: "center",
+                minHeight: "100dvh",
+                maxWidth: "26rem",
+                marginInline: "auto",
+                padding: "6",
+            })}
         >
             <Card variant="outlined">
-                <div
-                    style={{
-                        display: "flex",
-                        "flex-direction": "column",
-                        gap: "1.25rem",
-                        padding: "1.75rem",
-                    }}
-                >
+                <div class={vstack({ gap: "4", alignItems: "stretch" })}>
                     <Text as="h1" textStyle="headlineSmall">
                         Choose a new password
                     </Text>
                     <Show
                         when={search().token}
                         fallback={
-                            <Text as="p" role="alert" textStyle="bodyMedium">
-                                This reset link is incomplete.
-                            </Text>
+                            <AlertBanner tone="error">
+                                <Text as="p" textStyle="bodyMedium">
+                                    This reset link is incomplete.
+                                </Text>
+                            </AlertBanner>
                         }
                     >
                         <form
                             onSubmit={onSubmit}
-                            style={{ display: "flex", "flex-direction": "column", gap: "1rem" }}
+                            class={vstack({ gap: "4", alignItems: "stretch" })}
                         >
                             <TextField
                                 variant="outlined"
@@ -92,17 +90,11 @@ function ResetPassword() {
                             />
                             <Show when={error()}>
                                 {(msg) => (
-                                    <Text
-                                        as="p"
-                                        role="alert"
-                                        textStyle="bodySmall"
-                                        style={{
-                                            color: "var(--pf-colors-error, #ba1a1a)",
-                                            margin: 0,
-                                        }}
-                                    >
-                                        {msg()}
-                                    </Text>
+                                    <AlertBanner tone="error">
+                                        <Text as="p" textStyle="bodySmall">
+                                            {msg()}
+                                        </Text>
+                                    </AlertBanner>
                                 )}
                             </Show>
                             <Button
@@ -113,7 +105,7 @@ function ResetPassword() {
                             />
                         </form>
                     </Show>
-                    <Link to="/login" search={{ next: "/" }}>
+                    <Link to="/login" search={{ next: "/" }} class={linkClass}>
                         Back to sign in
                     </Link>
                 </div>

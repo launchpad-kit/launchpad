@@ -2,10 +2,20 @@ import { Button } from "@pureform/solid/button";
 import { Card } from "@pureform/solid/card";
 import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
-import { createFileRoute, Link, redirect, useRouter } from "@tanstack/solid-router";
+import { createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/solid-router";
 import { createSignal, For, Show } from "solid-js";
+import { css } from "../../styled-system/css";
+import { flex, grid, vstack } from "../../styled-system/patterns";
 import { AppShell, type NavItem } from "../components/app-shell";
+import {
+    AlertBanner,
+    cardBodyClass,
+    mutedTextClass,
+    PageHeader,
+    StatusChip,
+} from "../components/ui";
 import { apiRequest } from "../lib/api";
+import { toaster } from "../lib/toaster";
 import { getFeaturesFn, listOrganizationsFn } from "../server/data";
 import { getCurrentUser } from "../server/session";
 
@@ -27,9 +37,21 @@ export const Route = createFileRoute("/")({
     component: Home,
 });
 
+function isOrdinaryClick(event: MouseEvent): boolean {
+    return (
+        !event.defaultPrevented &&
+        event.button === 0 &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !event.altKey
+    );
+}
+
 function Home() {
     const context = Route.useRouteContext();
     const data = Route.useLoaderData();
+    const navigate = useNavigate();
 
     const navItems = (): NavItem[] => {
         const items: NavItem[] = [
@@ -53,24 +75,17 @@ function Home() {
             activeNav="orgs"
             showDocsLink={data().features.docs}
         >
-            <div class="lp-stack">
-                <div class="lp-row-between">
-                    <div>
-                        <Text as="h1" textStyle="headlineMedium">
-                            Organizations
-                        </Text>
-                        <Text as="p" textStyle="bodyMedium" class="lp-muted">
-                            Select an organization workspace to manage projects, apps, deployments,
-                            aliases, and access.
-                        </Text>
-                    </div>
-                </div>
+            <div class={vstack({ gap: "4", alignItems: "stretch" })}>
+                <PageHeader
+                    title="Organizations"
+                    description="Select an organization workspace to manage projects, apps, deployments, aliases, and access."
+                />
 
                 <Show
                     when={data().organizations.length > 0}
                     fallback={
                         <Card variant="outlined">
-                            <div class="lp-card-body">
+                            <div class={cardBodyClass}>
                                 <Text as="p" textStyle="bodyMedium">
                                     You are not a member of any organization.
                                     {context().user.role === "operator"
@@ -81,20 +96,44 @@ function Home() {
                         </Card>
                     }
                 >
-                    <div class="lp-grid-cards">
+                    <div
+                        class={grid({
+                            columns: { base: 1, sm: 2, lg: 3 },
+                            gap: "3",
+                        })}
+                    >
                         <For each={data().organizations}>
                             {(org) => (
-                                <Card variant="outlined">
-                                    <div class="lp-card-body">
-                                        <div class="lp-row-between">
-                                            <Link to="/orgs/$orgId" params={{ orgId: org.id }}>
-                                                <Text as="span" textStyle="titleMedium">
-                                                    {org.name}
-                                                </Text>
-                                            </Link>
-                                            <span class="lp-pill lp-pill-tonal">{org.role}</span>
+                                <Card
+                                    variant="elevated"
+                                    href={`/orgs/${org.id}`}
+                                    onClick={(event: MouseEvent) => {
+                                        if (!isOrdinaryClick(event)) return;
+                                        event.preventDefault();
+                                        void navigate({
+                                            to: "/orgs/$orgId",
+                                            params: { orgId: org.id },
+                                        });
+                                    }}
+                                >
+                                    <div class={cardBodyClass}>
+                                        <div
+                                            class={flex({
+                                                justify: "space-between",
+                                                align: "center",
+                                                gap: "3",
+                                            })}
+                                        >
+                                            <Text as="span" textStyle="titleMedium">
+                                                {org.name}
+                                            </Text>
+                                            <StatusChip label={org.role} color="secondary" />
                                         </div>
-                                        <Text as="span" textStyle="bodySmall" class="lp-muted">
+                                        <Text
+                                            as="span"
+                                            textStyle="bodySmall"
+                                            class={mutedTextClass}
+                                        >
                                             <code>{org.slug}</code>
                                         </Text>
                                     </div>
@@ -124,33 +163,46 @@ function CreateOrganization() {
         event.preventDefault();
         setPending(true);
         setError(null);
+        const createdName = name();
         const result = await apiRequest("POST", "/organizations", {
-            name: name(),
+            name: createdName,
             slug: slug(),
             ownerEmail: ownerEmail(),
         });
         setPending(false);
         if (!result.ok) {
             setError(result.message);
+            toaster.error({ title: "Could not create organization", description: result.message });
             return;
         }
         setName("");
         setSlug("");
         setOwnerEmail("");
+        toaster.success({ title: "Organization created", description: createdName });
         await router.invalidate();
     }
 
     return (
         <Card variant="outlined">
-            <div class="lp-card-body">
-                <Text as="h2" textStyle="titleLarge">
-                    Create organization
-                </Text>
-                <Text as="p" textStyle="bodySmall" class="lp-muted">
-                    Operator-only. Assigns an existing verified or provisioned user as the initial
-                    owner; the operator does not gain implicit membership.
-                </Text>
-                <form onSubmit={onSubmit} class="lp-stack-sm" style={{ "max-width": "32rem" }}>
+            <div class={cardBodyClass}>
+                <div class={vstack({ gap: "1", alignItems: "flex-start" })}>
+                    <Text as="h2" textStyle="titleLarge">
+                        Create organization
+                    </Text>
+                    <Text as="p" textStyle="bodySmall" class={mutedTextClass}>
+                        Operator-only. Assigns an existing verified or provisioned user as the
+                        initial owner; the operator does not gain implicit membership.
+                    </Text>
+                </div>
+                <form
+                    onSubmit={onSubmit}
+                    class={css({
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "3",
+                        maxWidth: "32rem",
+                    })}
+                >
                     <TextField
                         variant="outlined"
                         label="Name"
@@ -178,11 +230,11 @@ function CreateOrganization() {
                     />
                     <Show when={error()}>
                         {(msg) => (
-                            <div role="alert" class="lp-banner lp-banner-error">
+                            <AlertBanner tone="error">
                                 <Text as="span" textStyle="bodySmall">
                                     {msg()}
                                 </Text>
-                            </div>
+                            </AlertBanner>
                         )}
                     </Show>
                     <div>

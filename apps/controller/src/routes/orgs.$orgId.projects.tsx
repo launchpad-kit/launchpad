@@ -1,11 +1,23 @@
 import { createProjectSchema } from "@launchpad-kit/contracts";
 import { Button } from "@pureform/solid/button";
 import { Card } from "@pureform/solid/card";
+import { Table } from "@pureform/solid/table";
 import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
 import { createFileRoute, useRouter } from "@tanstack/solid-router";
 import { createSignal, For, Show } from "solid-js";
+import { grid, vstack } from "../../styled-system/patterns";
+import {
+    AlertBanner,
+    cardBodyClass,
+    mutedTextClass,
+    PageHeader,
+    tableCellClass,
+    tableRootClass,
+    tableWrapClass,
+} from "../components/ui";
 import { apiRequest } from "../lib/api";
+import { toaster } from "../lib/toaster";
 import { getOrganizationViewFn } from "../server/data";
 
 export const Route = createFileRoute("/orgs/$orgId/projects")({
@@ -41,81 +53,86 @@ function OrganizationProjects() {
         setPending(false);
         if (!result.ok) {
             setError(result.message);
+            toaster.error({ title: "Could not create project", description: result.message });
             return;
         }
         setName("");
         setSlug("");
+        toaster.success({ title: "Project created", description: parsed.data.name });
         await router.invalidate({ sync: true });
     }
 
     return (
-        <div class="lp-stack">
-            <div>
-                <Text as="h1" textStyle="headlineMedium">
-                    Projects
-                </Text>
-                <Text as="p" textStyle="bodySmall" class="lp-muted">
-                    Projects group apps, artifact uploads, and project-scoped API keys.
-                </Text>
-            </div>
+        <div class={vstack({ gap: "4", alignItems: "stretch" })}>
+            <PageHeader
+                title="Projects"
+                description="Projects group apps, artifact uploads, and project-scoped API keys."
+            />
 
-            <div class="lp-two-col">
+            <div class={grid({ columns: { base: 1, lg: 2 }, gap: "4", alignItems: "start" })}>
                 <Card variant="outlined">
-                    <div class="lp-card-body">
+                    <div class={cardBodyClass}>
                         <Text as="h2" textStyle="titleLarge">
                             Existing projects ({view().projects.length})
                         </Text>
                         <Show
                             when={view().projects.length > 0}
                             fallback={
-                                <Text as="p" textStyle="bodyMedium" class="lp-muted">
+                                <Text as="p" textStyle="bodyMedium" class={mutedTextClass}>
                                     No projects yet.
                                 </Text>
                             }
                         >
-                            <div class="lp-table-wrap">
-                                <table class="lp-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Name</th>
-                                            <th>Slug</th>
-                                            <th>Created</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
+                            <div class={tableWrapClass}>
+                                <Table.Root density="-1" class={tableRootClass}>
+                                    <Table.Header>
+                                        <Table.HeaderRow>
+                                            <Table.HeaderCell>Name</Table.HeaderCell>
+                                            <Table.HeaderCell>Slug</Table.HeaderCell>
+                                            <Table.HeaderCell>Created</Table.HeaderCell>
+                                        </Table.HeaderRow>
+                                    </Table.Header>
+                                    <Table.Body>
                                         <For each={view().projects}>
-                                            {(project) => (
-                                                <tr>
-                                                    <td>{project.name}</td>
-                                                    <td>
+                                            {(project, idx) => (
+                                                <Table.Row value={project.id} index={idx()}>
+                                                    <Table.Cell class={tableCellClass}>
+                                                        {project.name}
+                                                    </Table.Cell>
+                                                    <Table.Cell class={tableCellClass}>
                                                         <code>{project.slug}</code>
-                                                    </td>
-                                                    <td>{project.createdAt}</td>
-                                                </tr>
+                                                    </Table.Cell>
+                                                    <Table.Cell class={tableCellClass}>
+                                                        {project.createdAt}
+                                                    </Table.Cell>
+                                                </Table.Row>
                                             )}
                                         </For>
-                                    </tbody>
-                                </table>
+                                    </Table.Body>
+                                </Table.Root>
                             </div>
                         </Show>
                     </div>
                 </Card>
 
                 <Card variant="outlined">
-                    <div class="lp-card-body">
+                    <div class={cardBodyClass}>
                         <Text as="h2" textStyle="titleLarge">
                             Create project
                         </Text>
                         <Show
                             when={view().can.createProject}
                             fallback={
-                                <Text as="p" textStyle="bodyMedium" class="lp-muted">
+                                <Text as="p" textStyle="bodyMedium" class={mutedTextClass}>
                                     Your role ({view().organization.role}) cannot create projects.
                                     Requires deployer or higher.
                                 </Text>
                             }
                         >
-                            <form onSubmit={onCreate} class="lp-stack-sm">
+                            <form
+                                onSubmit={onCreate}
+                                class={vstack({ gap: "3", alignItems: "stretch" })}
+                            >
                                 <TextField
                                     variant="outlined"
                                     label="Project name"
@@ -134,11 +151,11 @@ function OrganizationProjects() {
                                 />
                                 <Show when={error()}>
                                     {(msg) => (
-                                        <div role="alert" class="lp-banner lp-banner-error">
+                                        <AlertBanner tone="error">
                                             <Text as="span" textStyle="bodySmall">
                                                 {msg()}
                                             </Text>
-                                        </div>
+                                        </AlertBanner>
                                     )}
                                 </Show>
                                 <div>

@@ -12,10 +12,10 @@ const OUTPUT = path.join(root, "THIRD_PARTY_NOTICES.md");
 const APPS = ["controller", "worker", "router"];
 
 // devDependencies of the controller whose files still end up in its image: the build copies or
-// inlines them (verified in apps/controller/.output: Scalar's bundle under public/_scalar). Only
-// these; the other dev tools (vite, typescript, vitest, the Solid plugin, type packages) are not shipped.
+// inlines them: Scalar's bundle under public/_scalar and Panda's generated recipe runtime.
+// Other dev tools (vite, typescript, vitest, the Solid plugin, type packages) are not shipped.
 export const SHIPPED_DEV_ROOTS: Record<string, string[]> = {
-    controller: ["@scalar/api-reference"],
+    controller: ["@pandacss/dev", "@scalar/api-reference"],
 };
 
 type Manifest = {

@@ -16,6 +16,10 @@ when tools, generators, or their commands change.
   required by declaration tooling, as in Pureform.
 - Vite builds libraries and the controller; Nitro's `bun` preset emits the
   controller's `.output/`. No custom HTTP/static-file server is maintained.
+- The controller's Vite build generates Pureform's Panda registry in `.pureform/`
+  and Panda's recipe functions in `styled-system/`. Both directories are ignored
+  and restored as build outputs; `panda.config.ts` and the Pureform plugin share
+  the `pf` prefix for component and theme variables.
 - The CLI and the separate local MCP app are built with Vite into one ES module each
   (`apps/cli/dist/cli.mjs`, `apps/mcp/dist/mcp.mjs`, with a `#!/usr/bin/env node` line taken from the
   source) that imports its dependencies instead of bundling them. Build MCP with

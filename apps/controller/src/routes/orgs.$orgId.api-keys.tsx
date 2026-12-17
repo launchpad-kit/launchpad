@@ -1,18 +1,33 @@
 import { createApiKeySchema } from "@launchpad-kit/contracts";
+import { MaterialSymbol } from "@pureform/icons-material-symbols/solid";
 import { Button } from "@pureform/solid/button";
 import { Card } from "@pureform/solid/card";
 import { Checkbox } from "@pureform/solid/checkbox";
 import { CopyButton } from "@pureform/solid/copy-button";
-import { NativeSelect } from "@pureform/solid/native-select";
+import { IconButton } from "@pureform/solid/icon-button";
+import { Select } from "@pureform/solid/select";
 import { Text } from "@pureform/solid/text";
 import { TextField } from "@pureform/solid/text-field";
+import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, onSettled, Show, untrack } from "solid-js";
+import { css } from "../../styled-system/css";
+import { flex, hstack, vstack } from "../../styled-system/patterns";
+import {
+    ActionMenu,
+    AlertBanner,
+    cardBodyClass,
+    checkboxRowClass,
+    ConfirmDialog,
+    fieldsetResetClass,
+    mutedTextClass,
+    PageHeader,
+    StatusChip,
+} from "../components/ui";
 import { apiRequest } from "../lib/api";
 import {
     attemptCandidate,
     issueKey,
-    readKeys,
     requestSignal,
     revealNotice,
     snapshotAttempt,
@@ -21,6 +36,8 @@ import {
     type RevealedKey,
 } from "../lib/api-keys";
 import { authClient } from "../lib/auth-client";
+import { apiKeysQueryOptions } from "../lib/queries";
+import { toaster } from "../lib/toaster";
 import { getOrganizationViewFn } from "../server/data";
 
 const SCOPES = [
@@ -54,11 +71,11 @@ function OrganizationApiKeys() {
             when={view().can.manageApiKeys && view().apiKeys !== null}
             fallback={
                 <Card variant="outlined">
-                    <div class="lp-card-body">
+                    <div class={cardBodyClass}>
                         <Text as="h1" textStyle="headlineSmall">
                             Access restricted
                         </Text>
-                        <Text as="p" textStyle="bodyMedium" class="lp-muted">
+                        <Text as="p" textStyle="bodyMedium" class={mutedTextClass}>
                             Only organization admins and owners can view or manage API keys.
                         </Text>
                     </div>
@@ -84,9 +101,14 @@ function ApiKeysPanel(props: {
     freshForMs: number;
 }) {
     const navigate = useNavigate();
-    const initialInterrupted = interruptedAttempts.get(props.organizationId) ?? null;
-    const [keys, setKeys] = createSignal<KeySummary[]>(props.initialKeys);
-    const [fresh, setFresh] = createSignal(props.initialFresh);
+    const queryClient = useQueryClient();
+    const initialInterrupted = interruptedAttempts.get(untrack(() => props.organizationId)) ?? null;
+    const keysQuery = useQuery(() => ({
+        ...apiKeysQueryOptions(props.organizationId),
+        initialData: props.initialKeys,
+    }));
+    const keys = () => keysQuery.data;
+    const [fresh, setFresh] = createSignal(untrack(() => props.initialFresh));
     const [revealed, setRevealed] = createSignal<RevealedKey | null>(null);
     const [uncertain, setUncertain] = createSignal<KeyAttempt | null>(initialInterrupted);
     const [restoreRefresh, setRestoreRefresh] = createSignal(initialInterrupted !== null);
@@ -109,9 +131,9 @@ function ApiKeysPanel(props: {
     let secretInput: HTMLInputElement | undefined;
 
     createEffect(
-        () => props.initialKeys,
-        (nextKeys) => {
-            setKeys(nextKeys);
+        () => ({ organizationId: props.organizationId, nextKeys: props.initialKeys }),
+        ({ organizationId, nextKeys }) => {
+            queryClient.setQueryData(apiKeysQueryOptions(organizationId).queryKey, nextKeys);
         },
     );
 
@@ -136,7 +158,10 @@ function ApiKeysPanel(props: {
             if (secretInput) secretInput.value = "";
             setRevealed(null);
             if (abandoned) {
-                interruptedAttempts.set(props.organizationId, abandoned);
+                interruptedAttempts.set(
+                    untrack(() => props.organizationId),
+                    abandoned,
+                );
                 setUncertain(abandoned);
                 setReviewReady(false);
             }
@@ -152,7 +177,10 @@ function ApiKeysPanel(props: {
         return () => {
             const abandoned = shownAttempt ?? activeAttempt;
             if (abandoned) {
-                interruptedAttempts.set(props.organizationId, abandoned);
+                interruptedAttempts.set(
+                    untrack(() => props.organizationId),
+                    abandoned,
+                );
             }
             epoch++;
             activeRequest?.abort();
@@ -174,15 +202,13 @@ function ApiKeysPanel(props: {
     async function refresh() {
         const current = epoch;
         setReviewReady(false);
-        try {
-            const nextKeys = await readKeys(props.organizationId);
-            if (current !== epoch) return;
-            setKeys(nextKeys);
-            setReviewReady(true);
-        } catch {
-            if (current !== epoch) return;
+        const result = await keysQuery.refetch();
+        if (current !== epoch) return;
+        if (result.error) {
             setError("Could not refresh the key list. Use Refresh keys to try again.");
+            return;
         }
+        setReviewReady(true);
     }
 
     async function act(call: () => Promise<void>) {
@@ -208,47 +234,55 @@ function ApiKeysPanel(props: {
         return (
             <li>
                 <Card variant="outlined">
-                    <div class="lp-card-body">
-                        <div class="lp-row-between">
-                            <div class="lp-row">
+                    <div class={cardBodyClass}>
+                        <div
+                            class={flex({
+                                justify: "space-between",
+                                align: "center",
+                                gap: "3",
+                                flexWrap: "wrap",
+                            })}
+                        >
+                            <div class={hstack({ gap: "2", flexWrap: "wrap" })}>
                                 <strong>{key.name}</strong>
                                 <code>{key.prefix}…</code>
-                                <span
-                                    class={
-                                        key.status === "active"
-                                            ? "lp-pill lp-pill-success"
-                                            : "lp-pill lp-pill-tonal"
-                                    }
-                                >
-                                    {key.status}
-                                </span>
+                                <StatusChip
+                                    label={key.status}
+                                    color={key.status === "active" ? "success" : "secondary"}
+                                />
                             </div>
-                            <Button
-                                type="button"
-                                size="small"
-                                variant="tonal"
-                                label="Revoke"
+                            <ActionMenu
+                                ariaLabel={`Actions for API key ${key.name}`}
                                 disabled={locked() || key.status === "revoked"}
-                                onClick={() => setConfirm(key)}
+                                items={[
+                                    {
+                                        value: "revoke",
+                                        label: "Revoke key",
+                                        icon: "block",
+                                        tone: "error",
+                                        disabled: locked() || key.status === "revoked",
+                                        onSelect: () => setConfirm(key),
+                                    },
+                                ]}
                             />
                         </div>
-                        <Text as="p" textStyle="bodySmall" class="lp-muted">
+                        <Text as="p" textStyle="bodySmall" class={mutedTextClass}>
                             Scopes: {key.scopes.join(", ")}. Projects:{" "}
                             {key.projectIds?.join(", ") ?? "all"}.
                         </Text>
-                        <Text as="p" textStyle="bodySmall" class="lp-muted">
+                        <Text as="p" textStyle="bodySmall" class={mutedTextClass}>
                             Creator: {key.createdBy} · Created: {key.createdAt} · Expires:{" "}
                             {key.expiresAt}
                             {key.lastUsedAt ? ` · Last used: ${key.lastUsedAt}` : ""}
                         </Text>
                         <Show when={uncertain() && attemptCandidate(key, uncertain()!)}>
-                            <div class="lp-banner lp-banner-warn">
+                            <AlertBanner tone="warning">
                                 <Text as="span" textStyle="bodySmall">
                                     Candidate for the interrupted reveal. Check the prefix, creator
                                     and creation time before revoking; a matching name alone is not
                                     proof.
                                 </Text>
-                            </div>
+                            </AlertBanner>
                         </Show>
                     </div>
                 </Card>
@@ -257,33 +291,34 @@ function ApiKeysPanel(props: {
     }
 
     return (
-        <section class="lp-stack" aria-labelledby="api-keys-heading">
-            <div class="lp-row-between">
-                <div>
-                    <Text as="h1" id="api-keys-heading" textStyle="headlineMedium">
-                        API keys
-                    </Text>
-                    <Text as="p" textStyle="bodySmall" class="lp-muted">
-                        Keys never exceed their creator's current role. Removing the creator or
-                        resetting their password disables their keys.
-                    </Text>
-                </div>
-                <Button
-                    type="button"
-                    variant="tonal"
-                    label="Refresh keys"
-                    disabled={locked()}
-                    onClick={() => void act(refresh)}
-                />
-            </div>
+        <section
+            class={vstack({ gap: "4", alignItems: "stretch" })}
+            aria-labelledby="api-keys-heading"
+        >
+            <PageHeader
+                title="API keys"
+                titleId="api-keys-heading"
+                description="Keys never exceed their creator's current role. Removing the creator or resetting their password disables their keys."
+                actions={
+                    <IconButton
+                        type="button"
+                        variant="tonal"
+                        aria-label="Refresh keys"
+                        title="Refresh keys"
+                        icon={<MaterialSymbol name="refresh" />}
+                        disabled={locked() || keysQuery.isFetching}
+                        onClick={() => void act(refresh)}
+                    />
+                }
+            />
 
             <Show when={error()}>
                 {(msg) => (
-                    <div role="alert" class="lp-banner lp-banner-error">
+                    <AlertBanner tone="error">
                         <Text as="span" textStyle="bodySmall">
                             {msg()}
                         </Text>
-                    </div>
+                    </AlertBanner>
                 )}
             </Show>
 
@@ -292,7 +327,7 @@ function ApiKeysPanel(props: {
                 fallback={
                     <>
                         <Show when={!fresh()}>
-                            <div class="lp-banner lp-banner-warn">
+                            <AlertBanner tone="warning">
                                 <Text as="p" textStyle="bodySmall">
                                     Issuing a key needs a sign-in from the last 15 minutes. Sign out
                                     and sign in again before filling in the form.
@@ -331,12 +366,12 @@ function ApiKeysPanel(props: {
                                         }
                                     />
                                 </div>
-                            </div>
+                            </AlertBanner>
                         </Show>
 
                         <Show when={uncertain()}>
                             {(u) => (
-                                <div role="alert" class="lp-banner lp-banner-warn">
+                                <AlertBanner tone="warning" role="alert">
                                     <Text as="p" textStyle="bodySmall">
                                         {u().keyId
                                             ? `The reveal for “${u().name}” (${u().prefix}…) was cleared when you left.`
@@ -363,21 +398,23 @@ function ApiKeysPanel(props: {
                                             }}
                                         />
                                     </div>
-                                </div>
+                                </AlertBanner>
                             )}
                         </Show>
 
                         <Card variant="outlined">
-                            <div class="lp-card-body">
-                                <Text as="h2" textStyle="titleLarge">
-                                    Issue an API key
-                                </Text>
-                                <Text as="p" textStyle="bodySmall" class="lp-muted">
-                                    If you leave while issuing, check the list and revoke any key
-                                    whose value you did not save.
-                                </Text>
+                            <div class={cardBodyClass}>
+                                <div class={vstack({ gap: "1", alignItems: "flex-start" })}>
+                                    <Text as="h2" textStyle="titleLarge">
+                                        Issue an API key
+                                    </Text>
+                                    <Text as="p" textStyle="bodySmall" class={mutedTextClass}>
+                                        If you leave while issuing, check the list and revoke any
+                                        key whose value you did not save.
+                                    </Text>
+                                </div>
                                 <form
-                                    class="lp-stack-sm"
+                                    class={vstack({ gap: "3", alignItems: "stretch" })}
                                     onSubmit={async (event) => {
                                         event.preventDefault();
                                         if (
@@ -422,6 +459,11 @@ function ApiKeysPanel(props: {
                                                 );
                                                 setRevealed(result.key);
                                                 setConfirm(null);
+                                                toaster.success({
+                                                    title: "API key issued",
+                                                    description:
+                                                        "Save the key now before dismissing.",
+                                                });
                                             } else if (result.kind === "rejected") {
                                                 setError(result.message);
                                                 if (result.status === 401 || result.status === 403)
@@ -441,7 +483,15 @@ function ApiKeysPanel(props: {
                                     }}
                                 >
                                     <fieldset
-                                        class="lp-fieldset lp-stack-sm"
+                                        class={css({
+                                            border: "none",
+                                            padding: 0,
+                                            margin: 0,
+                                            minWidth: 0,
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            gap: "3",
+                                        })}
                                         disabled={
                                             busy() ||
                                             restoreRefresh() ||
@@ -457,24 +507,25 @@ function ApiKeysPanel(props: {
                                             onValueChange={(details) => setName(details.value)}
                                             required
                                         />
-                                        <NativeSelect
-                                            aria-label="Expires in"
+                                        <Select
+                                            variant="outlined"
+                                            label="Expires in"
                                             value={expiresInDays()}
-                                            onValueChange={(details) =>
-                                                setExpiresInDays(details.value)
-                                            }
+                                            onValueChange={(details) => {
+                                                if (details.value) setExpiresInDays(details.value);
+                                            }}
                                             items={[1, 7, 30, 90, 365].map((days) => ({
                                                 value: String(days),
                                                 label: `Expires in ${days} days`,
                                             }))}
                                         />
-                                        <div class="lp-stack-sm">
+                                        <div class={vstack({ gap: "2", alignItems: "flex-start" })}>
                                             <Text as="span" textStyle="labelLarge">
                                                 Permissions
                                             </Text>
                                             <For each={SCOPES}>
                                                 {([scope, label]) => (
-                                                    <label class="lp-checkbox-row">
+                                                    <label class={checkboxRowClass}>
                                                         <Checkbox
                                                             checked={scopes().includes(scope)}
                                                             disabled={
@@ -501,7 +552,7 @@ function ApiKeysPanel(props: {
                                                 )}
                                             </For>
                                         </div>
-                                        <label class="lp-checkbox-row">
+                                        <label class={checkboxRowClass}>
                                             <Checkbox
                                                 checked={limited()}
                                                 aria-label="Restrict to selected projects"
@@ -520,7 +571,12 @@ function ApiKeysPanel(props: {
                                             <span>Restrict to selected projects (up to 50)</span>
                                         </label>
                                         <Show when={limited()}>
-                                            <div class="lp-stack-sm">
+                                            <div
+                                                class={vstack({
+                                                    gap: "2",
+                                                    alignItems: "flex-start",
+                                                })}
+                                            >
                                                 <Text as="span" textStyle="labelLarge">
                                                     Allowed projects
                                                 </Text>
@@ -530,7 +586,7 @@ function ApiKeysPanel(props: {
                                                         <Text
                                                             as="p"
                                                             textStyle="bodySmall"
-                                                            class="lp-muted"
+                                                            class={mutedTextClass}
                                                         >
                                                             No projects available. Create a project
                                                             first or use an unrestricted key.
@@ -539,7 +595,7 @@ function ApiKeysPanel(props: {
                                                 >
                                                     <For each={props.projects}>
                                                         {(project) => (
-                                                            <label class="lp-checkbox-row">
+                                                            <label class={checkboxRowClass}>
                                                                 <Checkbox
                                                                     checked={selectedProjects().includes(
                                                                         project.id,
@@ -593,27 +649,39 @@ function ApiKeysPanel(props: {
             >
                 {(rev) => (
                     <Card variant="outlined">
-                        <div class="lp-card-body" role="region" aria-label="New API key">
+                        <div class={cardBodyClass} role="region" aria-label="New API key">
                             <Text as="p" role="status" textStyle="titleMedium">
                                 Save this key now. It cannot be retrieved again. Do not leave until
                                 you have saved it.
                             </Text>
-                            <div class="lp-row">
-                                <input
-                                    ref={secretInput}
+                            <div
+                                class={hstack({ gap: "2", flexWrap: "wrap", alignItems: "center" })}
+                            >
+                                <div class={css({ flex: "1 1 20rem" })}>
+                                    <TextField
+                                        variant="outlined"
+                                        label="API key"
+                                        value={rev().secret}
+                                        readOnly
+                                        autocomplete="off"
+                                        spellcheck={false}
+                                        slotProps={{
+                                            input: {
+                                                ref: (el: HTMLElement) => {
+                                                    if (el instanceof HTMLInputElement) {
+                                                        secretInput = el;
+                                                    }
+                                                },
+                                            },
+                                        }}
+                                    />
+                                </div>
+                                <CopyButton
                                     value={rev().secret}
-                                    readonly
-                                    autocomplete="off"
-                                    spellcheck={false}
-                                    style={{
-                                        flex: "1 1 20rem",
-                                        padding: "0.65rem 0.75rem",
-                                        "font-family": "var(--pf-fonts-mono, monospace)",
-                                        "border-radius": "0.5rem",
-                                        border: "1px solid var(--pf-colors-outline, #74777f)",
-                                    }}
+                                    onCopy={() =>
+                                        toaster.success({ title: "API key copied to clipboard" })
+                                    }
                                 />
-                                <CopyButton value={rev().secret} />
                             </div>
                             <div>
                                 <Button
@@ -637,74 +705,97 @@ function ApiKeysPanel(props: {
                 )}
             </Show>
 
-            <Show when={confirm()}>
-                {(target) => (
-                    <div role="group" aria-label="Confirm key revocation" class="lp-banner">
-                        <Text as="p" textStyle="bodyMedium">
-                            Revoke “{target().name}” ({target().prefix}…)? This cannot be undone.
-                        </Text>
-                        <div class="lp-row">
-                            <Button
-                                type="button"
-                                variant="filled"
-                                label="Confirm revoke"
-                                disabled={locked()}
-                                onClick={() =>
-                                    void act(async () => {
-                                        const lifetime = requestSignal();
-                                        let result: Awaited<ReturnType<typeof apiRequest>>;
-                                        try {
-                                            result = await apiRequest(
-                                                "DELETE",
-                                                `/organizations/${encodeURIComponent(props.organizationId)}/api-keys/${encodeURIComponent(target().id)}`,
-                                                undefined,
-                                                lifetime.signal,
-                                            );
-                                        } finally {
-                                            lifetime.dispose();
-                                        }
-                                        if (!result.ok) {
-                                            setError(result.message);
-                                            return;
-                                        }
-                                        setKeys((old) =>
-                                            old.map((key) =>
-                                                key.id === target().id
-                                                    ? { ...key, status: "revoked" }
-                                                    : key,
-                                            ),
-                                        );
-                                        setConfirm(null);
-                                        await refresh();
-                                    })
-                                }
-                            />
-                            <Button
-                                type="button"
-                                variant="tonal"
-                                label="Cancel"
-                                disabled={locked()}
-                                onClick={() => setConfirm(null)}
-                            />
-                        </div>
-                    </div>
-                )}
-            </Show>
+            <ConfirmDialog
+                open={confirm() !== null}
+                onOpenChange={(open) => {
+                    if (!open) setConfirm(null);
+                }}
+                icon="warning"
+                headline="Revoke API key?"
+                body={
+                    <Text as="p" textStyle="bodyMedium">
+                        Revoke “{confirm()?.name}” ({confirm()?.prefix}…)? This cannot be undone.
+                    </Text>
+                }
+                confirmLabel="Confirm revoke"
+                confirmColor="error"
+                pending={locked()}
+                onConfirm={() => {
+                    const target = confirm();
+                    if (!target) return;
+                    void act(async () => {
+                        const lifetime = requestSignal();
+                        let result: Awaited<ReturnType<typeof apiRequest>>;
+                        try {
+                            result = await apiRequest(
+                                "DELETE",
+                                `/organizations/${encodeURIComponent(props.organizationId)}/api-keys/${encodeURIComponent(target.id)}`,
+                                undefined,
+                                lifetime.signal,
+                            );
+                        } finally {
+                            lifetime.dispose();
+                        }
+                        if (!result.ok) {
+                            setError(result.message);
+                            toaster.error({
+                                title: "Could not revoke API key",
+                                description: result.message,
+                            });
+                            return;
+                        }
+                        queryClient.setQueryData<KeySummary[]>(
+                            apiKeysQueryOptions(props.organizationId).queryKey,
+                            (old) =>
+                                (old ?? []).map((key) =>
+                                    key.id === target.id ? { ...key, status: "revoked" } : key,
+                                ),
+                        );
+                        setConfirm(null);
+                        toaster.success({
+                            title: "API key revoked",
+                            description: target.name,
+                        });
+                        await refresh();
+                    });
+                }}
+            />
 
             <Show when={keys().length === 0}>
-                <Text as="p" textStyle="bodyMedium" class="lp-muted">
+                <Text as="p" textStyle="bodyMedium" class={mutedTextClass}>
                     No API keys yet.
                 </Text>
             </Show>
 
-            <ul class="lp-list-reset">
+            <ul
+                class={css({
+                    listStyle: "none",
+                    margin: 0,
+                    padding: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "3",
+                })}
+            >
                 <For each={active()}>{(key) => KeyCard(key)}</For>
             </ul>
 
             <Show when={other().length > 0}>
-                <details>
-                    <summary>Other keys ({other().length})</summary>
-                    <ul class="lp-list-reset" style={{ "margin-top": "0.75rem" }}>
+                <details class={fieldsetResetClass}>
+                    <summary class={css({ cursor: "pointer", fontWeight: "500" })}>
+                        Other keys ({other().length})
+                    </summary>
+                    <ul
+                        class={css({
+                            listStyle: "none",
+                            margin: 0,
+                            marginTop: "3",
+                            padding: 0,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "3",
+                        })}
+                    >
                         <For each={other()}>{(key) => KeyCard(key)}</For>
                     </ul>
                 </details>

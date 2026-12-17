@@ -17,6 +17,7 @@ docs/guidelines/
 .agents/agent-choices.local.md
 apps/controller/src/routeTree.gen.ts
 apps/controller/.pureform/
+apps/controller/styled-system/
 packages/database/src/.tmp-migrations-*/
 
 # @@omni-managed:begin (managed by `omni ignore sync`; do not edit by hand)
