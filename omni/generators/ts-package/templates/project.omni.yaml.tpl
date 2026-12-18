@@ -6,7 +6,7 @@ extends:
   - "@workspace/omni/presets/ts-vite-lib.omni.yaml"
 {% elif inputs.package_type == 'ui-lib' %}
   - "@workspace/omni/presets/ts-vite-ui-lib.omni.yaml"
-{% elif inputs.package_type == 'app' %}
+{% elif inputs.package_type == 'app' or inputs.package_type == 'bun-app' %}
   - "@workspace/omni/presets/ts-vite-app.omni.yaml"
 {% elif inputs.package_type == 'script' %}
   - "@workspace/omni/presets/ts-vite-script.omni.yaml"
@@ -21,7 +21,7 @@ dependencies:
     - "@{{ vars.scope_name }}/vitest-config"
 
 tasks:
-{% if inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'script' or inputs.package_type == 'app' %}
+{% if inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'script' or inputs.package_type == 'app' or inputs.package_type == 'bun-app' %}
   test:unit:
     enabled: {{ inputs.unit_test | default(value=false) }}
 
@@ -56,7 +56,7 @@ tasks:
   test:service:
     enabled: {{ inputs.package_type == 'service-tests' }}
 {% endif %}
-{% if inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'script' or inputs.package_type == 'app' %}
+{% if inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'script' or inputs.package_type == 'app' or inputs.package_type == 'bun-app' %}
 meta:
   publish: {{ inputs.published }}
 {% endif %}

@@ -3,7 +3,9 @@
 // repository: the migrations import `kysely` and the auth schema, which are inlined. File names
 // keep their `<date>_<sequence>_<what>` stem, which is what the migration table records.
 import { readdirSync, rmSync } from "node:fs";
+import { builtinModules } from "node:module";
 import path from "node:path";
+import { build } from "vite";
 
 const out = process.argv[2];
 if (!out) throw new Error("Usage: bun bundle-migrations.mjs <outDir>");
@@ -20,14 +22,31 @@ for (const name of files) {
 }
 if (files.length === 0) throw new Error(`No migrations found in ${source}.`);
 for (const file of files.sort()) {
-    const result = await Bun.build({
-        entrypoints: [path.join(source, file)],
-        outdir: target,
-        naming: file.replace(/\.ts$/, ".mjs"),
-        target: "bun",
-        format: "esm",
+    await build({
+        configFile: false,
+        logLevel: "silent",
+        ssr: {
+            noExternal: true,
+            external: ["bun"],
+            target: "node",
+        },
+        build: {
+            ssr: path.join(source, file),
+            target: "esnext",
+            outDir: target,
+            emptyOutDir: false,
+            rolldownOptions: {
+                external: (id) =>
+                    id.startsWith("node:") ||
+                    id.startsWith("bun:") ||
+                    id === "bun" ||
+                    builtinModules.includes(id),
+                output: {
+                    format: "es",
+                    entryFileNames: file.replace(/\.ts$/, ".mjs"),
+                    codeSplitting: false,
+                },
+            },
+        },
     });
-    if (!result.success) {
-        throw new Error(`Bundling ${file} failed:\n${result.logs.join("\n")}`);
-    }
 }

@@ -3,6 +3,11 @@ import { builtinModules } from "node:module";
 import { isExternal } from "../packages/vite-config/src/library";
 import cli from "../apps/cli/vite.config";
 import mcp from "../apps/mcp/vite.config";
+import workerdHost from "../apps/workerd-host/vite.config";
+import router from "../apps/router/vite.config";
+import worker from "../apps/worker/vite.config";
+import controllerServer from "../apps/controller/vite.config.server";
+import controllerAdmin from "../apps/controller/vite.config.admin";
 import cliPackage from "../apps/cli/package.json";
 import mcpPackage from "../apps/mcp/package.json";
 
@@ -67,6 +72,77 @@ describe("the executables' build", () => {
             expect(lib.entry).toEqual({ [key]: "src/index.ts" });
             expect(lib.fileName("es", key)).toBe(`${key}.mjs`);
             expect(config.plugins ?? []).toEqual([]);
+        });
+    }
+});
+
+describe("standalone Bun app builds", () => {
+    type BunConfig = {
+        ssr?: { noExternal?: unknown; external?: unknown; target?: unknown };
+        build?: {
+            ssr?: unknown;
+            outDir?: unknown;
+            rolldownOptions?: {
+                external?: unknown;
+                output?: { entryFileNames?: unknown; codeSplitting?: unknown };
+            };
+        };
+    };
+    const cases = [
+        {
+            name: "workerd-host",
+            config: workerdHost as BunConfig,
+            entry: "src/index.ts",
+            outDir: "dist",
+            fileName: "index.js",
+        },
+        {
+            name: "router",
+            config: router as BunConfig,
+            entry: "src/index.ts",
+            outDir: "dist",
+            fileName: "index.js",
+        },
+        {
+            name: "worker",
+            config: worker as BunConfig,
+            entry: "src/index.ts",
+            outDir: "dist",
+            fileName: "index.js",
+        },
+        {
+            name: "controller server",
+            config: controllerServer as BunConfig,
+            entry: "src/server/bun-entry.ts",
+            outDir: ".output/server",
+            fileName: "index.mjs",
+        },
+        {
+            name: "controller admin",
+            config: controllerAdmin as BunConfig,
+            entry: "src/admin/main.ts",
+            outDir: ".output",
+            fileName: "admin.mjs",
+        },
+    ];
+
+    for (const { name, config, entry, outDir, fileName } of cases) {
+        it(`${name}: bundles all dependencies into a single ${outDir}/${fileName} file`, () => {
+            expect(config.ssr?.noExternal).toBe(true);
+            expect(config.ssr?.target).toBe("node");
+            expect(config.build?.ssr).toBe(entry);
+            expect(config.build?.outDir).toBe(outDir);
+            expect(config.build?.rolldownOptions?.output?.entryFileNames).toBe(fileName);
+            expect(config.build?.rolldownOptions?.output?.codeSplitting).toBe(false);
+
+            const external = config.build?.rolldownOptions?.external as (id: string) => boolean;
+            expect(typeof external).toBe("function");
+            for (const id of ["bun", "bun:sqlite", "node:fs", "fs"]) {
+                expect(external(id), id).toBe(true);
+            }
+            for (const id of ["commander", "kysely", "@solidjs/web", "@launchpad-kit/services"]) {
+                expect(external(id), id).toBe(false);
+            }
         });
     }
 });

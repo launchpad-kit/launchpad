@@ -14,8 +14,12 @@ when tools, generators, or their commands change.
   [Omni tasks](#omni-tasks).
 - TypeScript 7 checks types; `@typescript/typescript6` provides the compiler API
   required by declaration tooling, as in Pureform.
-- Vite builds libraries and the controller; Nitro's `bun` preset emits the
-  controller's `.output/`. No custom HTTP/static-file server is maintained.
+- Vite builds every package and application in the workspace: unbundled libraries
+  and published CLI/MCP executables via `@launchpad-kit/vite-config/library` and
+  `/script`, standalone Bun server/worker/router/admin executables via
+  `@launchpad-kit/vite-config/app` (`createBunAppConfig`), bundled migrations in
+  `packages/database/scripts/bundle-migrations.mjs`, and the controller's Solid 2
+  client + SSR server into `.output/`.
 - The controller's Vite build generates Pureform's Panda registry in `.pureform/`
   and Panda's recipe functions in `styled-system/`. Both directories are ignored
   and restored as build outputs; `panda.config.ts` and the Pureform plugin share

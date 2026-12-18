@@ -1,3 +1,10 @@
+{% if inputs.package_type == "bun-app" %}
+import { createBunAppConfig } from "@{{ vars.scope_name }}/vite-config/app";
+
+export default createBunAppConfig({
+    entry: "src/index.ts",
+});
+{% else %}
 {% if inputs.package_type == "lib" or inputs.package_type == "ui-lib" %}
 import { createConfig } from "@{{ vars.scope_name }}/vite-config/library";
 {% elif inputs.package_type == "script" %}
@@ -35,3 +42,4 @@ export default createConfig({
         },
     },
 });
+{% endif %}

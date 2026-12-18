@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-// @ts-expect-error Built by `vite build` immediately before `bun build` compiles this entry.
+// @ts-expect-error Built by `vite build` immediately before `vite.config.server.ts` compiles this entry.
 import { handleRequest } from "../../dist/server/server.js";
 import { validateStartupSettings } from "./startup-settings";
 

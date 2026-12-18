@@ -30,10 +30,10 @@
         "build": "vite build",
         "check:types": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
         {% if inputs.unit_test | default(value=false) %}
-        , "test:unit": "vitest run --config vitest.config.unit.ts"
+        , "test:unit": "{% if inputs.package_type == 'bun-app' %}bun --bun {% endif %}vitest run --config vitest.config.unit.ts"
         {% endif %}
         {% if inputs.integration_test | default(value=false) %}
-        , "test:integration": "vitest run --config vitest.config.integration.ts"
+        , "test:integration": "{% if inputs.package_type == 'bun-app' %}bun --bun {% endif %}vitest run --config vitest.config.integration.ts"
         {% endif %}
         {% if inputs.package_type == 'service-tests' %}
         , "test:service": "vitest run --config vitest.config.service.ts"
@@ -82,6 +82,9 @@
         "@{{ vars.scope_name }}/vitest-config": "workspace:^",
         "vite": "catalog:",
         "vitest": "catalog:",
+        {% if inputs.package_type == 'bun-app' %}
+        "@types/bun": "catalog:",
+        {% endif %}
         {% if inputs.package_type == 'script' %}
         "@types/node": "catalog:",
             {% if shebang == 'bun' %}
