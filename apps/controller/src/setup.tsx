@@ -1,11 +1,13 @@
 import type { StartRequestEvent } from "@solidjs/vite-plugin";
 import { createMemoryHistory } from "@tanstack/solid-router";
 import type AppComponent from "./App";
-import { createAppRouter } from "./router";
+import { createAppRouter, createQueryClient } from "./router";
 
 export default async function setup(event: StartRequestEvent, App: typeof AppComponent) {
     const url = new URL(event.request.url);
+    const queryClient = createQueryClient();
     const router = createAppRouter(
+        queryClient,
         createMemoryHistory({ initialEntries: [url.pathname + url.search] }),
     );
 
@@ -35,5 +37,5 @@ export default async function setup(event: StartRequestEvent, App: typeof AppCom
         event.response.status = result.status;
     }
 
-    return () => <App router={router} />;
+    return () => <App queryClient={queryClient} router={router} />;
 }

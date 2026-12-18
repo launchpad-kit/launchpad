@@ -33,7 +33,6 @@
         "@solidjs/web": "catalog:",
         "@tanstack/solid-query": "catalog:",
         "@tanstack/solid-router": "catalog:",
-        "@tanstack/solid-router-ssr-query": "catalog:",
         "better-auth": "catalog:",
         "commander": "catalog:",
         "elysia": "catalog:",

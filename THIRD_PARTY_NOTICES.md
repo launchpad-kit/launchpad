@@ -20,7 +20,7 @@ own files hold the full terms. For the build-time packages the full dependency c
 
 | Licence | Packages |
 | ------- | -------- |
-| MIT | 413 |
+| MIT | 411 |
 | Apache-2.0 | 17 |
 | ISC | 6 |
 | BlueOak-1.0.0 | 4 |
@@ -182,10 +182,8 @@ own files hold the full terms. For the build-time packages the full dependency c
 | @tanstack/history | 1.162.5 | MIT |
 | @tanstack/query-core | 5.107.1 | MIT |
 | @tanstack/router-core | 1.171.39 | MIT |
-| @tanstack/router-ssr-query-core | 1.169.3 | MIT |
 | @tanstack/solid-query | 6.0.0-rc.6 | MIT |
 | @tanstack/solid-router | 2.0.0-rc.12 | MIT |
-| @tanstack/solid-router-ssr-query | 2.0.0-rc.9 | MIT |
 | @tanstack/virtual-core | 3.19.11 | MIT |
 | @tanstack/vue-virtual | 3.13.52 | MIT |
 | @tybys/wasm-util | 0.10.4 | MIT |
