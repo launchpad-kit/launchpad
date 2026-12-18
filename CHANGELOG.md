@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.12] - 2026-12-18
+
+#### Bug Fixes
+- (**controller**) create client router outside hydrate() to preserve SSR hydration keys (#187) - (dab6214) - Clarence Delmacio Manuel
+
 ## [v0.1.0-rc.11] - 2026-12-18
 
 #### Bug Fixes
