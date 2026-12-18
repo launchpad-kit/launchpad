@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.11] - 2026-12-18
+
+#### Bug Fixes
+- (**build**) unify workspace builds on Vite and fix Solid 2 SSR hydration (#185) - (7278004) - Clarence Delmacio Manuel
+
 ## [v0.1.0-rc.10] - 2026-12-18
 
 #### Features
