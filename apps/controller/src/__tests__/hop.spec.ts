@@ -225,6 +225,12 @@ describe("Start -> Elysia -> Better Auth -> PostgreSQL", () => {
         expect(await login.text()).toContain("Sign in to Launchpad");
     });
 
+    it("bundles the production Solid SSR runtime so client hydration keys match", async () => {
+        const bundle = await fs.readFile(".output/server/index.mjs", "utf8");
+        expect(bundle).not.toContain("solid-js/observe/server/provider");
+        expect(bundle).not.toMatch(/\bisDev\s*=\s*(?:true|!0)\b/);
+    });
+
     it("denies public sign-up", async () => {
         const response = await post(
             proxied,

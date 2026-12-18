@@ -6,9 +6,14 @@ import { registry } from "virtual:pureform/registry";
 import { createAppRouter } from "./router";
 import "./styles.css";
 
-const router = createAppRouter();
+export interface AppProps {
+    router?: ReturnType<typeof createAppRouter>;
+}
 
-export default function App() {
+let clientRouter: ReturnType<typeof createAppRouter> | undefined;
+
+export default function App(props: AppProps) {
+    const router = props.router ?? (clientRouter ??= createAppRouter());
     return (
         <PureformProvider registry={registry}>
             <RouterProvider router={router} />

@@ -1,11 +1,9 @@
-/// <reference types="@pureform/bundler/client-web" />
 import type { StartRequestEvent } from "@solidjs/vite-plugin";
-import { PureformProvider } from "@pureform/solid";
-import { createMemoryHistory, RouterProvider } from "@tanstack/solid-router";
-import { registry } from "virtual:pureform/registry";
+import { createMemoryHistory } from "@tanstack/solid-router";
+import type AppComponent from "./App";
 import { createAppRouter } from "./router";
 
-export default async function setup(event: StartRequestEvent) {
+export default async function setup(event: StartRequestEvent, App: typeof AppComponent) {
     const url = new URL(event.request.url);
     const router = createAppRouter(
         createMemoryHistory({ initialEntries: [url.pathname + url.search] }),
@@ -37,9 +35,5 @@ export default async function setup(event: StartRequestEvent) {
         event.response.status = result.status;
     }
 
-    return () => (
-        <PureformProvider registry={registry}>
-            <RouterProvider router={router} />
-        </PureformProvider>
-    );
+    return () => <App router={router} />;
 }
