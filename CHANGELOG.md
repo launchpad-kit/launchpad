@@ -3,6 +3,13 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.10] - 2026-12-18
+
+#### Features
+- (**controller**) migrate dashboard UI to Solid 2, TanStack Router, and Pureform (#179) - (5909b0d) - Clarence Delmacio Manuel
+- (**controller**) add static SPA mock preview build mode (#180) - (ddcb186) - Clarence Delmacio Manuel
+- (**controller**) refresh dashboard UI with Pureform, PandaCSS, and TanStack Query (#183) - (e8aa868) - Clarence Delmacio Manuel
+
 ## [v0.1.0-rc.9] - 2026-12-17
 
 #### Bug Fixes
