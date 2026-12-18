@@ -32,6 +32,8 @@ inputs:
         value: ui-lib
       - name: Application
         value: app
+      - name: Bun Application (standalone bundled executable)
+        value: bun-app
       - name: Script
         value: script
       - name: Service Tests
@@ -109,7 +111,7 @@ inputs:
     message: Do you want to add component tests (real components in a browser)?
     default: true
 
-  - if: "{{ inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'app' or inputs.package_type == 'script' }}"
+  - if: "{{ inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'app' or inputs.package_type == 'bun-app' or inputs.package_type == 'script' }}"
     name: release_group
     type: string
     message: How is this package versioned?
@@ -156,7 +158,7 @@ actions:
         - "templates/src/add.spec.ts.tpl"
         - "templates/src/add.component.spec.ts.tpl"
 
-  - if: "{{ inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'script' or (inputs.package_type == 'app' and inputs.unit_test) }}"
+  - if: "{{ inputs.package_type == 'lib' or inputs.package_type == 'ui-lib' or inputs.package_type == 'script' or ((inputs.package_type == 'app' or inputs.package_type == 'bun-app') and inputs.unit_test) }}"
     type: add-many
     base_path: templates
     files:
