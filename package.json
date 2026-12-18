@@ -72,7 +72,6 @@
         "@solidjs/vite-plugin": "3.0.1",
         "@tanstack/solid-query": "6.0.0-rc.6",
         "@tanstack/solid-router": "2.0.0-rc.12",
-        "@tanstack/solid-router-ssr-query": "2.0.0-rc.9",
         "@tanstack/router-plugin": "1.170.1",
         "@pandacss/dev": "2.7.0",
         "@pandacss/preset-base": "2.7.0",

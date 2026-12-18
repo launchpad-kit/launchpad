@@ -45,7 +45,6 @@ export function sharedUiPlugins() {
         pureform({
             target: "panda",
             options: { prefix: "pf", pandaPrefix: "pf" },
-            prune: false,
         }),
         tanstackRouter({ target: "solid", autoCodeSplitting: true }),
         pandacss({ transform: true }),

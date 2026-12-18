@@ -16,6 +16,12 @@ export default defineConfig({
     include: ["./src/**/*.{js,jsx,ts,tsx}"],
     staticCss,
     outdir: "./styled-system",
+    minify: true,
+    optimize: {
+        removeUnusedTokens: true,
+        removeUnusedKeyframes: true,
+        smartCompoundVariants: true,
+    },
     globalCss: {
         "html, body": {
             margin: 0,
