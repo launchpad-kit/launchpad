@@ -678,6 +678,33 @@ describe("the artifact quota", () => {
                 upload("ann", site([{ name: "q0.txt", content: "0" }]), { org: quotaOrg, limits }),
             ),
         ).toBe("conflict");
+        // A runtime whose body.cancel() never settles must not stall the quota refusal.
+        let cancelCalled = false;
+        let pulled = 0;
+        const stuckCancelBody = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                pulled++;
+                controller.close();
+            },
+            cancel() {
+                cancelCalled = true;
+                return new Promise<void>(() => {});
+            },
+        });
+        expect(
+            await code(
+                uploadArtifact(
+                    testDb.db,
+                    people.ann!,
+                    quotaOrg,
+                    stuckCancelBody,
+                    { contentLength: 100, projectId: projects[quotaOrg]! },
+                    deps(limits),
+                ),
+            ),
+        ).toBe("conflict");
+        expect(cancelCalled).toBe(true);
+        expect(pulled).toBe(0);
     });
 });
 

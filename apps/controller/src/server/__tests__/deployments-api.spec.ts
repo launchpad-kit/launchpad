@@ -29,6 +29,7 @@ import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createApi } from "../api";
+import { withClientIp } from "../client-ip";
 
 // The HTTP adapter against a real PostgreSQL: scopes, project restriction, framing, the off
 // switch and response shapes, through bearer API keys exactly as automation sends them.
@@ -38,6 +39,7 @@ let org = "";
 let p1 = "";
 let p2 = "";
 let owner: Principal;
+let operator: Principal;
 let api: ReturnType<typeof createApi>;
 let offApi: ReturnType<typeof createApi>;
 let auth: ReturnType<typeof createAuth>;
@@ -134,12 +136,13 @@ beforeAll(async () => {
             .execute();
     }
     owner = { userId: ann, instanceRole: "user" };
+    operator = { userId: root, instanceRole: "operator" };
     org = (
-        await createOrganization(
-            testDb.db,
-            { userId: root, instanceRole: "operator" },
-            { name: "Acme", slug: "acme", ownerEmail: "ann@example.com" },
-        )
+        await createOrganization(testDb.db, operator, {
+            name: "Acme",
+            slug: "acme",
+            ownerEmail: "ann@example.com",
+        })
     ).id;
     p1 = (await createProject(testDb.db, owner, org, { name: "One", slug: "one" })).id;
     p2 = (await createProject(testDb.db, owner, org, { name: "Two", slug: "two" })).id;
@@ -796,5 +799,86 @@ describe("apps and deployments over HTTP", () => {
         expect(
             (await call(api, "remover", "DELETE", `${base()}/deployments/${randomUUID()}`)).status,
         ).toBe(404);
+    });
+
+    it("returns 409 immediately over HTTP when an organization reaches maxArtifacts", async () => {
+        const quotaOrg = (
+            await createOrganization(testDb.db, operator, {
+                name: "Quota HTTP Org",
+                slug: `quota-http-${randomUUID().slice(0, 8)}`,
+                ownerEmail: "ann@example.com",
+            })
+        ).id;
+        const quotaProject = (
+            await createProject(testDb.db, owner, quotaOrg, {
+                name: "Quota Project",
+                slug: "quota-project",
+            })
+        ).id;
+        const sessionId = randomUUID();
+        await sql`insert into "session" ("id", "token", "userId", "expiresAt", "updatedAt")
+            values (${sessionId}, ${randomUUID()}, ${owner.userId}, now() + interval '1 hour', now())`.execute(
+            testDb.db,
+        );
+        const quotaKey = (
+            await createApiKey(
+                testDb.db,
+                owner,
+                quotaOrg,
+                { name: "quota-deployer", scopes: ["app:deploy"], expiresInDays: 1 },
+                sessionId,
+            )
+        ).secret;
+        const quotaApi = createApi({
+            auth,
+            db: testDb.db,
+            origin: BASE,
+            invitations: {
+                enabled: false,
+                mailer: null,
+                baseUrl: BASE,
+                publicSignup: false,
+                hashPassword: async (password: string) => password,
+            },
+            artifacts: { dataDir, limits: { maxArtifacts: 1 } },
+            deployments: { dataDir, settings: parseDeploymentConfig(env) },
+        });
+        const server = Bun.serve({
+            port: 0,
+            fetch(request) {
+                return quotaApi.fetch(withClientIp(request, "127.0.0.1"));
+            },
+        });
+        try {
+            const url = `http://127.0.0.1:${server.port}/api/v1/organizations/${quotaOrg}/projects/${quotaProject}/artifacts`;
+            const first = await fetch(url, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${quotaKey}`,
+                    "content-type": "application/gzip",
+                },
+                body: new Blob([archive()]),
+                signal: AbortSignal.timeout(3000),
+            });
+            expect(first.status).toBe(201);
+
+            const second = await fetch(url, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${quotaKey}`,
+                    "content-type": "application/gzip",
+                },
+                body: new Blob([archive()]),
+                signal: AbortSignal.timeout(3000),
+            });
+            expect(second.status).toBe(409);
+            expect(errorSchema.parse(await second.json())).toMatchObject({
+                code: "conflict",
+                status: 409,
+                title: "This organization has too many stored artifacts.",
+            });
+        } finally {
+            server.stop(true);
+        }
     });
 });
