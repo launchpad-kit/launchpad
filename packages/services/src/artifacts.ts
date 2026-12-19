@@ -210,17 +210,17 @@ export async function uploadArtifact(
     const limits = resolveLimits(deps.limits);
     if (!body) throw new ServiceError("invalid", "The request has no body.");
     if (meta.contentLength !== null && meta.contentLength > limits.maxUploadBytes) {
-        await body.cancel().catch(() => {});
+        void body.cancel().catch(() => {});
         throw new ServiceError("too-large", "The upload is larger than the allowed size.");
     }
     // Fail before reading anything when the organization has no room left.
     if ((await countArtifacts(db, organizationId)) >= limits.maxArtifacts) {
-        await body.cancel().catch(() => {});
+        void body.cancel().catch(() => {});
         throw new ServiceError("conflict", "This organization has too many stored artifacts.");
     }
 
     if (!takeUploadSlot(organizationId, limits.maxConcurrentUploads)) {
-        await body.cancel().catch(() => {});
+        void body.cancel().catch(() => {});
         throw new ServiceError("conflict", "Too many uploads are in progress. Try again shortly.");
     }
     let temp = "";
@@ -291,7 +291,7 @@ async function receive(
             if (result.done) break;
             bytes += result.value.byteLength;
             if (bytes > limits.maxUploadBytes) {
-                await reader.cancel().catch(() => {});
+                void reader.cancel().catch(() => {});
                 throw new ServiceError("too-large", "The upload is larger than the allowed size.");
             }
             hash.update(result.value);

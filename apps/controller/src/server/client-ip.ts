@@ -19,9 +19,21 @@ export function resolveClientIp(options: {
 }
 
 // A trusted copy of the request: spoofable headers are replaced, never merged.
+// Constructs from `(request.url, init)` instead of `new Request(request, { headers })`
+// because Bun's Request-from-Request copy produces a body stream whose `.cancel()`
+// promise never settles on incoming `Bun.serve` requests.
 export function withClientIp(request: Request, clientIp: string): Request {
     const headers = new Headers(request.headers);
     headers.delete(CLIENT_IP_HEADER);
     headers.set(CLIENT_IP_HEADER, clientIp);
-    return new Request(request, { headers });
+    const init: RequestInit & { duplex?: "half" } = {
+        method: request.method,
+        headers,
+        signal: request.signal,
+    };
+    if (request.method !== "GET" && request.method !== "HEAD" && request.body !== null) {
+        init.body = request.body;
+        init.duplex = "half";
+    }
+    return new Request(request.url, init);
 }

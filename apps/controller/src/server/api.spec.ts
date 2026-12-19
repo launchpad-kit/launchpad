@@ -3,7 +3,7 @@ import { errorSchema } from "@launchpad-kit/contracts";
 import { createDatabase } from "@launchpad-kit/database";
 import { describe, expect, it } from "vitest";
 import { createApi } from "./api";
-import { resolveClientIp } from "./client-ip";
+import { resolveClientIp, withClientIp } from "./client-ip";
 import type { GateOutcome } from "./schema-gate";
 
 const config = loadAuthConfig({
@@ -148,6 +148,45 @@ describe("client address resolution", () => {
         expect(
             resolveClientIp({ forwardedFor: null, socketIp: null, trustedProxy: true }),
         ).toBeNull();
+    });
+
+    it("preserves a cancellable request body stream over HTTP when replacing the client IP", async () => {
+        const server = Bun.serve({
+            port: 0,
+            async fetch(request) {
+                const wrapped = withClientIp(request, "203.0.113.42");
+                await wrapped.body?.cancel();
+                return Response.json(
+                    {
+                        ip: wrapped.headers.get("x-launchpad-client-ip"),
+                        code: "conflict",
+                        status: 409,
+                        title: "This organization has too many stored artifacts.",
+                    },
+                    { status: 409 },
+                );
+            },
+        });
+        try {
+            const response = await fetch(`http://127.0.0.1:${server.port}/upload`, {
+                method: "POST",
+                headers: {
+                    "content-type": "application/gzip",
+                    "x-launchpad-client-ip": "198.51.100.1",
+                },
+                body: new Blob([new Uint8Array(1024)]),
+                signal: AbortSignal.timeout(2000),
+            });
+            expect(response.status).toBe(409);
+            expect(await response.json()).toEqual({
+                ip: "203.0.113.42",
+                code: "conflict",
+                status: 409,
+                title: "This organization has too many stored artifacts.",
+            });
+        } finally {
+            server.stop(true);
+        }
     });
 });
 

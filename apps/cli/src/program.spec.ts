@@ -184,6 +184,37 @@ it.skipIf(process.platform === "win32")(
     },
 );
 
+it("surfaces the controller's 409 artifact quota error clearly on artifact upload", async () => {
+    const siteDir = path.join(dir, "site");
+    await fs.mkdir(siteDir, { recursive: true });
+    await fs.writeFile(path.join(siteDir, "index.html"), "<p>Fixture site</p>");
+    const fake = fakeIo();
+    fake.io.workingDir = dir;
+    fake.io.context = createContext(
+        {
+            LAUNCHPAD_CONFIG_DIR: path.join(dir, "config"),
+            LAUNCHPAD_CONTROLLER: CONTROLLER,
+            LAUNCHPAD_API_KEY: KEY,
+            LAUNCHPAD_ORG: ORG,
+        },
+        {
+            fetch: (async () =>
+                json(
+                    {
+                        code: "conflict",
+                        status: 409,
+                        title: "This organization has too many stored artifacts.",
+                    },
+                    409,
+                )) as typeof fetch,
+        },
+    );
+    expect(await run(["artifact", "upload", "project", "site", "--directory"], fake.io)).toBe(
+        EXIT.failure,
+    );
+    expect(fake.err.join("\n")).toContain("This organization has too many stored artifacts.");
+});
+
 beforeEach(async () => {
     controllerDown = false;
     dir = await fs.mkdtemp(path.join(os.tmpdir(), "launchpad-cli-"));
