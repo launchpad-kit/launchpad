@@ -520,6 +520,15 @@ export async function deleteDeletedDeploymentArtifacts(
                     .executeTakeFirst();
                 if (!canCollect) return { kind: "skipped" } as const;
 
+                const sharedWithOtherProject = await trx
+                    .selectFrom("artifact_project")
+                    .select("project_id")
+                    .where("artifact_id", "=", artifactId)
+                    .where("organization_id", "=", organizationId)
+                    .where("project_id", "<>", deployment.project_id)
+                    .executeTakeFirst();
+                if (sharedWithOtherProject) return { kind: "skipped" } as const;
+
                 await trx
                     .updateTable("artifact")
                     .set({ collected_at: sql<Date>`now()` })
@@ -614,10 +623,19 @@ export async function runGarbageCollection(
         dataDir: deps.dataDir,
         retentionSeconds: artifactRetentionSeconds,
     });
-    const { removed, restored } = await sweepOrphanArtifactFiles(db, {
-        dataDir: deps.dataDir,
-        retentionSeconds: artifactRetentionSeconds,
-    });
+    let removed = 0;
+    let restored = 0;
+    let cursor: string | null = null;
+    do {
+        const page = await sweepOrphanArtifactFiles(db, {
+            dataDir: deps.dataDir,
+            retentionSeconds: artifactRetentionSeconds,
+            cursor,
+        });
+        removed += page.removed;
+        restored += page.restored;
+        cursor = page.nextCursor;
+    } while (cursor !== null);
 
     const result: GcResult = {
         expiredDeploymentsQueued: queued.length,

@@ -517,6 +517,33 @@ export async function uploadArtifact(
             throw new ServiceError("conflict", "This organization has too many stored artifacts.");
         }
 
+        if (existing) {
+            const restored = await trx
+                .updateTable("artifact")
+                .set({ collected_at: null, created_at: sql<Date>`now()` })
+                .where("id", "=", existing.id)
+                .returning(["id", "created_at", "size_bytes", "expanded_bytes", "entry_count"])
+                .executeTakeFirstOrThrow();
+            await trx
+                .insertInto("artifact_project")
+                .values({
+                    artifact_id: restored.id,
+                    organization_id: organizationId,
+                    project_id: meta.projectId,
+                })
+                .onConflict((oc) => oc.doNothing())
+                .execute();
+            return {
+                id: restored.id,
+                digest,
+                sizeBytes: Number(restored.size_bytes),
+                expandedBytes: Number(restored.expanded_bytes),
+                entryCount: restored.entry_count,
+                createdAt: restored.created_at,
+                reused: false,
+            };
+        }
+
         const inserted = await trx
             .insertInto("artifact")
             .values({

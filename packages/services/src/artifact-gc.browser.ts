@@ -207,6 +207,15 @@ export async function deleteDeletedDeploymentArtifacts(
                 .executeTakeFirst();
             if (!canCollect) return "skipped" as const;
 
+            const sharedWithOtherProject = await trx
+                .selectFrom("artifact_project")
+                .select("project_id")
+                .where("artifact_id", "=", artifactId)
+                .where("organization_id", "=", organizationId)
+                .where("project_id", "<>", deployment.project_id)
+                .executeTakeFirst();
+            if (sharedWithOtherProject) return "skipped" as const;
+
             await trx
                 .updateTable("artifact")
                 .set({ collected_at: sql<Date>`now()` })
