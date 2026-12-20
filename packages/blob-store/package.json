@@ -1,6 +1,6 @@
 {
     "name": "@launchpad-kit/blob-store",
-    "version": "0.1.0-rc.12",
+    "version": "0.1.0-rc.13",
     "private": true,
     "description": "Minimal BlobStore abstraction with local filesystem and S3-compatible (RustFS) adapters",
     "type": "module",
