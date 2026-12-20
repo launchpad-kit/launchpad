@@ -1,6 +1,6 @@
 {
     "name": "@launchpad-kit/worker",
-    "version": "0.1.0-rc.12",
+    "version": "0.1.0-rc.13",
     "private": true,
     "description": "The deployment worker: prepares runtime units and publishes manifests to the router",
     "type": "module",

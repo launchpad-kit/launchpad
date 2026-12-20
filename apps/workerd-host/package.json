@@ -1,6 +1,6 @@
 {
     "name": "@launchpad-kit/workerd-host",
-    "version": "0.1.0-rc.12",
+    "version": "0.1.0-rc.13",
     "private": true,
     "description": "Self-hosted workerd runtime host: dynamic control plane and isolate data plane for Launchpad",
     "type": "module",

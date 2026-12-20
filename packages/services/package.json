@@ -1,6 +1,6 @@
 {
     "name": "@launchpad-kit/services",
-    "version": "0.1.0-rc.12",
+    "version": "0.1.0-rc.13",
     "private": true,
     "description": "Framework-independent controller services",
     "type": "module",

@@ -3,6 +3,14 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.13] - 2026-12-20
+
+#### Bug Fixes
+- (**controller**) return immediate 409 on artifact quota exceeded instead of hanging (#189) - (b13a72d) - Clarence Delmacio Manuel
+
+#### Features
+- add on-demand deleted-deployment artifact deletion and GC trigger (#190) - (7227316) - Clarence Delmacio Manuel
+
 ## [v0.1.0-rc.12] - 2026-12-18
 
 #### Bug Fixes
