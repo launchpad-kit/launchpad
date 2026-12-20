@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## [v0.1.0-rc.14] - 2026-12-20
+
+#### Bug Fixes
+- (**controller**) use exact matching for TanStack Link highlighting (#193) - (76a1545) - Clarence Delmacio Manuel
+
 ## [v0.1.0-rc.13] - 2026-12-20
 
 #### Bug Fixes
