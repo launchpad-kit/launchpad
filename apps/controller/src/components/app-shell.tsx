@@ -193,6 +193,7 @@ export function AppShell(props: {
             return {
                 as: Link,
                 to: entry.to,
+                activeOptions: { exact: true },
             };
         },
     };
@@ -235,6 +236,7 @@ export function AppShell(props: {
                             fallback={
                                 <Link
                                     to="/"
+                                    activeOptions={{ exact: true }}
                                     class={hstack({
                                         gap: "2",
                                         alignItems: "center",
@@ -253,6 +255,7 @@ export function AppShell(props: {
                                 <>
                                     <Link
                                         to="/"
+                                        activeOptions={{ exact: true }}
                                         aria-label="All organizations"
                                         title="All organizations"
                                         class={hstack({
