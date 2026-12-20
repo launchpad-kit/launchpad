@@ -980,10 +980,10 @@ describe("apps and deployments over HTTP", () => {
             expect(gcBody.orphanFilesRestored).toBeGreaterThanOrEqual(0);
             const remaining = await testDb.db
                 .selectFrom("artifact")
-                .select("id")
+                .select("collected_at")
                 .where("id", "=", staleArtifact)
-                .executeTakeFirst();
-            expect(remaining).toBeUndefined();
+                .executeTakeFirstOrThrow();
+            expect(remaining.collected_at).not.toBeNull();
         } finally {
             await testDb.db
                 .updateTable("user")
