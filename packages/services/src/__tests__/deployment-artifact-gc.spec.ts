@@ -245,7 +245,7 @@ describe("deployment artifact pins", () => {
     it("deletes unreferenced artifacts of a deleted deployment on demand and skips shared live ones", async () => {
         const settings = parseDeploymentConfig({
             LAUNCHPAD_DEPLOYMENTS: "on",
-            LAUNCHPAD_APPS_DOMAIN: "apps.example.net",
+            LAUNCHPAD_APPS_DOMAIN: "apps.example.org",
             LAUNCHPAD_BASE_URL: "https://launchpad.example.net",
         });
         await source.db
@@ -306,7 +306,7 @@ describe("deployment artifact pins", () => {
     it("lets only the instance operator trigger on-demand GC", async () => {
         const settings = parseDeploymentConfig({
             LAUNCHPAD_DEPLOYMENTS: "on",
-            LAUNCHPAD_APPS_DOMAIN: "apps.example.net",
+            LAUNCHPAD_APPS_DOMAIN: "apps.example.org",
             LAUNCHPAD_BASE_URL: "https://launchpad.example.net",
         });
         const row = await artifact("gc-archive");
