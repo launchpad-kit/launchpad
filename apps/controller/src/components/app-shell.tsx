@@ -9,7 +9,7 @@ import { NavigationRail } from "@pureform/solid/navigation-rail";
 import { Separator } from "@pureform/solid/separator";
 import { SideSheet } from "@pureform/solid/side-sheet";
 import { Text } from "@pureform/solid/text";
-import { useLocation, useNavigate } from "@tanstack/solid-router";
+import { Link, useLocation, useNavigate } from "@tanstack/solid-router";
 import type { JSX } from "@solidjs/web";
 import { createSignal, onSettled, Show } from "solid-js";
 import { css } from "../../styled-system/css";
@@ -175,25 +175,6 @@ export function AppShell(props: {
         await navigate({ to: "/login" });
     }
 
-    function isOrdinaryClick(event: MouseEvent): boolean {
-        return (
-            !event.defaultPrevented &&
-            event.button === 0 &&
-            !event.metaKey &&
-            !event.ctrlKey &&
-            !event.shiftKey &&
-            !event.altKey
-        );
-    }
-
-    function onNavClick(event: MouseEvent, value: string) {
-        if (!isOrdinaryClick(event)) return;
-        const item = props.navItems.find((entry) => entry.value === value);
-        if (!item || item.external) return;
-        event.preventDefault();
-        void navigate({ to: item.to });
-    }
-
     const navigationEntries = () =>
         props.navItems.map((item) => ({
             value: item.value,
@@ -205,9 +186,13 @@ export function AppShell(props: {
     const navItemSlotProps = {
         item: ({ item }: { item: { value: string } }) => {
             const entry = props.navItems.find((candidate) => candidate.value === item.value);
+            if (!entry) return {};
+            if (entry.external) {
+                return { target: "_blank", rel: "noopener noreferrer" };
+            }
             return {
-                onClick: (event: MouseEvent) => onNavClick(event, item.value),
-                ...(entry?.external ? { target: "_blank", rel: "noopener noreferrer" } : {}),
+                as: Link,
+                to: entry.to,
             };
         },
     };
@@ -248,31 +233,26 @@ export function AppShell(props: {
                         <Show
                             when={props.org}
                             fallback={
-                                <a
-                                    href="/"
+                                <Link
+                                    to="/"
                                     class={hstack({
                                         gap: "2",
                                         alignItems: "center",
                                         color: "onSurface",
                                         textDecoration: "none",
                                     })}
-                                    onClick={(event) => {
-                                        if (!isOrdinaryClick(event)) return;
-                                        event.preventDefault();
-                                        void navigate({ to: "/" });
-                                    }}
                                 >
                                     <MaterialSymbol name="rocket_launch" />
                                     <Text as="span" textStyle="titleLarge">
                                         Launchpad
                                     </Text>
-                                </a>
+                                </Link>
                             }
                         >
                             {(org) => (
                                 <>
-                                    <a
-                                        href="/"
+                                    <Link
+                                        to="/"
                                         aria-label="All organizations"
                                         title="All organizations"
                                         class={hstack({
@@ -280,14 +260,9 @@ export function AppShell(props: {
                                             color: "onSurface",
                                             textDecoration: "none",
                                         })}
-                                        onClick={(event) => {
-                                            if (!isOrdinaryClick(event)) return;
-                                            event.preventDefault();
-                                            void navigate({ to: "/" });
-                                        }}
                                     >
                                         <MaterialSymbol name="rocket_launch" />
-                                    </a>
+                                    </Link>
                                     <Show
                                         when={props.organizations && props.organizations.length > 0}
                                         fallback={
@@ -433,6 +408,7 @@ export function AppShell(props: {
                 <SideSheet
                     open={mobileMenuOpen()}
                     onOpenChange={(details) => setMobileMenuOpen(details.open)}
+                    side="end"
                     headline="Menu"
                     closeLabel="Close menu"
                     body={
