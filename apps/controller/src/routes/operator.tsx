@@ -1,5 +1,7 @@
 import { MaterialSymbol } from "@pureform/icons-material-symbols/solid";
+import { Button } from "@pureform/solid/button";
 import { Card } from "@pureform/solid/card";
+import { Checkbox } from "@pureform/solid/checkbox";
 import { IconButton } from "@pureform/solid/icon-button";
 import { Table } from "@pureform/solid/table";
 import { Text } from "@pureform/solid/text";
@@ -7,11 +9,12 @@ import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, redirect } from "@tanstack/solid-router";
 import { createSignal, For, Show } from "solid-js";
 import { css } from "../../styled-system/css";
-import { grid, vstack } from "../../styled-system/patterns";
+import { grid, hstack, vstack } from "../../styled-system/patterns";
 import { AppShell, type NavItem } from "../components/app-shell";
 import {
     AlertBanner,
     cardBodyClass,
+    ConfirmDialog,
     mutedTextClass,
     PageHeader,
     StatusChip,
@@ -20,6 +23,7 @@ import {
     tableWrapClass,
     type SemanticTone,
 } from "../components/ui";
+import { apiCall } from "../lib/api";
 import { formatBytes } from "../lib/pagination";
 import { operatorStatusQueryOptions, operatorStatusServerQueryOptions } from "../lib/queries";
 import { toaster } from "../lib/toaster";
@@ -58,6 +62,9 @@ function OperatorStatusPage() {
     const initial = Route.useLoaderData();
     const statusQuery = useQuery(() => operatorStatusQueryOptions(initial().status));
     const [error, setError] = createSignal<string | null>(null);
+    const [gcDialogOpen, setGcDialogOpen] = createSignal(false);
+    const [bypassRetention, setBypassRetention] = createSignal(false);
+    const [runningGc, setRunningGc] = createSignal(false);
 
     const status = () => statusQuery.data;
 
@@ -78,6 +85,44 @@ function OperatorStatusPage() {
         toaster.info({ title: "Instance status refreshed" });
     }
 
+    async function triggerGc() {
+        setRunningGc(true);
+        setError(null);
+        try {
+            const body = bypassRetention() ? { artifactRetention: "0s" } : {};
+            const result = await apiCall<{
+                expiredDeploymentsQueued: number;
+                artifactsCollected: number;
+                orphanFilesRemoved: number;
+                orphanFilesRestored: number;
+            }>("POST", "/gc", { json: body });
+            if (!result.ok) {
+                setError(result.message);
+                toaster.error({
+                    title: "Garbage collection failed",
+                    description: result.message,
+                });
+                return;
+            }
+            setGcDialogOpen(false);
+            setBypassRetention(false);
+            await statusQuery.refetch();
+            toaster.success({
+                title: "Garbage collection finished",
+                description:
+                    `${result.data.artifactsCollected} artifact(s) collected · ` +
+                    `${result.data.expiredDeploymentsQueued} expired deployment(s) queued · ` +
+                    `${result.data.orphanFilesRemoved} orphan file(s) removed`,
+            });
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : "Garbage collection failed.";
+            setError(msg);
+            toaster.error({ title: "Garbage collection failed", description: msg });
+        } finally {
+            setRunningGc(false);
+        }
+    }
+
     return (
         <AppShell
             user={context().user}
@@ -95,15 +140,25 @@ function OperatorStatusPage() {
                         </>
                     }
                     actions={
-                        <IconButton
-                            type="button"
-                            variant="tonal"
-                            aria-label="Refresh status"
-                            title="Refresh status"
-                            icon={<MaterialSymbol name="refresh" />}
-                            disabled={statusQuery.isFetching}
-                            onClick={() => void refresh()}
-                        />
+                        <div class={hstack({ gap: "2" })}>
+                            <Button
+                                type="button"
+                                variant="tonal"
+                                label="Run GC"
+                                icon={<MaterialSymbol name="cleaning_services" />}
+                                disabled={runningGc()}
+                                onClick={() => setGcDialogOpen(true)}
+                            />
+                            <IconButton
+                                type="button"
+                                variant="tonal"
+                                aria-label="Refresh status"
+                                title="Refresh status"
+                                icon={<MaterialSymbol name="refresh" />}
+                                disabled={statusQuery.isFetching}
+                                onClick={() => void refresh()}
+                            />
+                        </div>
                     }
                 />
 
@@ -238,6 +293,39 @@ function OperatorStatusPage() {
                         </Show>
                     </div>
                 </Card>
+
+                <ConfirmDialog
+                    open={gcDialogOpen()}
+                    onOpenChange={(open) => {
+                        setGcDialogOpen(open);
+                        if (!open) setBypassRetention(false);
+                    }}
+                    headline="Run garbage collection?"
+                    body={
+                        <div class={vstack({ gap: "3", alignItems: "stretch" })}>
+                            <Text as="p" textStyle="bodyMedium">
+                                Queues expired unaliased deployments, collects eligible stored
+                                artifacts, and sweeps orphan archive files.
+                            </Text>
+                            <label class={hstack({ gap: "2", alignItems: "center" })}>
+                                <Checkbox
+                                    checked={bypassRetention()}
+                                    aria-label="Bypass artifact retention window"
+                                    onCheckedChange={(details) =>
+                                        setBypassRetention(details.checked === true)
+                                    }
+                                />
+                                <Text as="span" textStyle="bodySmall">
+                                    Bypass artifact retention window (collect all unreferenced
+                                    artifacts immediately)
+                                </Text>
+                            </label>
+                        </div>
+                    }
+                    confirmLabel="Run GC"
+                    pending={runningGc()}
+                    onConfirm={() => void triggerGc()}
+                />
             </div>
         </AppShell>
     );

@@ -34,7 +34,10 @@ export {
     createAliasSchema,
     deploymentSchema,
     deploymentDeletionSchema,
+    deploymentArtifactsDeletionSchema,
     deploymentEventSchema,
+    triggerGcSchema,
+    gcResultSchema,
     createAppSchema,
     createDeploymentSchema,
 } from "@launchpad-kit/contracts";

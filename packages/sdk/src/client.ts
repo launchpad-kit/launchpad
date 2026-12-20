@@ -10,6 +10,7 @@ import {
     appSchema,
     appShutdownSchema,
     artifactSchema,
+    deploymentArtifactsDeletionSchema,
     deploymentDeletionSchema,
     deploymentEventSchema,
     deploymentSchema,
@@ -301,6 +302,12 @@ export function createClient(options: ClientOptions) {
             },
             delete: (o: string, id: string) =>
                 request("DELETE", deployment(o, id), loose(deploymentDeletionSchema)),
+            deleteArtifacts: (o: string, id: string) =>
+                request(
+                    "DELETE",
+                    `${deployment(o, id)}/artifacts`,
+                    loose(deploymentArtifactsDeletionSchema),
+                ),
         },
         aliases: {
             list: (o: string, appId: string) =>

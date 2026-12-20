@@ -881,4 +881,120 @@ describe("apps and deployments over HTTP", () => {
             server.stop(true);
         }
     });
+
+    it("deletes artifacts of a deleted deployment on demand and lets only an operator session run GC", async () => {
+        const app = (await newApp()).json.id;
+        const artifact = (await upload("full", p1)).json.id;
+        const queued = await call(api, "full", "POST", `${base()}/apps/${app}/deployments`, {
+            body: { artifactId: artifact },
+        });
+        const deployment = deploymentSchema.parse(await queued.json());
+        const artifactsRoute = `${base()}/deployments/${deployment.id}/artifacts`;
+
+        // Active deployment cannot have its artifacts deleted on demand.
+        expect((await call(api, "deleter", "DELETE", artifactsRoute)).status).toBe(409);
+        expect((await call(api, "reader", "DELETE", artifactsRoute)).status).toBe(403);
+        expect((await call(api, "deleter-p2", "DELETE", artifactsRoute)).status).toBe(404);
+
+        await sql`update deployment set status = 'succeeded', desired_state = 'deleted',
+            step_done = 'verify', image_tag = ${`launchpad/site:${deployment.id}`},
+            image_id = ${`sha256:${"a".repeat(64)}`},
+            finished_at = now(), deleted_at = now() where id = ${deployment.id}`.execute(testDb.db);
+
+        const deleted = await call(api, "deleter", "DELETE", artifactsRoute);
+        expect(deleted.status).toBe(200);
+        expect(await deleted.json()).toEqual({
+            deploymentId: deployment.id,
+            collected: [artifact],
+            skipped: [],
+        });
+
+        // API keys cannot trigger instance-wide GC.
+        expect((await call(api, "full", "POST", "/v1/gc", { body: {} })).status).toBe(403);
+
+        // Operator session can trigger GC; non-operator session gets 403.
+        const gcPassword = "correct-horse-battery-staple";
+        const memberEmail = "gc-member@example.com";
+        await provisionUser(
+            { db: testDb.db, auth },
+            { email: memberEmail, name: "GC Member", password: gcPassword, actor: "operator-cli" },
+        );
+        const memberSignIn = await auth.api.signInEmail({
+            body: { email: memberEmail, password: gcPassword },
+            asResponse: true,
+        });
+        expect(memberSignIn.status).toBe(200);
+        const memberCookie = memberSignIn.headers
+            .getSetCookie()
+            .map((part) => part.split(";")[0])
+            .join("; ");
+        expect(
+            (
+                await call(api, null, "POST", "/v1/gc", {
+                    headers: { cookie: memberCookie, origin: BASE },
+                    body: {},
+                })
+            ).status,
+        ).toBe(403);
+
+        const opEmail = "gc-operator@example.com";
+        const { id: opUserId } = await provisionUser(
+            { db: testDb.db, auth },
+            { email: opEmail, name: "GC Operator", password: gcPassword, actor: "operator-cli" },
+        );
+        await testDb.db
+            .updateTable("user")
+            .set({ role: "user" })
+            .where("id", "=", operator.userId)
+            .execute();
+        try {
+            await testDb.db
+                .updateTable("user")
+                .set({ role: "operator" })
+                .where("id", "=", opUserId)
+                .execute();
+            const opSignIn = await auth.api.signInEmail({
+                body: { email: opEmail, password: gcPassword },
+                asResponse: true,
+            });
+            expect(opSignIn.status).toBe(200);
+            const opCookie = opSignIn.headers
+                .getSetCookie()
+                .map((part) => part.split(";")[0])
+                .join("; ");
+            const staleArtifact = (await upload("full", p1)).json.id;
+            const gcRes = await call(api, null, "POST", "/v1/gc", {
+                headers: { cookie: opCookie, origin: BASE },
+                body: { artifactRetention: "0s" },
+            });
+            expect(gcRes.status).toBe(200);
+            const gcBody = (await gcRes.json()) as {
+                expiredDeploymentsQueued: number;
+                artifactsCollected: number;
+                orphanFilesRemoved: number;
+                orphanFilesRestored: number;
+            };
+            expect(gcBody.artifactsCollected).toBeGreaterThanOrEqual(1);
+            expect(gcBody.expiredDeploymentsQueued).toBeGreaterThanOrEqual(0);
+            expect(gcBody.orphanFilesRemoved).toBeGreaterThanOrEqual(0);
+            expect(gcBody.orphanFilesRestored).toBeGreaterThanOrEqual(0);
+            const remaining = await testDb.db
+                .selectFrom("artifact")
+                .select("collected_at")
+                .where("id", "=", staleArtifact)
+                .executeTakeFirstOrThrow();
+            expect(remaining.collected_at).not.toBeNull();
+        } finally {
+            await testDb.db
+                .updateTable("user")
+                .set({ role: "user" })
+                .where("id", "=", opUserId)
+                .execute();
+            await testDb.db
+                .updateTable("user")
+                .set({ role: "operator" })
+                .where("id", "=", operator.userId)
+                .execute();
+        }
+    });
 });

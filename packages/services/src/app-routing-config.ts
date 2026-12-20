@@ -314,6 +314,41 @@ export function parseRetentionConfig(env: Env): RetentionSettings {
     };
 }
 
+export interface GcDefaults {
+    rollbackRetentionSeconds: number;
+    artifactRetentionSeconds: number;
+}
+
+// Default retention windows for on-demand GC on the controller, read even when scheduled
+// retention expiry (`LAUNCHPAD_RETENTION_EXPIRY`) is off.
+export function parseGcDefaults(env: Env): GcDefaults {
+    const parse = (name: string, fallback: number, min: number, max: number, rangeText: string) => {
+        const raw = env[name];
+        if (raw === undefined || raw === "") return fallback;
+        const seconds = parseDuration(raw);
+        if (seconds === null || seconds < min || seconds > max) {
+            throw new Error(`${name} must be a duration from ${rangeText}.`);
+        }
+        return seconds;
+    };
+    return {
+        rollbackRetentionSeconds: parse(
+            "LAUNCHPAD_ROLLBACK_RETENTION",
+            7 * DAY,
+            1,
+            30 * DAY,
+            "1s to 30d",
+        ),
+        artifactRetentionSeconds: parse(
+            "LAUNCHPAD_ARTIFACT_RETENTION",
+            DEFAULT_ARTIFACT_RETENTION_SECONDS,
+            MIN_ARTIFACT_RETENTION_SECONDS,
+            MAX_ARTIFACT_RETENTION_SECONDS,
+            "1h to 90d",
+        ),
+    };
+}
+
 export function parseAppRoutingConfig(env: Env): AppRoutingSettings {
     if (env.LAUNCHPAD_APPS_DOMAIN === undefined || env.LAUNCHPAD_APPS_DOMAIN === "") {
         return { enabled: false };

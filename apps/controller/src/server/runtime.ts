@@ -3,6 +3,7 @@ import { assertSchemaCurrent, createDatabase } from "@launchpad-kit/database";
 import {
     parseAliasConfig,
     parseDeploymentConfig,
+    parseGcDefaults,
     parseHeartbeatConfig,
     parseSchemaCheckConfig,
     DeploymentRecoveryError,
@@ -67,6 +68,7 @@ function compose() {
         readiness: () => getSchemaGate().check({ includeDataDirectory: true }),
         onSchemaError: () => getSchemaGate().invalidate(),
         heartbeat: parseHeartbeatConfig(process.env, "controller"),
+        gc: parseGcDefaults(process.env),
     });
     return { config, db, auth, api, invitations, features, artifacts, deployments, aliases };
 }

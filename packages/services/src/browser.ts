@@ -11,6 +11,7 @@ export * from "./contracts";
 export * from "./api-keys";
 export * from "./artifact-config";
 export * from "./artifacts.browser";
+export * from "./artifact-gc.browser";
 export * from "./status";
 export * from "./heartbeat";
 export * from "./hostname-template";

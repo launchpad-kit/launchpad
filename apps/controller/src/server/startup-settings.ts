@@ -1,5 +1,6 @@
 import {
     parseAliasConfig,
+    parseGcDefaults,
     parseHeartbeatConfig,
     parseSchemaCheckConfig,
 } from "@launchpad-kit/services";
@@ -9,6 +10,7 @@ import {
 export function validateStartupSettings() {
     // Also refuses the removed names. A bad deployment or alias setting stops the process here.
     parseAliasConfig(process.env);
+    parseGcDefaults(process.env);
     parseSchemaCheckConfig(process.env);
     parseHeartbeatConfig(process.env, "controller");
 }

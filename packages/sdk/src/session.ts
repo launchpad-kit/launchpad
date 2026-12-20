@@ -5,10 +5,12 @@ import {
     createdApiKeySchema,
     createdInvitationSchema,
     createdOrganizationSchema,
+    gcResultSchema,
     invitationSchema,
     memberSchema,
     okSchema,
     type OrganizationRoleName,
+    type TriggerGcInput,
 } from "@launchpad-kit/contracts";
 import { z } from "zod";
 import { LaunchpadApiError, LaunchpadConfigError, LaunchpadTransportError } from "./errors";
@@ -246,6 +248,10 @@ export function createSessionClient(options: SessionClientOptions) {
         organizations: {
             create: async (input: CreateOrganizationInput, extra?: SessionCallOptions) =>
                 call("POST", "/organizations", loose(createdOrganizationSchema), input, extra),
+        },
+        gc: {
+            run: async (input: TriggerGcInput = {}, extra?: SessionCallOptions) =>
+                call("POST", "/gc", loose(gcResultSchema), input, extra),
         },
         members: {
             list: async (organizationId: string, extra?: SessionCallOptions) =>

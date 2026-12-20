@@ -435,6 +435,15 @@ export function addAppCommands(
             const { client, organizationId } = await open(command);
             show(await client.deployments.delete(organizationId, id));
         });
+    deployment
+        .command("delete-artifacts <deployment-id>")
+        .description("Delete stored artifacts for a deleted deployment.")
+        .option("--confirm", "confirm deletion")
+        .action(async (id, options, command) => {
+            requireConfirmation(options.confirm);
+            const { client, organizationId } = await open(command);
+            show(await client.deployments.deleteArtifacts(organizationId, id));
+        });
 
     const alias = program
         .command("alias")
