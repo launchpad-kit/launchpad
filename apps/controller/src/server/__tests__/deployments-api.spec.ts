@@ -897,7 +897,7 @@ describe("apps and deployments over HTTP", () => {
         expect((await call(api, "deleter-p2", "DELETE", artifactsRoute)).status).toBe(404);
 
         await sql`update deployment set status = 'succeeded', desired_state = 'deleted',
-            step_done = 'verify', image_tag = 'launchpad/site:fixture',
+            step_done = 'verify', image_tag = ${`launchpad/site:${deployment.id}`},
             image_id = ${`sha256:${"a".repeat(64)}`},
             finished_at = now(), deleted_at = now() where id = ${deployment.id}`.execute(testDb.db);
 
