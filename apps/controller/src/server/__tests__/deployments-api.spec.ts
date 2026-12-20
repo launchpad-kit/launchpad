@@ -944,39 +944,57 @@ describe("apps and deployments over HTTP", () => {
         );
         await testDb.db
             .updateTable("user")
-            .set({ role: "operator" })
-            .where("id", "=", opUserId)
+            .set({ role: "user" })
+            .where("id", "=", operator.userId)
             .execute();
-        const opSignIn = await auth.api.signInEmail({
-            body: { email: opEmail, password: gcPassword },
-            asResponse: true,
-        });
-        expect(opSignIn.status).toBe(200);
-        const opCookie = opSignIn.headers
-            .getSetCookie()
-            .map((part) => part.split(";")[0])
-            .join("; ");
-        const staleArtifact = (await upload("full", p1)).json.id;
-        const gcRes = await call(api, null, "POST", "/v1/gc", {
-            headers: { cookie: opCookie, origin: BASE },
-            body: { artifactRetention: "0s" },
-        });
-        expect(gcRes.status).toBe(200);
-        const gcBody = (await gcRes.json()) as {
-            expiredDeploymentsQueued: number;
-            artifactsCollected: number;
-            orphanFilesRemoved: number;
-            orphanFilesRestored: number;
-        };
-        expect(gcBody.artifactsCollected).toBeGreaterThanOrEqual(1);
-        expect(gcBody.expiredDeploymentsQueued).toBeGreaterThanOrEqual(0);
-        expect(gcBody.orphanFilesRemoved).toBeGreaterThanOrEqual(0);
-        expect(gcBody.orphanFilesRestored).toBeGreaterThanOrEqual(0);
-        const remaining = await testDb.db
-            .selectFrom("artifact")
-            .select("id")
-            .where("id", "=", staleArtifact)
-            .executeTakeFirst();
-        expect(remaining).toBeUndefined();
+        try {
+            await testDb.db
+                .updateTable("user")
+                .set({ role: "operator" })
+                .where("id", "=", opUserId)
+                .execute();
+            const opSignIn = await auth.api.signInEmail({
+                body: { email: opEmail, password: gcPassword },
+                asResponse: true,
+            });
+            expect(opSignIn.status).toBe(200);
+            const opCookie = opSignIn.headers
+                .getSetCookie()
+                .map((part) => part.split(";")[0])
+                .join("; ");
+            const staleArtifact = (await upload("full", p1)).json.id;
+            const gcRes = await call(api, null, "POST", "/v1/gc", {
+                headers: { cookie: opCookie, origin: BASE },
+                body: { artifactRetention: "0s" },
+            });
+            expect(gcRes.status).toBe(200);
+            const gcBody = (await gcRes.json()) as {
+                expiredDeploymentsQueued: number;
+                artifactsCollected: number;
+                orphanFilesRemoved: number;
+                orphanFilesRestored: number;
+            };
+            expect(gcBody.artifactsCollected).toBeGreaterThanOrEqual(1);
+            expect(gcBody.expiredDeploymentsQueued).toBeGreaterThanOrEqual(0);
+            expect(gcBody.orphanFilesRemoved).toBeGreaterThanOrEqual(0);
+            expect(gcBody.orphanFilesRestored).toBeGreaterThanOrEqual(0);
+            const remaining = await testDb.db
+                .selectFrom("artifact")
+                .select("id")
+                .where("id", "=", staleArtifact)
+                .executeTakeFirst();
+            expect(remaining).toBeUndefined();
+        } finally {
+            await testDb.db
+                .updateTable("user")
+                .set({ role: "user" })
+                .where("id", "=", opUserId)
+                .execute();
+            await testDb.db
+                .updateTable("user")
+                .set({ role: "operator" })
+                .where("id", "=", operator.userId)
+                .execute();
+        }
     });
 });
