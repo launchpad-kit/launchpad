@@ -376,6 +376,33 @@ export const deploymentDeletionSchema = z.strictObject({
     status: z.literal("queued"),
 });
 
+export const deploymentArtifactsDeletionSchema = z.strictObject({
+    deploymentId: z.uuid(),
+    collected: z.array(z.uuid()),
+    skipped: z.array(z.uuid()),
+});
+export type DeploymentArtifactsDeletion = z.infer<typeof deploymentArtifactsDeletionSchema>;
+
+export const gcDurationSchema = z.union([z.literal("0s"), durationSchema]);
+
+export const triggerGcSchema = z.strictObject({
+    artifactRetention: gcDurationSchema
+        .optional()
+        .meta({ description: 'Override artifact retention window (e.g. "0s", "1h", "7d").' }),
+    rollbackRetention: gcDurationSchema
+        .optional()
+        .meta({ description: 'Override rollback retention window (e.g. "0s", "1h", "7d").' }),
+});
+export type TriggerGcInput = z.infer<typeof triggerGcSchema>;
+
+export const gcResultSchema = z.strictObject({
+    expiredDeploymentsQueued: z.number().int().nonnegative(),
+    artifactsCollected: z.number().int().nonnegative(),
+    orphanFilesRemoved: z.number().int().nonnegative(),
+    orphanFilesRestored: z.number().int().nonnegative(),
+});
+export type GcResult = z.infer<typeof gcResultSchema>;
+
 export const deploymentEventSchema = z.strictObject({
     seq: z.string().regex(/^[1-9]\d*$/),
     phase: z.string(),

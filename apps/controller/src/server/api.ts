@@ -18,6 +18,8 @@ import {
     createAlias,
     createApp,
     createDeployment,
+    deleteDeletedDeploymentArtifacts,
+    type GcDefaults,
     getAlias,
     getApp,
     listAliases,
@@ -39,6 +41,7 @@ import {
     listDeployments,
     listDeploymentsPage,
     resolveLimits,
+    runGarbageCollection,
     uploadArtifact,
     type AliasDeps,
     type AliasSettings,
@@ -150,6 +153,8 @@ export function createApi(deps: {
     onSchemaError?: () => void;
     // Worker liveness limits for the operator status; defaults when absent.
     heartbeat?: HeartbeatConfig;
+    // Default retention windows for on-demand GC; defaults when absent.
+    gc?: GcDefaults;
 }) {
     const { auth, db, origin, invitations } = deps;
     const artifacts = deps.artifacts ?? { dataDir: "", limits: {} };
@@ -1107,6 +1112,25 @@ export function createApi(deps: {
                         202,
                     ),
             )
+            .delete(
+                "/v1/organizations/:orgId/deployments/:deploymentId/artifacts",
+                { detail: docs.deleteDeploymentArtifacts },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "app:delete" },
+                        (p, key) =>
+                            deleteDeletedDeploymentArtifacts(
+                                db,
+                                p,
+                                params.orgId,
+                                params.deploymentId,
+                                deployments,
+                                key?.projectIds,
+                            ),
+                    ),
+            )
             .get(
                 "/v1/organizations/:orgId/deployments/:deploymentId/events",
                 { detail: docs.listDeploymentEvents, query: eventsQuery },
@@ -1184,6 +1208,14 @@ export function createApi(deps: {
                     getStatus(db, p, {
                         deploymentsEnabled: deployments.settings.enabled,
                         thresholds: deps.heartbeat ?? DEFAULT_HEARTBEAT,
+                    }),
+                ),
+            )
+            .post("/v1/gc", { detail: docs.runGc }, ({ request, set, body }) =>
+                respond(request, set, null, (p) =>
+                    runGarbageCollection(db, p, body ?? {}, {
+                        ...deployments,
+                        defaults: deps.gc,
                     }),
                 ),
             )

@@ -1,10 +1,23 @@
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import {
+    type DeploymentArtifactsDeletion,
+    type GcResult,
+    parseDuration,
+    triggerGcSchema,
+} from "@launchpad-kit/contracts";
 import type { ArtifactTable, Database } from "@launchpad-kit/database";
 import { type Kysely, type SelectQueryBuilder, sql } from "kysely";
+import { DEFAULT_ARTIFACT_RETENTION_SECONDS, type GcDefaults } from "./app-routing-config";
+import { requireDeploymentsOn, type AppDeps } from "./apps";
 import { resolveArtifactPath } from "./artifacts";
+import type { Principal } from "./authorization";
 import { assertModelMutationsReady, withModelMutation } from "./deployment-recovery";
+import { enqueueExpiredDeployments } from "./deployment-retention";
+import { ServiceError } from "./errors";
+import { isUuid } from "./ids";
+import { recordAudit, requireMembership } from "./organizations";
 
 type Db = Kysely<Database>;
 
@@ -357,4 +370,273 @@ export async function recoverInterruptedCollections(
         signal: options.signal,
     });
     return { restored };
+}
+
+function unreferencedByLiveDeployment<O>(
+    query: SelectQueryBuilder<Database & { a: ArtifactTable }, "a", O>,
+): SelectQueryBuilder<Database & { a: ArtifactTable }, "a", O> {
+    return query
+        .where("a.collected_at", "is", null)
+        .where(({ not, exists, selectFrom }) =>
+            not(
+                exists(
+                    selectFrom("deployment as d")
+                        .select("d.id")
+                        .whereRef("d.artifact_id", "=", "a.id")
+                        .whereRef("d.organization_id", "=", "a.organization_id")
+                        .where((eb) =>
+                            eb.or([
+                                eb("d.desired_state", "<>", "deleted"),
+                                eb("d.status", "in", [...UNFINISHED]),
+                            ]),
+                        ),
+                ),
+            ),
+        )
+        .where(({ not, exists, selectFrom }) =>
+            not(
+                exists(
+                    selectFrom("deployment_unit as u")
+                        .innerJoin("deployment as d", (join) =>
+                            join
+                                .onRef("d.id", "=", "u.deployment_id")
+                                .onRef("d.organization_id", "=", "u.organization_id"),
+                        )
+                        .select("u.id")
+                        .whereRef("u.artifact_id", "=", "a.id")
+                        .whereRef("u.organization_id", "=", "a.organization_id")
+                        .where((eb) =>
+                            eb.or([
+                                eb("d.desired_state", "<>", "deleted"),
+                                eb("d.status", "in", [...UNFINISHED]),
+                            ]),
+                        ),
+                ),
+            ),
+        );
+}
+
+// On-demand collection of the archive(s) attached to a deleted deployment, bypassing the
+// artifact retention window. Shared artifacts that are still referenced by any non-deleted
+// or unfinished deployment in the organization are left intact and reported in `skipped`.
+export async function deleteDeletedDeploymentArtifacts(
+    db: Db,
+    principal: Principal,
+    organizationId: string,
+    deploymentId: string,
+    deps: AppDeps,
+    restrictTo?: string[] | null,
+): Promise<DeploymentArtifactsDeletion> {
+    await requireMembership(db, principal, organizationId, "app:delete");
+    requireDeploymentsOn(deps.settings);
+    if (!isUuid(deploymentId)) throw new ServiceError("not-found", "Deployment not found.");
+    await assertModelMutationsReady(db, deps.dataDir);
+
+    const deployment = await db
+        .selectFrom("deployment")
+        .innerJoin("app", (join) =>
+            join
+                .onRef("app.id", "=", "deployment.app_id")
+                .onRef("app.organization_id", "=", "deployment.organization_id"),
+        )
+        .select([
+            "deployment.id",
+            "deployment.desired_state",
+            "deployment.artifact_id",
+            "app.project_id",
+        ])
+        .where("deployment.id", "=", deploymentId)
+        .where("deployment.organization_id", "=", organizationId)
+        .executeTakeFirst();
+    if (!deployment || (restrictTo && !restrictTo.includes(deployment.project_id))) {
+        throw new ServiceError("not-found", "Deployment not found.");
+    }
+    if (deployment.desired_state !== "deleted") {
+        throw new ServiceError(
+            "conflict",
+            "Only artifacts of a deleted deployment can be deleted on demand.",
+        );
+    }
+
+    const unitRows = await db
+        .selectFrom("deployment_unit")
+        .select("artifact_id")
+        .where("deployment_id", "=", deploymentId)
+        .where("organization_id", "=", organizationId)
+        .where("artifact_id", "is not", null)
+        .execute();
+
+    const artifactIds = new Set<string>();
+    if (deployment.artifact_id) artifactIds.add(deployment.artifact_id);
+    for (const row of unitRows) {
+        if (row.artifact_id) artifactIds.add(row.artifact_id);
+    }
+
+    const collected: string[] = [];
+    const skipped: string[] = [];
+
+    for (const artifactId of artifactIds) {
+        let moved: { from: string; to: string } | null = null;
+        let outcome:
+            | { kind: "already-gone" }
+            | { kind: "skipped" }
+            | { kind: "collected"; to: string | null };
+        try {
+            outcome = await withModelMutation(db, deps.dataDir, async (trx) => {
+                await requireMembership(trx, principal, organizationId, "app:delete");
+                const artifact = await trx
+                    .selectFrom("artifact")
+                    .select(["id", "storage_key", "collected_at"])
+                    .where("id", "=", artifactId)
+                    .where("organization_id", "=", organizationId)
+                    .executeTakeFirst();
+                if (!artifact || artifact.collected_at !== null) {
+                    return { kind: "already-gone" } as const;
+                }
+                let final: string;
+                try {
+                    final = resolveArtifactPath(deps.dataDir, artifact.storage_key);
+                } catch {
+                    return { kind: "skipped" } as const;
+                }
+                const owner = artifact.storage_key.split("/")[1]!;
+                await sql`select pg_advisory_xact_lock(hashtextextended(${`artifacts:${owner}`}, 0))`.execute(
+                    trx,
+                );
+                const locked = await trx
+                    .selectFrom("artifact")
+                    .select("id")
+                    .where("id", "=", artifactId)
+                    .where("organization_id", "=", organizationId)
+                    .where("collected_at", "is", null)
+                    .forUpdate()
+                    .executeTakeFirst();
+                if (!locked) return { kind: "already-gone" } as const;
+
+                const canCollect = await unreferencedByLiveDeployment(
+                    trx.selectFrom("artifact as a").select("a.id"),
+                )
+                    .where("a.id", "=", artifactId)
+                    .executeTakeFirst();
+                if (!canCollect) return { kind: "skipped" } as const;
+
+                await trx
+                    .updateTable("artifact")
+                    .set({ collected_at: sql<Date>`now()` })
+                    .where("id", "=", artifactId)
+                    .execute();
+                await recordAudit(trx, {
+                    actor: principal,
+                    action: "artifact.collected",
+                    targetType: "artifact",
+                    targetId: artifactId,
+                    organizationId,
+                    detail: JSON.stringify({ deploymentId, reason: "manual" }),
+                });
+
+                const aside = `${final}.${randomBytes(8).toString("hex")}.gone`;
+                const renamed = await fs.rename(final, aside).then(
+                    () => true,
+                    (error: NodeJS.ErrnoException) => {
+                        if (error.code === "ENOENT") return false;
+                        throw error;
+                    },
+                );
+                if (renamed) moved = { from: final, to: aside };
+                return { kind: "collected", to: renamed ? aside : null } as const;
+            });
+        } catch (error) {
+            const undo = moved as { from: string; to: string } | null;
+            if (undo) await fs.rename(undo.to, undo.from).catch(() => undefined);
+            throw error;
+        }
+        if (outcome.kind === "collected") {
+            if (outcome.to) await fs.rm(outcome.to, { force: true });
+            collected.push(artifactId);
+        } else if (outcome.kind === "skipped") {
+            skipped.push(artifactId);
+        }
+    }
+
+    return { deploymentId, collected, skipped };
+}
+
+export interface GcDeps extends AppDeps {
+    defaults?: GcDefaults;
+}
+
+function parseGcDurationSeconds(raw: string | undefined, fallback: number): number {
+    if (raw === undefined) return fallback;
+    if (raw === "0s") return 0;
+    const parsed = parseDuration(raw);
+    if (parsed === null) {
+        throw new ServiceError("invalid", `Invalid duration: ${raw}`);
+    }
+    return parsed;
+}
+
+// On-demand instance-wide garbage collection for the instance operator: queues expired
+// unaliased deployments, collects eligible artifacts, and sweeps orphan archive files.
+export async function runGarbageCollection(
+    db: Db,
+    principal: Principal,
+    rawInput: unknown,
+    deps: GcDeps,
+): Promise<GcResult> {
+    if (principal.instanceRole !== "operator") {
+        throw new ServiceError("forbidden", "This action requires the instance operator role.");
+    }
+    requireDeploymentsOn(deps.settings);
+    const parsed = triggerGcSchema.safeParse(rawInput ?? {});
+    if (!parsed.success) {
+        throw new ServiceError("invalid", parsed.error.issues[0]?.message ?? "Invalid input.");
+    }
+    await assertModelMutationsReady(db, deps.dataDir);
+
+    const defaults = deps.defaults ?? {
+        rollbackRetentionSeconds: DEFAULT_ARTIFACT_RETENTION_SECONDS,
+        artifactRetentionSeconds: DEFAULT_ARTIFACT_RETENTION_SECONDS,
+    };
+    const artifactRetentionSeconds = parseGcDurationSeconds(
+        parsed.data.artifactRetention,
+        defaults.artifactRetentionSeconds,
+    );
+    const rollbackRetentionSeconds = parseGcDurationSeconds(
+        parsed.data.rollbackRetention,
+        defaults.rollbackRetentionSeconds,
+    );
+
+    const { queued } = await enqueueExpiredDeployments(db, {
+        dataDir: deps.dataDir,
+        rollbackRetentionSeconds,
+    });
+    const { collected } = await collectArtifacts(db, {
+        dataDir: deps.dataDir,
+        retentionSeconds: artifactRetentionSeconds,
+    });
+    const { removed, restored } = await sweepOrphanArtifactFiles(db, {
+        dataDir: deps.dataDir,
+        retentionSeconds: artifactRetentionSeconds,
+    });
+
+    const result: GcResult = {
+        expiredDeploymentsQueued: queued.length,
+        artifactsCollected: collected.length,
+        orphanFilesRemoved: removed,
+        orphanFilesRestored: restored,
+    };
+
+    await recordAudit(db, {
+        actor: principal,
+        action: "gc.triggered",
+        targetType: "instance",
+        targetId: "gc",
+        detail: JSON.stringify({
+            ...result,
+            artifactRetentionSeconds,
+            rollbackRetentionSeconds,
+        }),
+    });
+
+    return result;
 }

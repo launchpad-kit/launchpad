@@ -5,7 +5,13 @@ import path from "node:path";
 import { createTestDatabase } from "@launchpad-kit/database/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { artifactStorageKey, resolveArtifactPath } from "../artifacts";
-import { collectArtifacts, sweepOrphanArtifactFiles } from "../artifact-gc";
+import {
+    collectArtifacts,
+    deleteDeletedDeploymentArtifacts,
+    runGarbageCollection,
+    sweepOrphanArtifactFiles,
+} from "../artifact-gc";
+import { parseDeploymentConfig } from "../app-routing-config";
 import { markDeploymentRecoveryBlocked } from "../deployment-recovery";
 
 let source: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -66,8 +72,8 @@ afterEach(async () => {
     if (dataDir) await fs.rm(dataDir, { recursive: true, force: true });
 });
 
-async function artifact() {
-    const content = Buffer.from("archive-fixture");
+async function artifact(label = "archive-fixture") {
+    const content = Buffer.from(label);
     const digest = createHash("sha256").update(content).digest("hex");
     const storageKey = artifactStorageKey(org, digest);
     const file = resolveArtifactPath(dataDir, storageKey);
@@ -139,6 +145,7 @@ async function pin(
             })
             .execute();
     });
+    return id;
 }
 
 describe("deployment artifact pins", () => {
@@ -233,5 +240,94 @@ describe("deployment artifact pins", () => {
                 signal: controller.signal,
             }),
         ).rejects.toThrow();
+    });
+
+    it("deletes unreferenced artifacts of a deleted deployment on demand and skips shared live ones", async () => {
+        const settings = parseDeploymentConfig({
+            LAUNCHPAD_DEPLOYMENTS: "on",
+            LAUNCHPAD_APPS_DOMAIN: "apps.example.net",
+            LAUNCHPAD_BASE_URL: "https://launchpad.example.net",
+        });
+        await source.db
+            .insertInto("member")
+            .values({
+                id: randomUUID(),
+                organizationId: org,
+                userId: actor,
+                role: "owner",
+                createdAt: new Date(),
+            })
+            .execute();
+
+        const principal = { userId: actor, instanceRole: "user" as const };
+        const own = await artifact("own-archive");
+        const shared = await artifact("shared-archive");
+
+        const activeDep = await pin(shared.id, "active", "succeeded", false);
+        const deletedDep = await pin(own.id, "deleted", "succeeded", true);
+        const deletedSharedDep = await pin(shared.id, "deleted", "succeeded", true);
+
+        // Refuses active deployments.
+        await expect(
+            deleteDeletedDeploymentArtifacts(source.db, principal, org, activeDep, {
+                dataDir,
+                settings,
+            }),
+        ).rejects.toMatchObject({ code: "conflict" });
+
+        // Collects unreferenced artifact of a deleted deployment immediately.
+        const res = await deleteDeletedDeploymentArtifacts(source.db, principal, org, deletedDep, {
+            dataDir,
+            settings,
+        });
+        expect(res).toEqual({
+            deploymentId: deletedDep,
+            collected: [own.id],
+            skipped: [],
+        });
+        await expect(fs.stat(own.file)).rejects.toMatchObject({ code: "ENOENT" });
+
+        // Skips shared artifact still referenced by an active deployment.
+        const sharedRes = await deleteDeletedDeploymentArtifacts(
+            source.db,
+            principal,
+            org,
+            deletedSharedDep,
+            { dataDir, settings },
+        );
+        expect(sharedRes).toEqual({
+            deploymentId: deletedSharedDep,
+            collected: [],
+            skipped: [shared.id],
+        });
+        expect((await fs.stat(shared.file)).isFile()).toBe(true);
+    });
+
+    it("lets only the instance operator trigger on-demand GC", async () => {
+        const settings = parseDeploymentConfig({
+            LAUNCHPAD_DEPLOYMENTS: "on",
+            LAUNCHPAD_APPS_DOMAIN: "apps.example.net",
+            LAUNCHPAD_BASE_URL: "https://launchpad.example.net",
+        });
+        const row = await artifact("gc-archive");
+        await pin(row.id, "deleted", "succeeded", true);
+
+        await expect(
+            runGarbageCollection(
+                source.db,
+                { userId: actor, instanceRole: "user" },
+                {},
+                { dataDir, settings },
+            ),
+        ).rejects.toMatchObject({ code: "forbidden" });
+
+        const result = await runGarbageCollection(
+            source.db,
+            { userId: actor, instanceRole: "operator" },
+            { artifactRetention: "0s" },
+            { dataDir, settings },
+        );
+        expect(result.artifactsCollected).toBe(1);
+        await expect(fs.stat(row.file)).rejects.toMatchObject({ code: "ENOENT" });
     });
 });

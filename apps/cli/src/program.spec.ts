@@ -657,3 +657,106 @@ describe("redaction of the run's own key", () => {
         }
     });
 });
+
+describe("on-demand artifact deletion and GC commands", () => {
+    it("requires --confirm for deployment delete-artifacts and calls DELETE .../artifacts", async () => {
+        const depId = "33333333-3333-4333-8333-333333333333";
+        const artId = "44444444-4444-4444-8444-444444444444";
+        const calls: string[] = [];
+        const fetchMock = (async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(typeof input === "string" ? input : input.toString());
+            calls.push(`${init?.method ?? "GET"} ${url.pathname}`);
+            if (url.pathname === "/api/v1/key") {
+                return json({ organizationId: ORG, scopes: ["app:delete"], projectIds: null });
+            }
+            if (
+                init?.method === "DELETE" &&
+                url.pathname === `/api/v1/organizations/${ORG}/deployments/${depId}/artifacts`
+            ) {
+                return json({ deploymentId: depId, collected: [artId], skipped: [] });
+            }
+            return json({ code: "not-found", status: 404, title: "Not found" }, 404);
+        }) as unknown as typeof fetch;
+
+        const fakeNoConfirm = fakeIo();
+        fakeNoConfirm.io.context = createContext(
+            {
+                LAUNCHPAD_CONFIG_DIR: dir,
+                LAUNCHPAD_CONTROLLER: CONTROLLER,
+                LAUNCHPAD_API_KEY: KEY,
+            },
+            { fetch: fetchMock },
+        );
+        expect(await run(["deployment", "delete-artifacts", depId], fakeNoConfirm.io)).toBe(
+            EXIT.usage,
+        );
+        expect(calls).toEqual([]);
+
+        const fake = fakeIo();
+        fake.io.context = createContext(
+            {
+                LAUNCHPAD_CONFIG_DIR: dir,
+                LAUNCHPAD_CONTROLLER: CONTROLLER,
+                LAUNCHPAD_API_KEY: KEY,
+                LAUNCHPAD_ORG: ORG,
+            },
+            { fetch: fetchMock },
+        );
+        expect(await run(["deployment", "delete-artifacts", depId, "--confirm"], fake.io)).toBe(
+            EXIT.ok,
+        );
+        expect(calls).toContain(
+            `DELETE /api/v1/organizations/${ORG}/deployments/${depId}/artifacts`,
+        );
+        expect(JSON.parse(fake.out.join("\n"))).toEqual({
+            deploymentId: depId,
+            collected: [artId],
+            skipped: [],
+        });
+    });
+
+    it("triggers POST /api/v1/gc via gc run with session auth and validates retention flags", async () => {
+        const bodies: unknown[] = [];
+        const respond = (api: Api) => {
+            if (api.method === "POST" && api.path === "/gc") {
+                bodies.push(api.body ? JSON.parse(api.body) : {});
+                return sessionJson({
+                    expiredDeploymentsQueued: 2,
+                    artifactsCollected: 3,
+                    orphanFilesRemoved: 1,
+                    orphanFilesRestored: 0,
+                });
+            }
+            return sessionJson(
+                { code: "not-found", status: 404, title: "Not found" },
+                { status: 404 },
+            );
+        };
+        const server = newServer();
+        const pair = `${COOKIE_NAME}=gc-operator.sig`;
+        server.sessions.set(pair, OPERATOR);
+        await new SessionStore(dir).put({
+            controller: SESSION_CONTROLLER,
+            email: OPERATOR,
+            cookie: pair,
+            savedAt: new Date().toISOString(),
+        });
+
+        const ok = await session(["gc", "run", "--ignore-retention", "--confirm"], dir, {
+            respond,
+            server,
+        });
+        expect(ok.code).toBe(EXIT.ok);
+        expect(bodies).toEqual([{ artifactRetention: "0s" }]);
+        expect(ok.out.join("\n")).toContain("3 artifact(s) collected");
+        expect(ok.out.join("\n")).toContain("2 expired deployment(s) queued");
+
+        const conflict = await session(
+            ["gc", "run", "--ignore-retention", "--artifact-retention", "1h", "--confirm"],
+            dir,
+            { respond, server },
+        );
+        expect(conflict.code).toBe(EXIT.usage);
+        expect(conflict.err.join("\n")).toContain("not both");
+    });
+});

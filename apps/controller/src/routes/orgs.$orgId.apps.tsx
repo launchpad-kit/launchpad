@@ -362,6 +362,45 @@ function OrganizationApps() {
                     }),
             });
         }
+        if (canDeleteDeployment() && dep.desiredState === "deleted") {
+            items.push({
+                value: "delete-artifacts",
+                label: "Delete artifacts",
+                icon: "delete_sweep",
+                tone: "error",
+                onSelect: () =>
+                    setConfirmAction({
+                        headline: "Delete deployment artifacts?",
+                        body: `Permanently delete unreferenced archive(s) for deleted deployment ${dep.id}? Shared archives still used by active deployments are kept.`,
+                        confirmLabel: "Delete artifacts",
+                        confirmColor: "error",
+                        onConfirm: async () => {
+                            setConfirmAction(null);
+                            await run(
+                                () =>
+                                    apiCall<{
+                                        deploymentId: string;
+                                        collected: string[];
+                                        skipped: string[];
+                                    }>("DELETE", `${base()}/deployments/${dep.id}/artifacts`),
+                                (result) => {
+                                    const deleted = result.collected.length;
+                                    const kept = result.skipped.length;
+                                    if (deleted === 0 && kept === 0) {
+                                        return "No stored artifacts left to delete.";
+                                    }
+                                    if (deleted === 0) {
+                                        return `${kept} artifact(s) still referenced by active deployments.`;
+                                    }
+                                    return kept > 0
+                                        ? `Deleted ${deleted} artifact(s); ${kept} still in use.`
+                                        : `Deleted ${deleted} artifact(s).`;
+                                },
+                            );
+                        },
+                    }),
+            });
+        }
         if (
             canReconcile() &&
             (dep.status === "reconciliation-needed" || dep.desiredState === "deleting")

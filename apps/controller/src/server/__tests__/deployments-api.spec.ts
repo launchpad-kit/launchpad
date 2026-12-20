@@ -881,4 +881,65 @@ describe("apps and deployments over HTTP", () => {
             server.stop(true);
         }
     });
+
+    it("deletes artifacts of a deleted deployment on demand and lets only an operator session run GC", async () => {
+        const app = (await newApp()).json.id;
+        const artifact = (await upload("full", p1)).json.id;
+        const queued = await call(api, "full", "POST", `${base()}/apps/${app}/deployments`, {
+            body: { artifactId: artifact },
+        });
+        const deployment = deploymentSchema.parse(await queued.json());
+        const artifactsRoute = `${base()}/deployments/${deployment.id}/artifacts`;
+
+        // Active deployment cannot have its artifacts deleted on demand.
+        expect((await call(api, "deleter", "DELETE", artifactsRoute)).status).toBe(409);
+        expect((await call(api, "reader", "DELETE", artifactsRoute)).status).toBe(403);
+        expect((await call(api, "deleter-p2", "DELETE", artifactsRoute)).status).toBe(404);
+
+        await sql`update deployment set status = 'succeeded', desired_state = 'deleted',
+            finished_at = now(), deleted_at = now() where id = ${deployment.id}`.execute(testDb.db);
+
+        const deleted = await call(api, "deleter", "DELETE", artifactsRoute);
+        expect(deleted.status).toBe(200);
+        expect(await deleted.json()).toEqual({
+            deploymentId: deployment.id,
+            collected: [artifact],
+            skipped: [],
+        });
+
+        // API keys cannot trigger instance-wide GC.
+        expect((await call(api, "full", "POST", "/api/v1/gc", { body: {} })).status).toBe(403);
+
+        // Operator session can trigger GC; non-operator session gets 403.
+        const memberSignIn = await auth.api.signInEmail({
+            body: { email: "ann@example.com", password: "correct-horse-battery-staple" },
+            asResponse: true,
+        });
+        const memberCookie = memberSignIn.headers.get("set-cookie")!.split(";")[0]!;
+        expect(
+            (
+                await call(api, null, "POST", "/api/v1/gc", {
+                    headers: { cookie: memberCookie, origin: BASE },
+                    body: {},
+                })
+            ).status,
+        ).toBe(403);
+
+        const opSignIn = await auth.api.signInEmail({
+            body: { email: "op@example.com", password: "correct-horse-battery-staple" },
+            asResponse: true,
+        });
+        const opCookie = opSignIn.headers.get("set-cookie")!.split(";")[0]!;
+        const gcRes = await call(api, null, "POST", "/api/v1/gc", {
+            headers: { cookie: opCookie, origin: BASE },
+            body: { artifactRetention: "0s" },
+        });
+        expect(gcRes.status).toBe(200);
+        expect(await gcRes.json()).toEqual({
+            expiredDeploymentsQueued: 0,
+            artifactsCollected: 0,
+            orphanFilesRemoved: 0,
+            orphanFilesRestored: 0,
+        });
+    });
 });

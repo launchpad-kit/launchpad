@@ -10,9 +10,12 @@ import {
     createAliasSchema,
     createAppSchema,
     createDeploymentSchema,
+    deploymentArtifactsDeletionSchema,
     deploymentDeletionSchema,
     deploymentEventSchema,
     deploymentSchema,
+    gcResultSchema,
+    triggerGcSchema,
     acceptInvitationSchema,
     addedMemberSchema,
     addMemberSchema,
@@ -400,6 +403,15 @@ export const docs = {
         ok: { description: "The status.", schema: statusSchema },
         errors: [401, 403],
     }),
+    runGc: operation({
+        tags: ["Operations"],
+        summary: "Trigger garbage collection on demand",
+        description:
+            'Needs the instance operator and a session (an API key cannot do this). Queues expired unaliased deployments, collects eligible artifacts, and sweeps orphan archive files. Uses configured retention defaults unless overridden (pass `"0s"` to bypass the retention window). Needs deployments to be on.',
+        body: triggerGcSchema,
+        ok: { description: "Garbage collection summary.", schema: gcResultSchema },
+        errors: [401, 403, 422, 503],
+    }),
     keyInfo: operation({
         keyOnly: true,
         tags: ["Session"],
@@ -660,6 +672,16 @@ export const docs = {
             "Deployers and above; a key needs `app:delete` and, when limited to projects, must include the deployment's project (otherwise 404). Queues the deletion of one finished deployment and returns at once. A worker destroys the deployment's own remote app and local image; reads then show `desiredState` `deleting`, then `deleted`. Its hostname and remote name stay reserved permanently. An unfinished, reconciliation-needed or already-deleting deployment is refused. Needs deployments to be on.",
         path: ["orgId", "deploymentId"],
         ok: { status: 202, description: "Queued.", schema: deploymentDeletionSchema },
+        errors: [401, 403, 404, 409, 503],
+    }),
+    deleteDeploymentArtifacts: operation({
+        keys: true,
+        tags: ["Deployments"],
+        summary: "Delete stored artifacts for a deleted deployment",
+        description:
+            "Deployers and above; a key needs `app:delete` and, when limited to projects, must include the deployment's project (otherwise 404). Immediately collects and removes unreferenced stored archive(s) attached to a deployment whose `desiredState` is `deleted`, bypassing the artifact retention window. Shared archives still referenced by another non-deleted or unfinished deployment are kept and returned in `skipped`. Needs deployments to be on.",
+        path: ["orgId", "deploymentId"],
+        ok: { description: "Collection result.", schema: deploymentArtifactsDeletionSchema },
         errors: [401, 403, 404, 409, 503],
     }),
     listDeploymentEvents: operation({
