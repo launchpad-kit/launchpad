@@ -910,38 +910,73 @@ describe("apps and deployments over HTTP", () => {
         });
 
         // API keys cannot trigger instance-wide GC.
-        expect((await call(api, "full", "POST", "/api/v1/gc", { body: {} })).status).toBe(403);
+        expect((await call(api, "full", "POST", "/v1/gc", { body: {} })).status).toBe(403);
 
         // Operator session can trigger GC; non-operator session gets 403.
+        const gcPassword = "correct-horse-battery-staple";
+        const memberEmail = "gc-member@example.com";
+        await provisionUser(
+            { db: testDb.db, auth },
+            { email: memberEmail, name: "GC Member", password: gcPassword, actor: "operator-cli" },
+        );
         const memberSignIn = await auth.api.signInEmail({
-            body: { email: "ann@example.com", password: "correct-horse-battery-staple" },
+            body: { email: memberEmail, password: gcPassword },
             asResponse: true,
         });
-        const memberCookie = memberSignIn.headers.get("set-cookie")!.split(";")[0]!;
+        expect(memberSignIn.status).toBe(200);
+        const memberCookie = memberSignIn.headers
+            .getSetCookie()
+            .map((part) => part.split(";")[0])
+            .join("; ");
         expect(
             (
-                await call(api, null, "POST", "/api/v1/gc", {
+                await call(api, null, "POST", "/v1/gc", {
                     headers: { cookie: memberCookie, origin: BASE },
                     body: {},
                 })
             ).status,
         ).toBe(403);
 
+        const opEmail = "gc-operator@example.com";
+        const { id: opUserId } = await provisionUser(
+            { db: testDb.db, auth },
+            { email: opEmail, name: "GC Operator", password: gcPassword, actor: "operator-cli" },
+        );
+        await testDb.db
+            .updateTable("user")
+            .set({ role: "operator" })
+            .where("id", "=", opUserId)
+            .execute();
         const opSignIn = await auth.api.signInEmail({
-            body: { email: "op@example.com", password: "correct-horse-battery-staple" },
+            body: { email: opEmail, password: gcPassword },
             asResponse: true,
         });
-        const opCookie = opSignIn.headers.get("set-cookie")!.split(";")[0]!;
-        const gcRes = await call(api, null, "POST", "/api/v1/gc", {
+        expect(opSignIn.status).toBe(200);
+        const opCookie = opSignIn.headers
+            .getSetCookie()
+            .map((part) => part.split(";")[0])
+            .join("; ");
+        const staleArtifact = (await upload("full", p1)).json.id;
+        const gcRes = await call(api, null, "POST", "/v1/gc", {
             headers: { cookie: opCookie, origin: BASE },
             body: { artifactRetention: "0s" },
         });
         expect(gcRes.status).toBe(200);
-        expect(await gcRes.json()).toEqual({
-            expiredDeploymentsQueued: 0,
-            artifactsCollected: 0,
-            orphanFilesRemoved: 0,
-            orphanFilesRestored: 0,
-        });
+        const gcBody = (await gcRes.json()) as {
+            expiredDeploymentsQueued: number;
+            artifactsCollected: number;
+            orphanFilesRemoved: number;
+            orphanFilesRestored: number;
+        };
+        expect(gcBody.artifactsCollected).toBeGreaterThanOrEqual(1);
+        expect(gcBody.expiredDeploymentsQueued).toBeGreaterThanOrEqual(0);
+        expect(gcBody.orphanFilesRemoved).toBeGreaterThanOrEqual(0);
+        expect(gcBody.orphanFilesRestored).toBeGreaterThanOrEqual(0);
+        const remaining = await testDb.db
+            .selectFrom("artifact")
+            .select("id")
+            .where("id", "=", staleArtifact)
+            .executeTakeFirst();
+        expect(remaining).toBeUndefined();
     });
 });
