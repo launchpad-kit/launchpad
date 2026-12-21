@@ -101,8 +101,8 @@ export default defineConfig(githubActions(), {
         adapter: "github-actions",
         node: "26",
         cli: {
-            version: "0.8.0",
-            integrity: "sha256-Wx2MzOe3FrzScVo1nSMLq+ononScYxMTuuzuHlkz9lE=",
+            version: "0.8.1",
+            integrity: "sha256-7wTC/HTmQHzro/kV/dM5P3sbrU8GAcHNEfC7TmoEeGU=",
         },
     },
     publish: {
