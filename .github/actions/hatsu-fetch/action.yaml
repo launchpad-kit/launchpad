@@ -7,8 +7,8 @@ runs:
     - name: Fetch Hatsu
       shell: bash
       env:
-        HATSU_URL: "https://github.com/cs-clarence/hatsu/releases/download/v0.8.1/hatsu.mjs"
-        HATSU_INTEGRITY: "sha256-7wTC/HTmQHzro/kV/dM5P3sbrU8GAcHNEfC7TmoEeGU="
+        HATSU_URL: "https://github.com/cs-clarence/hatsu/releases/download/v0.9.0/hatsu.mjs"
+        HATSU_INTEGRITY: "sha256-cATevVvevJntviKEh93rzSX3DYeulorF/G0ECsuQ27w="
       run: |
         curl -fsSL -o "$RUNNER_TEMP/hatsu.mjs" "$HATSU_URL"
         HATSU_FILE="$RUNNER_TEMP/hatsu.mjs" node -e '
