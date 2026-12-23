@@ -4,12 +4,12 @@
     "git": {
       "https://github.com/cs-clarence/swe-docs": {
         "main": {
-          "pin": "55c6b99914ac2ec3bf0e3e2f5559c18bcccb2dc6"
+          "pin": "e31a6a0119991b776c9cb5e42b6d777dda82d1ec"
         }
       },
       "https://github.com/cs-clarence/swe-skills": {
         "main": {
-          "pin": "e7827e5447c4c32d14b1a49aedd946a22c29e47f"
+          "pin": "6b4db5b63234f30ed8f2f859a84745db3e1f9272"
         }
       }
     }
