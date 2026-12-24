@@ -178,7 +178,9 @@ export function startRouter(
         }
 
         let tlsReady: Promise<{ host: string; port: number }> | undefined;
+        let tlsStartup: Promise<RunningTlsServer | null> | undefined;
         let runningTlsServer: RunningTlsServer | undefined;
+        let shuttingDown = false;
         if (config.tls?.mode === "internal" && config.tls.tlsListen) {
             if (!config.tls.defaultCertFile || !config.tls.defaultKeyFile) {
                 throw new Error(
@@ -230,7 +232,7 @@ export function startRouter(
             tlsManager.start();
             closers.push(() => tlsManager.stop());
             const tlsListen = config.tls.tlsListen;
-            tlsReady = startTlsDataServer({
+            const startedTls = startTlsDataServer({
                 host: tlsListen.host,
                 port: tlsListen.port,
                 cert: defaultCert,
@@ -238,10 +240,18 @@ export function startRouter(
                 sniCallback: tlsManager.sniCallback,
                 handler: data,
                 maxBodyBytes: DATA_MAX_BODY_BYTES,
-            }).then((srv) => {
-                runningTlsServer = srv;
-                return { host: srv.host, port: srv.port };
             });
+            tlsStartup = startedTls
+                .then((srv) => {
+                    if (shuttingDown) {
+                        srv.closeForce();
+                        return null;
+                    }
+                    runningTlsServer = srv;
+                    return srv;
+                })
+                .catch(() => null);
+            tlsReady = startedTls.then((srv) => ({ host: srv.host, port: srv.port }));
             closers.push(() => runningTlsServer?.closeForce());
         }
 
@@ -261,13 +271,16 @@ export function startRouter(
             // Stop accepting, drain in-flight requests with a deadline, abort what remains, close the
             // store, then release the lock (the reverse of how they were taken).
             shutdown() {
+                shuttingDown = true;
                 stopping ??= (async () => {
                     // A rejected stop must not become an unhandled rejection after the deadline wins.
                     const drained = Promise.all([
                         controlServer.stop(false),
                         dataServer.stop(false),
                         ...(tlsAskServer ? [tlsAskServer.stop(false)] : []),
-                        ...(runningTlsServer ? [runningTlsServer.close()] : []),
+                        ...(tlsStartup
+                            ? [tlsStartup.then((srv) => srv?.close()).catch(() => undefined)]
+                            : []),
                     ]).catch(() => undefined);
                     let timer: ReturnType<typeof setTimeout> | undefined;
                     const deadline = new Promise<void>((resolve) => {

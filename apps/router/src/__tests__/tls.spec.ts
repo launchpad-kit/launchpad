@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import tls from "node:tls";
 import { afterEach, describe, expect, it } from "vitest";
 import { initializeRouterState, openRouterState } from "@launchpad-kit/alias-router";
+import { startRouter } from "../serve";
 import { CertificateStore, parseCertExpiry, parseEncryptionKey } from "../tls/cert-store";
 import { startTlsDataServer } from "../tls/https-server";
 import { TlsManager } from "../tls/manager";
@@ -231,5 +232,61 @@ describe("Internal TLS termination with dynamic SNICallback", () => {
             await server.close();
             store.close();
         }
+    });
+
+    it("closes the TLS listener even when shutdown() is invoked before tlsReady settles", async () => {
+        const dir = makeTempDir();
+        const stateFile = path.join(dir, "router.sqlite");
+        const instanceId = randomUUID();
+        const appsDomain = "sites.example.net";
+        const epoch = randomUUID();
+        const token = randomBytes(32).toString("hex");
+        initializeRouterState(stateFile, { instanceId, appsDomain }, { epoch, token });
+
+        const { certPem, keyPem } = generateSelfSignedCert(dir, "default.local");
+        const certFile = path.join(dir, "default.crt");
+        const keyFile = path.join(dir, "default.key");
+        writeFileSync(certFile, certPem, { mode: 0o600 });
+        writeFileSync(keyFile, keyPem, { mode: 0o600 });
+        chmodSync(certFile, 0o600);
+        chmodSync(keyFile, 0o600);
+
+        const router = startRouter({
+            instanceId,
+            appsDomain,
+            stateFile,
+            control: { host: "127.0.0.1", port: 0 },
+            data: { host: "127.0.0.1", port: 0 },
+            tls: {
+                mode: "internal",
+                provider: "none",
+                tlsListen: { host: "127.0.0.1", port: 0 },
+                defaultCertFile: certFile,
+                defaultKeyFile: keyFile,
+            },
+        });
+
+        // Immediately shut down before awaiting router.tlsReady.
+        const shutdownPromise = router.shutdown();
+        const bound = await router.tlsReady!;
+        await shutdownPromise;
+
+        // Confirm the HTTPS listener is no longer accepting connections.
+        await expect(
+            new Promise<void>((resolve, reject) => {
+                const socket = tls.connect(
+                    {
+                        host: bound.host,
+                        port: bound.port,
+                        rejectUnauthorized: false,
+                    },
+                    () => {
+                        socket.end();
+                        resolve();
+                    },
+                );
+                socket.once("error", reject);
+            }),
+        ).rejects.toThrow();
     });
 });
