@@ -220,7 +220,7 @@ beforeAll(async () => {
     ).id;
     projA = (await createProject(testDb.db, people.ann!, orgA, { name: "PA", slug: "pa" })).id;
     projB = (await createProject(testDb.db, people.bob!, orgB, { name: "PB", slug: "pb" })).id;
-    await addMember(testDb.db, people.root!, orgA, { email: "bob@example.com", role: "viewer" });
+    await addMember(testDb.db, people.ann!, orgA, { email: "bob@example.com", role: "viewer" });
 });
 
 afterAll(async () => {
