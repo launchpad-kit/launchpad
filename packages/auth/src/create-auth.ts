@@ -16,6 +16,33 @@ export function createAuth(options: {
 }) {
     const { db, config, mailer = null } = options;
     const pendingSignInSuspension = new Map<string, number>();
+
+    // Single-statement MVCC snapshot of suspension state + monotonic disable count,
+    // so there is no gap between checking `user.disabled_at` and reading the
+    // `user.disabled` audit marker.
+    async function readSuspensionSnapshot(
+        userId: string,
+    ): Promise<{ disabledAt: Date | null; disableCount: number } | null> {
+        const row = await db
+            .selectFrom("user")
+            .select((eb) => [
+                "user.disabled_at as disabledAt",
+                eb
+                    .selectFrom("audit_event")
+                    .select((ae) => ae.fn.countAll<string>().as("disableCount"))
+                    .where("target_type", "=", "user")
+                    .whereRef("target_id", "=", "user.id")
+                    .where("action", "=", "user.disabled")
+                    .as("disableCount"),
+            ])
+            .where("user.id", "=", userId)
+            .executeTakeFirst();
+        if (!row) return null;
+        return {
+            disabledAt: row.disabledAt ?? null,
+            disableCount: Number(row.disableCount ?? 0),
+        };
+    }
     return betterAuth({
         appName: "Launchpad",
         baseURL: config.baseUrl,
@@ -131,54 +158,23 @@ export function createAuth(options: {
             session: {
                 create: {
                     before: async (session) => {
-                        const [userRow, disableAudit] = await Promise.all([
-                            db
-                                .selectFrom("user")
-                                .select("disabled_at")
-                                .where("id", "=", session.userId)
-                                .executeTakeFirst(),
-                            db
-                                .selectFrom("audit_event")
-                                .select((eb) => eb.fn.max("occurred_at").as("lastDisabledAt"))
-                                .where("target_type", "=", "user")
-                                .where("target_id", "=", session.userId)
-                                .where("action", "=", "user.disabled")
-                                .executeTakeFirst(),
-                        ]);
-                        if (!userRow || userRow.disabled_at != null) {
+                        const snapshot = await readSuspensionSnapshot(session.userId);
+                        if (!snapshot || snapshot.disabledAt != null) {
                             throw new APIError("FORBIDDEN", {
                                 message: "This account has been disabled.",
                             });
                         }
-                        const lastDisabledMs = disableAudit?.lastDisabledAt
-                            ? new Date(disableAudit.lastDisabledAt).getTime()
-                            : 0;
-                        pendingSignInSuspension.set(session.token, lastDisabledMs);
+                        pendingSignInSuspension.set(session.token, snapshot.disableCount);
                     },
                     after: async (session) => {
-                        const beforeDisabledMs = pendingSignInSuspension.get(session.token);
+                        const beforeDisableCount = pendingSignInSuspension.get(session.token);
                         pendingSignInSuspension.delete(session.token);
-                        const [userRow, disableAudit] = await Promise.all([
-                            db
-                                .selectFrom("user")
-                                .select("disabled_at")
-                                .where("id", "=", session.userId)
-                                .executeTakeFirst(),
-                            db
-                                .selectFrom("audit_event")
-                                .select((eb) => eb.fn.max("occurred_at").as("lastDisabledAt"))
-                                .where("target_type", "=", "user")
-                                .where("target_id", "=", session.userId)
-                                .where("action", "=", "user.disabled")
-                                .executeTakeFirst(),
-                        ]);
-                        const afterDisabledMs = disableAudit?.lastDisabledAt
-                            ? new Date(disableAudit.lastDisabledAt).getTime()
-                            : 0;
+                        const snapshot = await readSuspensionSnapshot(session.userId);
                         if (
-                            !userRow ||
-                            userRow.disabled_at != null ||
-                            (beforeDisabledMs !== undefined && afterDisabledMs !== beforeDisabledMs)
+                            !snapshot ||
+                            snapshot.disabledAt != null ||
+                            (beforeDisableCount !== undefined &&
+                                snapshot.disableCount !== beforeDisableCount)
                         ) {
                             await db.deleteFrom("session").where("id", "=", session.id).execute();
                             throw new APIError("FORBIDDEN", {
