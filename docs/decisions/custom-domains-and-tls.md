@@ -37,15 +37,15 @@ We decide:
    withdrawal.
 4. **Make TLS termination and certificate provisioning pluggable in
    `apps/router`:**
-   - `LAUNCHPAD_ROUTER_TLS_MODE=internal`: `apps/router` terminates HTTPS with
-     dynamic SNI from an encrypted local cert store, populated by a pluggable
-     `CertificateProvider` (`acme` HTTP-01, `webhook` external trigger, or
-     `none`).
-   - `LAUNCHPAD_ROUTER_TLS_MODE=external`: an external reverse proxy terminates
-     TLS; `apps/router` exposes an internal `/_tls/ask?domain=<host>` admission
-     check returning `200` only for verified active custom domains (`404`
-     otherwise) so proxies such as Caddy `on_demand_tls` can automate Let's
-     Encrypt without router-side TLS.
+    - `LAUNCHPAD_ROUTER_TLS_MODE=internal`: `apps/router` terminates HTTPS with
+      dynamic SNI from an encrypted local cert store, populated by a pluggable
+      `CertificateProvider` (`acme` HTTP-01, `webhook` external trigger, or
+      `none`).
+    - `LAUNCHPAD_ROUTER_TLS_MODE=external`: an external reverse proxy terminates
+      TLS; `apps/router` exposes an internal `/_tls/ask?domain=<host>` admission
+      check returning `200` only for verified active custom domains (`404`
+      otherwise) so proxies such as Caddy `on_demand_tls` can automate Let's
+      Encrypt without router-side TLS.
 
 ## Alternatives rejected
 
