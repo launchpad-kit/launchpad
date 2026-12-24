@@ -139,7 +139,7 @@ export function createAuth(options: {
                                 .executeTakeFirst(),
                             db
                                 .selectFrom("audit_event")
-                                .select((eb) => eb.fn.max("created_at").as("lastDisabledAt"))
+                                .select((eb) => eb.fn.max("occurred_at").as("lastDisabledAt"))
                                 .where("target_type", "=", "user")
                                 .where("target_id", "=", session.userId)
                                 .where("action", "=", "user.disabled")
@@ -166,7 +166,7 @@ export function createAuth(options: {
                                 .executeTakeFirst(),
                             db
                                 .selectFrom("audit_event")
-                                .select((eb) => eb.fn.max("created_at").as("lastDisabledAt"))
+                                .select((eb) => eb.fn.max("occurred_at").as("lastDisabledAt"))
                                 .where("target_type", "=", "user")
                                 .where("target_id", "=", session.userId)
                                 .where("action", "=", "user.disabled")
