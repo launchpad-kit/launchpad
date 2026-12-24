@@ -30,11 +30,18 @@ We decide:
    `app-shutdown`, and reconciliation without duplicating routing state.
    Platform-generated `deployment` and `alias` (`kind = 'generated'`) rows keep
    permanent tombstones in `hostname_reservation`, while `kind = 'custom'` rows
-   enforce active uniqueness (`UNIQUE (hostname) WHERE kind = 'custom' AND
-   state <> 'withdrawn'`) and may be reclaimed after confirmed withdrawal with
-   fresh DNS TXT verification. In router SQLite (`SCHEMA_VERSION = 3`),
-   custom-domain reservations are released only after a confirmed tombstone
-   withdrawal.
+   enforce active uniqueness only on verified, non-withdrawn rows
+   (`UNIQUE (hostname) WHERE kind = 'custom' AND verification_state = 'verified' AND state <> 'withdrawn'`),
+   so pending unverified claims never block competing organizations and winning
+   verification/activation is atomic. Upon activation of a reclaimed hostname,
+   the new `app_alias` row initializes its generation floor from the highest
+   prior `reserved_generation` recorded for that hostname so its first promotion
+   strictly exceeds the previous withdrawal generation. In router SQLite
+   (`SCHEMA_VERSION = 3`), custom-domain ownership may transfer to a new
+   `alias_id` only when the hostname's current route is already withdrawn
+   (`target_deployment_id IS NULL`) and the incoming generation strictly exceeds
+   the stored withdrawal generation, preserving the stale-write fence against
+   delayed writes from prior owners.
 4. **Make TLS termination and certificate provisioning pluggable in
    `apps/router`:**
     - `LAUNCHPAD_ROUTER_TLS_MODE=internal`: `apps/router` terminates HTTPS with
