@@ -359,8 +359,8 @@ Given a target `SettingScopeRef` (e.g. an `app`) and optional requested keys:
 | **Deployments**    | `deployments.maxPerApp`         | `global`, `organization`, `project`, `app` | int `1..1000`       | `max`      | `LAUNCHPAD_MAX_DEPLOYMENTS_PER_APP`       | `20`            | `locked`               |
 | **Deployments**    | `deployments.autoEvictOnMax`    | `global`, `organization`, `project`, `app` | boolean             | `none`     | `LAUNCHPAD_AUTO_EVICT_ON_MAX_DEPLOYMENTS` | `false`         | `locked`               |
 | **Deployments**    | `deployments.maxPerOrg`         | `global`, `organization`                   | int `1..100000`     | `max`      | `LAUNCHPAD_MAX_DEPLOYMENTS`               | `100`           | `locked`               |
-| **Deployments**    | `deployments.defaultTtlSeconds` | `global`, `organization`, `project`, `app` | int `60..31536000`  | `max`      | `LAUNCHPAD_DEFAULT_TTL`                   | `604800` (7d)   | `locked`               |
-| **Deployments**    | `deployments.maxTtlSeconds`     | `global`, `organization`, `project`, `app` | int `60..31536000`  | `max`      | `LAUNCHPAD_MAX_TTL`                       | `2592000` (30d) | `locked`               |
+| **Deployments**    | `deployments.defaultTtlSeconds` | `global`, `organization`, `project`, `app` | int `1..31536000`   | `max`      | `LAUNCHPAD_DEFAULT_TTL`                   | `604800` (7d)   | `locked`               |
+| **Deployments**    | `deployments.maxTtlSeconds`     | `global`, `organization`, `project`, `app` | int `1..31536000`   | `max`      | `LAUNCHPAD_MAX_TTL`                       | `2592000` (30d) | `locked`               |
 | **Apps**           | `apps.maxPerOrg`                | `global`, `organization`                   | int `1..100000`     | `max`      | `LAUNCHPAD_MAX_APPS`                      | `10`            | `locked`               |
 | **Aliases**        | `aliases.maxPerApp`             | `global`, `organization`, `project`, `app` | int `1..1000`       | `max`      | `LAUNCHPAD_MAX_ALIASES_PER_APP`           | `5`             | `locked`               |
 | **Aliases**        | `aliases.maxPerOrg`             | `global`, `organization`                   | int `1..100000`     | `max`      | `LAUNCHPAD_MAX_ALIASES`                   | `50`            | `locked`               |
@@ -380,40 +380,54 @@ Phase 2 candidates (deferred): `artifacts.maxUploadBytes`, `artifacts.maxExpande
 Inside the existing `withModelMutation` transaction and `app` row `FOR UPDATE`
 lock:
 
-1. Resolve `{ "deployments.maxPerApp", "deployments.autoEvictOnMax" }` for the
-   app using `trx`.
-2. Count **active** deployments (`desired_state = 'active'`) for `app_id`, and
-   also check a hard **deleting backlog safety cap** (`desired_state = 'deleting'`
-   for `app_id`, e.g. `<= max(effectiveMaxPerApp, 20)` or
-   `effectiveMaxPerApp * 2`, capped at system limit) so a stalled worker cannot
-   accumulate unbounded deleting deployments.
-    - If the deleting backlog cap is reached → `409 Conflict` ("Too many
-      deployments are pending deletion; wait for cleanup to complete.").
-3. If `activeCount >= effectiveMaxPerApp`:
-    - If `autoEvictOnMax === false` → `409 Conflict` ("This app has too many
-      deployments.").
-    - If `autoEvictOnMax === true`:
-        - Find the **oldest eligible** deployment for `app_id`:
-            - `desired_state = 'active'`
-            - `status IN ('succeeded', 'failed', 'cancelled')`
-            - Not pinned (`!isDeploymentPinned(trx, d.id)` — no `app_alias` target
-              and no open `promotion_operation` reference)
-            - Ordered by `created_at ASC, id ASC`, locked `FOR UPDATE SKIP LOCKED`.
-        - If none exists (all active deployments are pinned) → `409 Conflict`
-          ("This app has reached its active deployment limit and all existing
-          deployments are pinned.").
-        - Queue deletion in the same transaction: insert
-          `deployment_deletion_operation` with `reason = 'evicted'` (requires
-          extending the `reason` check constraint on
-          `deployment_deletion_operation` if it is constrained), set
-          `deployment.desired_state = 'deleting'`, append deployment event, and
-          write `audit_event` (`deployment.eviction-queued`).
-        - Re-check `activeCount` (now `activeCount - 1 < effectiveMaxPerApp`; if
-          `maxPerApp` was lowered far below current active count, evict up to a
-          small bounded batch or evict enough to free one slot — see failure modes)
-          and admit the new deployment immediately.
-4. Organization-wide `maxDeployments` continues to be enforced unchanged (and
-   can be registered as an org/global runtime setting in a follow-up).
+1. Resolve `{ "deployments.maxPerApp", "deployments.maxPerOrg", "deployments.autoEvictOnMax", "deployments.defaultTtlSeconds", "deployments.maxTtlSeconds" }`
+   for the app using `trx`.
+2. **When `autoEvictOnMax === false` (default / unconfigured parity):**
+    - Preserve existing counting behavior: count `desired_state <> 'deleted'`
+      (which includes `'deleting'`) against both `deployments.maxPerApp` and
+      `deployments.maxPerOrg`. If either limit is reached → `409 Conflict`.
+    - This guarantees 100% behavior parity with current env-var deployments when
+      no `runtime_setting` rows exist.
+3. **When `autoEvictOnMax === true`:**
+    - Count **active** deployments (`desired_state = 'active'`) and **deleting**
+      deployments (`desired_state = 'deleting'`) for both `app_id` and
+      `organization_id`.
+    - Compute `neededEvictions = Math.max(0, appActiveCount - effectiveMaxPerApp + 1)`.
+        - If `neededEvictions === 0` and `orgActiveCount >= effectiveMaxPerOrg` →
+          `409 Conflict` ("This organization has too many deployments." — eviction
+          is scoped to the target app and never evicts another app's deployments).
+        - If `neededEvictions > 0`:
+            - Enforce a per-request batch cap (`neededEvictions <= MAX_EVICTIONS_PER_DEPLOY`,
+              e.g. `5`); if exceeded → `409 Conflict`.
+            - Reserve deleting-backlog capacity for the **entire batch** before
+              queueing any deletion: verify both
+              `appDeletingCount + neededEvictions <= appDeletingBacklogCap` (e.g.
+              `Math.max(effectiveMaxPerApp, 20)`) and
+              `orgDeletingCount + neededEvictions <= orgDeletingBacklogCap` (e.g.
+              `Math.max(effectiveMaxPerOrg, 100)`). If either projected backlog would
+              exceed its cap → `409 Conflict` ("Too many deployments are pending
+              deletion; wait for cleanup to complete.").
+            - Select up to `neededEvictions` **oldest eligible** deployments for
+              `app_id`:
+                - `desired_state = 'active'`
+                - `status IN ('succeeded', 'failed', 'cancelled')`
+                - Not pinned (`!isDeploymentPinned(trx, d.id)` — no `app_alias` target
+                  and no open `promotion_operation` reference)
+                - Ordered by `created_at ASC, id ASC`, locked `FOR UPDATE SKIP LOCKED`.
+            - If fewer than `neededEvictions` eligible deployments exist (e.g. active
+              deployments are pinned) → `409 Conflict` without queueing partial
+              deletions ("This app has reached its active deployment limit and
+              existing deployments are pinned.").
+            - Queue deletions for the selected batch in the same transaction: insert
+              `deployment_deletion_operation` with `reason = 'evicted'` (extending
+              the `reason` check constraint on `deployment_deletion_operation`), set
+              `deployment.desired_state = 'deleting'`, append deployment events, and
+              write `audit_event` (`deployment.eviction-queued`).
+    - Re-verify `orgActiveCount - evictedCount < effectiveMaxPerOrg` (because
+      evicted rows transitioned from `'active'` to `'deleting'`, they free a slot
+      in both `maxPerApp` and `maxPerOrg`; if other apps still fill
+      `effectiveMaxPerOrg`, roll back the transaction and return `409 Conflict`),
+      then admit the new deployment immediately.
 
 ---
 
