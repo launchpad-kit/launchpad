@@ -465,3 +465,131 @@ describe("GET /api/ready", () => {
         expect(operation.responses["503"]).toBeDefined();
     });
 });
+
+describe("user management routes", () => {
+    function apiWithSession(session: {
+        user: {
+            id: string;
+            email: string;
+            name: string;
+            role: "user" | "support" | "operator";
+            disabledAt: Date | null;
+        };
+        session: { id: string; createdAt: Date };
+    }) {
+        const fakeAuth = {
+            ...auth,
+            api: {
+                ...auth.api,
+                getSession: async () => session,
+            },
+            $context: Promise.resolve({
+                password: { hash: async (pw: string) => `hashed:${pw}` },
+            }),
+        } as unknown as typeof auth;
+        return createApi({ auth: fakeAuth, db, origin: config.origin, invitations, docs: true });
+    }
+
+    const post = (
+        targetApi: ReturnType<typeof createApi>,
+        path: string,
+        method = "POST",
+        body = "{}",
+    ) =>
+        targetApi.fetch(
+            new Request(`http://localhost:3000${path}`, {
+                method,
+                headers: {
+                    cookie: "session=test",
+                    origin: config.origin,
+                    "content-type": "application/json",
+                    "content-length": String(new TextEncoder().encode(body).length),
+                },
+                body: method === "DELETE" ? undefined : body,
+            }),
+        );
+
+    it("rejects disabled sessions with 401 before touching the database", async () => {
+        const disabledApi = apiWithSession({
+            user: {
+                id: "u1",
+                email: "disabled@example.com",
+                name: "Disabled",
+                role: "operator",
+                disabledAt: new Date(),
+            },
+            session: { id: "s1", createdAt: new Date() },
+        });
+        const meRes = await disabledApi.fetch(
+            new Request("http://localhost:3000/api/v1/me", {
+                headers: { cookie: "session=test" },
+            }),
+        );
+        expect(meRes.status).toBe(401);
+        const usersRes = await disabledApi.fetch(
+            new Request("http://localhost:3000/api/v1/users", {
+                headers: { cookie: "session=test" },
+            }),
+        );
+        expect(usersRes.status).toBe(401);
+    });
+
+    it("requires a fresh session for operator user mutations", async () => {
+        const staleApi = apiWithSession({
+            user: {
+                id: "op1",
+                email: "op@example.com",
+                name: "Operator",
+                role: "operator",
+                disabledAt: null,
+            },
+            session: { id: "s1", createdAt: new Date(Date.now() - 20 * 60 * 1000) },
+        });
+        for (const [method, path] of [
+            ["POST", "/api/v1/users"],
+            ["PATCH", "/api/v1/users/u2/role"],
+            ["POST", "/api/v1/users/u2/reset-password"],
+            ["POST", "/api/v1/users/u2/revoke-sessions"],
+            ["POST", "/api/v1/users/u2/disable"],
+            ["POST", "/api/v1/users/u2/enable"],
+            ["DELETE", "/api/v1/users/u2"],
+        ] as const) {
+            const res = await post(staleApi, path, method);
+            expect(res.status, `${method} ${path}`).toBe(403);
+            expect((await res.json()).title).toContain("Sign in again");
+        }
+    });
+
+    it("forbids support role from mutating users", async () => {
+        const supportApi = apiWithSession({
+            user: {
+                id: "sup1",
+                email: "support@example.com",
+                name: "Support",
+                role: "support",
+                disabledAt: null,
+            },
+            session: { id: "s1", createdAt: new Date() },
+        });
+        const res = await post(supportApi, "/api/v1/users/u2/role", "PATCH", '{"role":"user"}');
+        expect(res.status).toBe(403);
+    });
+
+    it("documents all user management endpoints in OpenAPI", async () => {
+        const documented = createApi({ auth, db, origin: config.origin, invitations, docs: true });
+        const doc = (await (
+            await documented.fetch(new Request("http://localhost:3000/api/openapi/json"))
+        ).json()) as { paths: Record<string, unknown> };
+        for (const path of [
+            "/api/v1/users",
+            "/api/v1/users/{userId}/role",
+            "/api/v1/users/{userId}/reset-password",
+            "/api/v1/users/{userId}/revoke-sessions",
+            "/api/v1/users/{userId}/disable",
+            "/api/v1/users/{userId}/enable",
+            "/api/v1/users/{userId}",
+        ]) {
+            expect(doc.paths[path], path).toBeDefined();
+        }
+    });
+});

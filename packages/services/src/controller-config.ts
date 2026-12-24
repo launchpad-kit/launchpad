@@ -158,3 +158,30 @@ export function parseHeartbeatConfig(env: Env, role: "worker" | "controller"): H
     }
     return config;
 }
+
+export interface GovernanceConfig {
+    // When true, the service layer rejects promoting or re-enabling a second active operator.
+    singleOperatorMode: boolean;
+    // When true, verified active users may create their own organizations.
+    selfServiceOrgs: boolean;
+}
+
+export const DEFAULT_GOVERNANCE: GovernanceConfig = {
+    singleOperatorMode: false,
+    selfServiceOrgs: false,
+};
+
+function parseBoolFlag(env: Env, name: string, fallback: boolean): boolean {
+    const raw = text(env, name)?.toLowerCase();
+    if (raw === undefined) return fallback;
+    if (raw === "true" || raw === "1" || raw === "on") return true;
+    if (raw === "false" || raw === "0" || raw === "off") return false;
+    throw new Error(`${name} must be "true" or "false".`);
+}
+
+export function parseGovernanceConfig(env: Env): GovernanceConfig {
+    return {
+        singleOperatorMode: parseBoolFlag(env, "LAUNCHPAD_SINGLE_OPERATOR", false),
+        selfServiceOrgs: parseBoolFlag(env, "LAUNCHPAD_SELF_SERVICE_ORGS", false),
+    };
+}

@@ -1,9 +1,11 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import type { Kysely } from "kysely";
 import type { AuthConfig } from "./config";
 import type { Mailer } from "./mailer";
 
 export const OPERATOR_ROLE = "operator";
+export const SUPPORT_ROLE = "support";
 export const CLIENT_IP_HEADER = "x-launchpad-client-ip";
 
 // Nothing connects here; the caller owns the database and its lifecycle.
@@ -66,9 +68,18 @@ export function createAuth(options: {
                       }) => {
                           // A provisioned address is not proof of mailbox ownership, so
                           // mail only goes to addresses that were verified (by accepting
-                          // an invitation). Delivery is not awaited: the response time
-                          // is the same for verified, unverified and unknown addresses.
+                          // an invitation or verifying signup). Disabled accounts never
+                          // receive recovery mail. Delivery is not awaited: the response
+                          // time is the same for verified, unverified and unknown addresses.
                           if (!user.emailVerified) {
+                              return;
+                          }
+                          const row = await db
+                              .selectFrom("user")
+                              .select("disabled_at")
+                              .where("email", "=", user.email)
+                              .executeTakeFirst();
+                          if (row?.disabled_at != null) {
                               return;
                           }
                           void mailer
@@ -84,10 +95,66 @@ export function createAuth(options: {
                   }
                 : {}),
         },
+        ...(mailer
+            ? {
+                  emailVerification: {
+                      sendOnSignUp: true,
+                      autoSignInAfterVerification: false,
+                      sendVerificationEmail: async ({
+                          user,
+                          token,
+                      }: {
+                          user: { id: string; email: string };
+                          token: string;
+                      }) => {
+                          const row = await db
+                              .selectFrom("user")
+                              .select("disabled_at")
+                              .where("id", "=", user.id)
+                              .executeTakeFirst();
+                          if (row?.disabled_at != null) {
+                              return;
+                          }
+                          void mailer
+                              .send({
+                                  to: user.email,
+                                  subject: "Verify your Launchpad email",
+                                  text: `Verify your email address by opening this link:\n\n${config.baseUrl}/verify-email?token=${encodeURIComponent(token)}\n\nIf you did not create this account, ignore this email.`,
+                              })
+                              .catch((error) => console.error("Verification email failed", error));
+                      },
+                  },
+              }
+            : {}),
+        databaseHooks: {
+            session: {
+                create: {
+                    before: async (session) => {
+                        const row = await db
+                            .selectFrom("user")
+                            .select("disabled_at")
+                            .where("id", "=", session.userId)
+                            .executeTakeFirst();
+                        if (row?.disabled_at != null) {
+                            throw new APIError("FORBIDDEN", {
+                                message: "This account has been disabled.",
+                            });
+                        }
+                    },
+                },
+            },
+        },
         user: {
             additionalFields: {
                 // Instance-level role; never settable through request input.
                 role: { type: "string", required: true, defaultValue: "user", input: false },
+                // Account suspension timestamp; never settable through request input.
+                disabledAt: {
+                    type: "date",
+                    required: false,
+                    input: false,
+                    fieldName: "disabled_at",
+                },
             },
         },
         session: {

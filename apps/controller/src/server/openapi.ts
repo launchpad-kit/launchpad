@@ -49,6 +49,15 @@ import {
     inspectedSettingSchema,
     settingsListSchema,
     updateSettingSchema,
+    changeUserRoleSchema,
+    provisionUserSchema,
+    provisionedUserSchema,
+    resetUserPasswordResultSchema,
+    resetUserPasswordSchema,
+    revokeUserCredentialsResultSchema,
+    userDisableResultSchema,
+    userEnableResultSchema,
+    userSummarySchema,
 } from "@launchpad-kit/services";
 import { z } from "zod";
 
@@ -98,6 +107,48 @@ export const pageQuery = z.object({
             type: "string",
             description:
                 "Opaque position from a previous `Link` header. Needs `limit`. Valid only for the same list and organization; otherwise 422.",
+        })
+        .optional(),
+});
+
+export const usersQuery = z.object({
+    q: z
+        .unknown()
+        .meta({
+            type: "string",
+            description: "Case-insensitive substring filter on email or name.",
+        })
+        .optional(),
+    role: z
+        .unknown()
+        .meta({
+            type: "string",
+            enum: ["user", "support", "operator"],
+            description: "Filter by instance role.",
+        })
+        .optional(),
+    status: z
+        .unknown()
+        .meta({
+            type: "string",
+            enum: ["active", "disabled"],
+            description: "Filter by account status.",
+        })
+        .optional(),
+    limit: z
+        .unknown()
+        .meta({
+            type: "integer",
+            minimum: 1,
+            maximum: 100,
+            description: "Maximum users to return (1 to 100, default 50).",
+        })
+        .optional(),
+    cursor: z
+        .unknown()
+        .meta({
+            type: "string",
+            description: "Opaque pagination cursor from `next`.",
         })
         .optional(),
 });
@@ -297,7 +348,13 @@ export function openApiPlugin(enabled: boolean) {
                 { name: "API keys", description: "Organization-owned automation keys." },
                 {
                     name: "Operations",
-                    description: "Instance status for the operator, and readiness for traffic.",
+                    description:
+                        "Instance status for operators and support, and readiness for traffic.",
+                },
+                {
+                    name: "Users",
+                    description:
+                        "Instance-wide user management for operators (read-only for support).",
                 },
                 {
                     name: "Invitations",
@@ -781,7 +838,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Inspect global runtime settings",
         description:
-            "Instance operator session only; no bearer keys. Returns every runtime setting with its effective value, source, bounds, and `childPolicy`.",
+            "Instance operator or support session only; no bearer keys. Returns every runtime setting with its effective value, source, bounds, and `childPolicy`.",
         ok: { description: "Global runtime settings.", schema: settingsListSchema },
         errors: [401, 403],
     }),
@@ -894,5 +951,91 @@ export const docs = {
         path: ["orgId", "projectId", "appId", "key"],
         ok: { description: "Setting after reset.", schema: inspectedSettingSchema },
         errors: [401, 403, 404],
+    }),
+    listUsers: operation({
+        tags: ["Users"],
+        summary: "List instance users",
+        description:
+            "Instance operator or support session only; no bearer keys. Supports search (`q`), `role`, `status`, `limit`, and `cursor`.",
+        ok: {
+            description: "Paginated users.",
+            schema: z.strictObject({
+                items: z.array(userSummarySchema),
+                next: z.string().nullable(),
+            }),
+        },
+        errors: [401, 403, 422],
+    }),
+    createUser: operation({
+        tags: ["Users"],
+        summary: "Provision a user account",
+        description:
+            "Fresh instance operator session only (signed in within 15 minutes); no bearer keys. Creates an unverified email/password account.",
+        body: provisionUserSchema,
+        ok: { status: 201, description: "Provisioned user.", schema: provisionedUserSchema },
+        errors: [401, 403, 409, 422],
+    }),
+    updateUserRole: operation({
+        tags: ["Users"],
+        summary: "Change a user's instance role",
+        description:
+            "Fresh instance operator session only; no bearer keys. Blocks self-demotion, demoting the last active operator, and promoting a second operator when single-operator mode is enabled.",
+        path: ["userId"],
+        body: changeUserRoleSchema,
+        ok: {
+            description: "Updated user role.",
+            schema: z.strictObject({
+                id: z.string(),
+                email: z.string(),
+                role: userSummarySchema.shape.role,
+            }),
+        },
+        errors: [401, 403, 404, 409, 422],
+    }),
+    resetUserPassword: operation({
+        tags: ["Users"],
+        summary: "Reset a user's password",
+        description:
+            "Fresh instance operator session only; no bearer keys. Sets a new password and revokes the user's active sessions and API keys.",
+        path: ["userId"],
+        body: resetUserPasswordSchema,
+        ok: { description: "Password reset.", schema: resetUserPasswordResultSchema },
+        errors: [401, 403, 404, 422],
+    }),
+    revokeUserSessions: operation({
+        tags: ["Users"],
+        summary: "Revoke a user's sessions and API keys",
+        description:
+            "Fresh instance operator session only; no bearer keys. Deletes all sessions and revokes all active API keys created by the user.",
+        path: ["userId"],
+        ok: { description: "Revocation counts.", schema: revokeUserCredentialsResultSchema },
+        errors: [401, 403, 404],
+    }),
+    disableUser: operation({
+        tags: ["Users"],
+        summary: "Disable a user account",
+        description:
+            "Fresh instance operator session only; no bearer keys. Marks the account disabled and revokes its sessions and API keys. Blocks self-disable and disabling the last active operator.",
+        path: ["userId"],
+        ok: { description: "Disabled user.", schema: userDisableResultSchema },
+        errors: [401, 403, 404, 409],
+    }),
+    enableUser: operation({
+        tags: ["Users"],
+        summary: "Re-enable a disabled user account",
+        description:
+            "Fresh instance operator session only; no bearer keys. Clears `disabledAt`. Respects single-operator mode if the user is an operator.",
+        path: ["userId"],
+        ok: { description: "Enabled user.", schema: userEnableResultSchema },
+        errors: [401, 403, 404, 409],
+    }),
+    deleteUser: operation({
+        tags: ["Users"],
+        summary: "Delete a user account",
+        description:
+            "Fresh instance operator session only; no bearer keys. Blocks self-deletion, deleting the last active operator, sole organization owners, and users referenced by provenance records (disable instead).",
+        path: ["userId"],
+        ok: { description: "Deleted.", schema: okSchema },
+        errors: [401, 403, 404, 409],
     }),
 };

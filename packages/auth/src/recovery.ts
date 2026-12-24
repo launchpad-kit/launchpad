@@ -101,6 +101,53 @@ export interface RevokedCredentials {
     invitations: number;
 }
 
+export async function revokeUserCredentials(
+    deps: { db: Kysely<Database> },
+    input: { userId: string; actor: string },
+): Promise<{ revokedSessions: number; revokedKeys: number; revokedTokens: number }> {
+    return deps.db.transaction().execute(async (trx) => {
+        const user = await trx
+            .selectFrom("user")
+            .select("id")
+            .where("id", "=", input.userId)
+            .executeTakeFirst();
+        if (!user) {
+            throw new UnknownUserError();
+        }
+        const tokens = await trx
+            .deleteFrom("verification")
+            .where("identifier", "like", "reset-password:%")
+            .where("value", "=", user.id)
+            .executeTakeFirst();
+        const sessions = await trx
+            .deleteFrom("session")
+            .where("userId", "=", user.id)
+            .executeTakeFirst();
+        const keys = await trx
+            .updateTable("api_key")
+            .set({ revoked_at: new Date() })
+            .where("created_by", "=", user.id)
+            .where("revoked_at", "is", null)
+            .executeTakeFirst();
+        const result = {
+            revokedSessions: Number(sessions.numDeletedRows),
+            revokedKeys: Number(keys.numUpdatedRows),
+            revokedTokens: Number(tokens.numDeletedRows),
+        };
+        await trx
+            .insertInto("audit_event")
+            .values({
+                actor: input.actor,
+                action: "user.credentials_revoked",
+                target_type: "user",
+                target_id: user.id,
+                detail: JSON.stringify(result),
+            })
+            .execute();
+        return result;
+    });
+}
+
 export async function revokeAllCredentials(
     deps: { db: Kysely<Database> },
     input: { actor: string },

@@ -7,8 +7,9 @@ import { InvalidSetupInputError, OperatorExistsError } from "./errors";
 
 export { InvalidSetupInputError, OperatorExistsError };
 
-// Arbitrary constant: all first-operator setups contend for one lock.
-const SETUP_LOCK_KEY = 7_201_411_001;
+// Arbitrary constant: all first-operator setups and operator role mutations contend for one lock.
+export const OPERATOR_ROLE_LOCK_KEY = 7_201_411_001;
+const SETUP_LOCK_KEY = OPERATOR_ROLE_LOCK_KEY;
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 128;
 

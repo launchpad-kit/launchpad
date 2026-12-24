@@ -37,7 +37,7 @@ export const Route = createFileRoute("/operator")({
         if (!user) {
             throw redirect({ to: "/login" });
         }
-        if (user.role !== "operator") {
+        if (user.role !== "operator" && user.role !== "support") {
             throw redirect({ to: "/" });
         }
         return { user };
@@ -69,9 +69,12 @@ function OperatorStatusPage() {
 
     const status = () => statusQuery.data;
 
+    const isOperator = () => context().user.role === "operator";
+
     const navItems: NavItem[] = [
         { value: "orgs", label: "Organizations", icon: "domain", to: "/" },
         { value: "operator", label: "Instance Status", icon: "monitoring", to: "/operator" },
+        { value: "users", label: "Users", icon: "group", to: "/operator/users" },
     ];
 
     async function refresh() {
@@ -136,20 +139,22 @@ function OperatorStatusPage() {
                     title="Instance Status"
                     description={
                         <>
-                            Operator-only telemetry (<code>GET /api/v1/status</code>) · Snapshot:{" "}
-                            {status().generatedAt}
+                            {isOperator() ? "Operator" : "Read-only support"} telemetry (
+                            <code>GET /api/v1/status</code>) · Snapshot: {status().generatedAt}
                         </>
                     }
                     actions={
                         <div class={hstack({ gap: "2" })}>
-                            <Button
-                                type="button"
-                                variant="tonal"
-                                label="Run GC"
-                                icon={<MaterialSymbol name="cleaning_services" />}
-                                disabled={runningGc()}
-                                onClick={() => setGcDialogOpen(true)}
-                            />
+                            <Show when={isOperator()}>
+                                <Button
+                                    type="button"
+                                    variant="tonal"
+                                    label="Run GC"
+                                    icon={<MaterialSymbol name="cleaning_services" />}
+                                    disabled={runningGc()}
+                                    onClick={() => setGcDialogOpen(true)}
+                                />
+                            </Show>
                             <IconButton
                                 type="button"
                                 variant="tonal"

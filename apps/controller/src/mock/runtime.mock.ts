@@ -6,6 +6,7 @@ import {
     parseDeploymentConfig,
     type AliasSettings,
     type AppDeps,
+    type GovernanceConfig,
     type InvitationDeps,
 } from "@launchpad-kit/services";
 import { Kysely, sql } from "kysely";
@@ -20,7 +21,14 @@ export interface MockRuntime {
     authController: MockAuthController;
     api: ReturnType<typeof createApi>;
     invitations: InvitationDeps;
-    features: { emailRecovery: boolean; invitations: boolean; docs: boolean };
+    features: {
+        emailRecovery: boolean;
+        email: boolean;
+        invitations: boolean;
+        docs: boolean;
+        selfServiceOrgs: boolean;
+    };
+    governance: GovernanceConfig;
     artifacts: { dataDir: string; limits: Record<string, never> };
     deployments: AppDeps;
     aliases: AliasSettings;
@@ -60,7 +68,18 @@ export async function createMockRuntime(options?: { dataDir?: string }): Promise
         };
         const aliases = parseAliasConfig(MOCK_ROUTING_ENV);
         const artifacts = { dataDir, limits: {} };
-        const features = { emailRecovery: false, invitations: false, docs: false };
+        const features = {
+            emailRecovery: false,
+            email: false,
+            invitations: false,
+            docs: false,
+            selfServiceOrgs: false,
+        };
+
+        const governance: GovernanceConfig = {
+            singleOperatorMode: false,
+            selfServiceOrgs: false,
+        };
 
         await seedMockDatabase(db, authController, { deployments, aliases });
 
@@ -72,6 +91,7 @@ export async function createMockRuntime(options?: { dataDir?: string }): Promise
             artifacts,
             deployments,
             aliases,
+            governance,
             docs: features.docs,
             readiness: async () => ({ kind: "ok" }),
             heartbeat: DEFAULT_HEARTBEAT,
@@ -98,6 +118,7 @@ export async function createMockRuntime(options?: { dataDir?: string }): Promise
             api,
             invitations,
             features,
+            governance,
             artifacts,
             deployments,
             aliases,

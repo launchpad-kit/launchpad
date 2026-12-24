@@ -25,3 +25,8 @@ export function isUniqueViolation(error: unknown): boolean {
     const candidate = error as { errno?: string; code?: string };
     return candidate?.errno === "23505" || candidate?.code === "23505";
 }
+
+export function isForeignKeyViolation(error: unknown): boolean {
+    const candidate = error as { errno?: string; code?: string };
+    return candidate?.errno === "23503" || candidate?.code === "23503";
+}

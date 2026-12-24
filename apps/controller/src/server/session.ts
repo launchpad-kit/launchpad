@@ -1,8 +1,18 @@
+import type { InstanceRoleName } from "@launchpad-kit/contracts";
+
 export interface CurrentUser {
     id: string;
     email: string;
     name: string;
-    role: "user" | "operator";
+    role: InstanceRoleName;
+    emailVerified: boolean;
+}
+
+function toInstanceRole(role: string | undefined): InstanceRoleName {
+    if (role === "operator" || role === "support") {
+        return role;
+    }
+    return "user";
 }
 
 export async function getCurrentUser(): Promise<CurrentUser | null> {
@@ -15,13 +25,23 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
         if (!session) {
             return null;
         }
-        const { id, email, name } = session.user;
-        const role = (session.user as { role?: string }).role;
+        const user = session.user as {
+            id: string;
+            email: string;
+            name: string;
+            role?: string;
+            disabledAt?: Date | string | null;
+            emailVerified?: boolean;
+        };
+        if (user.disabledAt != null) {
+            return null;
+        }
         return {
-            id,
-            email,
-            name,
-            role: role === "operator" ? "operator" : "user",
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            role: toInstanceRole(user.role),
+            emailVerified: Boolean(user.emailVerified),
         };
     });
 }

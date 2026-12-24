@@ -18,6 +18,7 @@ const FOURTH = "20261215_004_multi_runtime_deployments";
 const FIFTH = "20261215_005_env_vars_and_secrets";
 const SIXTH = "20261224_006_custom_domains";
 const SEVENTH = "20261224_007_runtime_settings";
+const EIGHTH = "20261224_008_saas_users_and_roles";
 
 // Every case gets its own database, so a focused run does not depend on an earlier case.
 let testDb: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -45,6 +46,7 @@ describe("the worker_heartbeat migration", () => {
             FIFTH,
             SIXTH,
             SEVENTH,
+            EIGHTH,
         ]);
         await testDb.migrate();
         expect((await migrationStatus(testDb.db)).applied).toEqual([
@@ -55,6 +57,7 @@ describe("the worker_heartbeat migration", () => {
             FIFTH,
             SIXTH,
             SEVENTH,
+            EIGHTH,
         ]);
         expect(await tableExists()).toBe(true);
     });
@@ -62,6 +65,14 @@ describe("the worker_heartbeat migration", () => {
     it("applies on a database at the baseline and leaves its rows alone", async () => {
         await testDb.migrate();
         // Back to the baseline: drop what later migrations created and forget them.
+        await sql`alter table "user" drop column disabled_at`.execute(testDb.db);
+        await sql`alter table "user" drop constraint user_role_check`.execute(testDb.db);
+        await sql`alter table "user" add constraint user_role_check check ("role" in ('user', 'operator'))`.execute(
+            testDb.db,
+        );
+        await sql`create unique index user_single_operator_idx on "user" (("role")) where "role" = 'operator'`.execute(
+            testDb.db,
+        );
         await sql`drop table runtime_setting`.execute(testDb.db);
         await sql`drop table runtime_setting_meta`.execute(testDb.db);
         await sql`alter table deployment_deletion_operation drop constraint deployment_deletion_operation_reason_check`.execute(
@@ -91,7 +102,7 @@ describe("the worker_heartbeat migration", () => {
         await sql`drop table worker_heartbeat`.execute(testDb.db);
         await sql`drop table app_setting`.execute(testDb.db);
         await sql`drop function app_setting_touch()`.execute(testDb.db);
-        await sql`delete from launchpad_migration where name in (${SECOND}, ${THIRD}, ${FOURTH}, ${FIFTH}, ${SIXTH}, ${SEVENTH})`.execute(
+        await sql`delete from launchpad_migration where name in (${SECOND}, ${THIRD}, ${FOURTH}, ${FIFTH}, ${SIXTH}, ${SEVENTH}, ${EIGHTH})`.execute(
             testDb.db,
         );
         await sql`insert into audit_event (actor, action, target_type, target_id) values ('t', 'a', 'x', '1')`.execute(
@@ -99,7 +110,7 @@ describe("the worker_heartbeat migration", () => {
         );
         const status = await migrationStatus(testDb.db);
         expect(status.applied).toEqual([FIRST]);
-        expect(status.pending).toEqual([SECOND, THIRD, FOURTH, FIFTH, SIXTH, SEVENTH]);
+        expect(status.pending).toEqual([SECOND, THIRD, FOURTH, FIFTH, SIXTH, SEVENTH, EIGHTH]);
         await migrateToLatest(testDb.db);
         expect((await migrationStatus(testDb.db)).pending).toEqual([]);
         expect(

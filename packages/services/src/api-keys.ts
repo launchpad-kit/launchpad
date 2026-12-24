@@ -228,6 +228,7 @@ export async function authenticateApiKey(db: Db, secret: string): Promise<ApiKey
     const row = await db
         .selectFrom("api_key")
         .innerJoin("member", "member.id", "api_key.member_id")
+        .innerJoin("user", "user.id", "api_key.created_by")
         .select([
             "api_key.id",
             "api_key.name",
@@ -242,6 +243,7 @@ export async function authenticateApiKey(db: Db, secret: string): Promise<ApiKey
         .where("api_key.secret_hash", "=", await hashSecret(secret))
         .where("api_key.revoked_at", "is", null)
         .where("api_key.expires_at", ">", new Date())
+        .where("user.disabled_at", "is", null)
         .executeTakeFirst();
     if (!row) return null;
     // A scope this build does not know is not narrowed away:

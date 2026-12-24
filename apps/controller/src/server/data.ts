@@ -1,9 +1,16 @@
-import { apiKeySummarySchema } from "@launchpad-kit/contracts";
+import { apiKeySummarySchema, type InstanceRoleName } from "@launchpad-kit/contracts";
 import { z } from "zod";
 import { keySessionFreshness } from "../lib/api-keys";
 
 const orgIdSchema = z.string().min(1).max(64);
 const previewTokenSchema = z.string().max(200);
+
+function toInstanceRole(role: string | undefined): InstanceRoleName {
+    if (role === "operator" || role === "support") {
+        return role;
+    }
+    return "user";
+}
 
 async function guarded<T>(run: () => Promise<T>): Promise<T> {
     const { withDatabaseProblems } = await import("./database-problem");
@@ -18,13 +25,16 @@ async function principal() {
     if (!session) {
         throw new Error("unauthenticated");
     }
-    const role = (session.user as { role?: string }).role;
+    const user = session.user as { role?: string; disabledAt?: Date | string | null };
+    if (user.disabledAt != null) {
+        throw new Error("unauthenticated");
+    }
     return {
         runtime,
         sessionCreatedAt: session.session.createdAt,
         who: {
             userId: session.user.id,
-            instanceRole: role === "operator" ? ("operator" as const) : ("user" as const),
+            instanceRole: toInstanceRole(user.role),
         },
     };
 }
@@ -145,6 +155,26 @@ export async function getOrganizationViewFn(orgIdInput: string) {
                 manageApiKeys: services.can(organization.role, "apikey:manage"),
             },
             you: who.userId,
+        };
+    });
+}
+
+export async function getOperatorUsersViewFn() {
+    "use server";
+    return guarded(async () => {
+        const { canInstance, listUsersPage } = await import("@launchpad-kit/services");
+        const { runtime, who, sessionCreatedAt } = await principal();
+        const page = await listUsersPage(runtime.db, who, { limit: 50 });
+        const freshness = keySessionFreshness(new Date(sessionCreatedAt).getTime(), Date.now());
+        return {
+            users: page.items,
+            next: page.next,
+            you: who.userId,
+            instanceRole: who.instanceRole,
+            canManage: canInstance(who.instanceRole, "instance:users:manage"),
+            sessionFresh: freshness.fresh,
+            sessionFreshForMs: freshness.remainingMs,
+            singleOperatorMode: runtime.governance.singleOperatorMode,
         };
     });
 }
