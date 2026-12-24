@@ -268,4 +268,91 @@ describe("disabled accounts, user credential revocation, and signup email verifi
             .execute();
         expect(surviving).toHaveLength(0);
     });
+
+    it("takes a single atomic snapshot in the before-hook even if suspension and re-enable interleave after its first query", async () => {
+        const config = loadAuthConfig({
+            LAUNCHPAD_AUTH_SECRET: "test-secret-".repeat(4),
+            LAUNCHPAD_BASE_URL: "http://127.0.0.1:3000",
+        });
+        const baseAuth = createAuth({ db: testDb.db, config });
+        const user = await provisionUser(
+            { db: testDb.db, auth: baseAuth },
+            {
+                email: "race-split-read@example.com",
+                name: "Race Split Read",
+                password: "correct-horse-battery",
+                actor: "operator",
+            },
+        );
+
+        let beforeActive = false;
+        let queriesDuringBefore = 0;
+        let interleaved = false;
+        const interceptedDb = testDb.db.withPlugin({
+            transformQuery: ({ node }) => {
+                if (beforeActive) queriesDuringBefore += 1;
+                return node;
+            },
+            transformResult: async ({ result }) => {
+                if (beforeActive && !interleaved) {
+                    interleaved = true;
+                    await testDb.db
+                        .updateTable("user")
+                        .set({ disabled_at: new Date() })
+                        .where("id", "=", user.id)
+                        .execute();
+                    await testDb.db
+                        .insertInto("audit_event")
+                        .values({
+                            actor: "user:op-1",
+                            action: "user.disabled",
+                            target_type: "user",
+                            target_id: user.id,
+                            detail: null,
+                        })
+                        .execute();
+                    await testDb.db
+                        .updateTable("user")
+                        .set({ disabled_at: null })
+                        .where("id", "=", user.id)
+                        .execute();
+                }
+                return result;
+            },
+        });
+
+        const auth = createAuth({ db: interceptedDb, config });
+        const ctx = await auth.$context;
+        const hooks = ctx.options.databaseHooks?.session?.create;
+        expect(hooks?.before).toBeDefined();
+        expect(hooks?.after).toBeDefined();
+
+        const draftSession = {
+            id: randomUUID(),
+            userId: user.id,
+            token: randomUUID(),
+            expiresAt: new Date(Date.now() + 3_600_000),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        };
+
+        beforeActive = true;
+        try {
+            await hooks!.before!(draftSession as never);
+        } finally {
+            beforeActive = false;
+        }
+        expect(interleaved).toBe(true);
+        expect(queriesDuringBefore).toBe(1);
+
+        await testDb.db.insertInto("session").values(draftSession).execute();
+        await expect(hooks!.after!(draftSession as never)).rejects.toThrow(/disabled/i);
+
+        const surviving = await testDb.db
+            .selectFrom("session")
+            .select("id")
+            .where("userId", "=", user.id)
+            .execute();
+        expect(surviving).toHaveLength(0);
+    });
 });
