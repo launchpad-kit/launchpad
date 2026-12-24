@@ -175,10 +175,13 @@ export function createApi(deps: {
     settingPolicyProviders?: readonly SettingPolicyProvider[];
 }) {
     const { auth, db, origin, invitations } = deps;
-    const settingsOptions = (restrictTo?: string[] | null): RuntimeSettingsOptions => ({
+    const settingsOptions = (
+        key?: Pick<ApiKeyPrincipal, "projectIds" | "scopes"> | null,
+    ): RuntimeSettingsOptions => ({
         env: deps.runtimeSettingsEnv,
         policyProviders: deps.settingPolicyProviders,
-        restrictTo,
+        restrictTo: key?.projectIds,
+        allowManage: key ? key.scopes.includes("settings:manage") : true,
     });
     const artifacts = deps.artifacts ?? { dataDir: "", limits: {} };
     const deployments: AppDeps = deps.deployments
@@ -1457,7 +1460,7 @@ export function createApi(deps: {
                                 db,
                                 p,
                                 { level: "organization", organizationId: params.orgId },
-                                settingsOptions(key?.projectIds),
+                                settingsOptions(key),
                             ),
                     ),
             )
@@ -1477,7 +1480,7 @@ export function createApi(deps: {
                                 { level: "organization", organizationId: params.orgId },
                                 decodeURIComponent(params.key),
                                 input,
-                                settingsOptions(key?.projectIds),
+                                settingsOptions(key),
                             ),
                     );
                 },
@@ -1496,7 +1499,7 @@ export function createApi(deps: {
                                 p,
                                 { level: "organization", organizationId: params.orgId },
                                 decodeURIComponent(params.key),
-                                settingsOptions(key?.projectIds),
+                                settingsOptions(key),
                             ),
                     ),
             )
@@ -1517,7 +1520,7 @@ export function createApi(deps: {
                                     organizationId: params.orgId,
                                     projectId: params.projectId,
                                 },
-                                settingsOptions(key?.projectIds),
+                                settingsOptions(key),
                             ),
                     ),
             )
@@ -1541,7 +1544,7 @@ export function createApi(deps: {
                                 },
                                 decodeURIComponent(params.key),
                                 input,
-                                settingsOptions(key?.projectIds),
+                                settingsOptions(key),
                             ),
                     );
                 },
@@ -1564,7 +1567,7 @@ export function createApi(deps: {
                                     projectId: params.projectId,
                                 },
                                 decodeURIComponent(params.key),
-                                settingsOptions(key?.projectIds),
+                                settingsOptions(key),
                             ),
                     ),
             )
@@ -1586,7 +1589,7 @@ export function createApi(deps: {
                                     projectId: params.projectId,
                                     appId: params.appId,
                                 },
-                                settingsOptions(key?.projectIds),
+                                settingsOptions(key),
                             ),
                     ),
             )
@@ -1611,7 +1614,7 @@ export function createApi(deps: {
                                 },
                                 decodeURIComponent(params.key),
                                 input,
-                                settingsOptions(key?.projectIds),
+                                settingsOptions(key),
                             ),
                     );
                 },
@@ -1635,7 +1638,7 @@ export function createApi(deps: {
                                     appId: params.appId,
                                 },
                                 decodeURIComponent(params.key),
-                                settingsOptions(key?.projectIds),
+                                settingsOptions(key),
                             ),
                     ),
             )

@@ -11,7 +11,7 @@ import { allocateHostname } from "./hostname-template";
 import { opaqueId } from "./ids";
 import { parseInput, recordAudit, requireMembership } from "./organizations";
 import { orderedRows, pageRows, type PageRequest, type PageSpec } from "./pagination";
-import { isDeploymentPinned } from "./pins";
+import { whereDeploymentNotPinned } from "./pins";
 import { resolveEffectiveSettings } from "./settings";
 
 type Db = Kysely<Database>;
@@ -251,18 +251,15 @@ export async function createDeployment(
                         .where("app_id", "=", appId)
                         .where("desired_state", "=", "active")
                         .where("status", "in", [...FINISHED])
+                        .where(whereDeploymentNotPinned)
                         .orderBy("created_at", "asc")
                         .orderBy("id", "asc")
+                        .limit(neededEvictions)
                         .forUpdate()
                         .skipLocked()
                         .execute();
 
-                    const toEvict: string[] = [];
-                    for (const candidate of candidates) {
-                        if (toEvict.length >= neededEvictions) break;
-                        if (await isDeploymentPinned(trx, candidate.id)) continue;
-                        toEvict.push(candidate.id);
-                    }
+                    const toEvict = candidates.map((candidate) => candidate.id);
 
                     if (toEvict.length < neededEvictions) {
                         throw new ServiceError(

@@ -137,7 +137,7 @@ export async function inspectSettings(
         env: options.env,
         policyProviders: options.policyProviders,
         principal,
-        canManage,
+        canManage: canManage && (options.allowManage ?? true),
     });
     const items = evaluated
         .map((e) => e.inspected)

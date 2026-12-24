@@ -291,10 +291,11 @@ export async function evaluateSettingForScope(
             booleanForcedFalse = true;
         }
 
-        // Update child_policy for descendants.
+        // Update child_policy for descendants. Even when an ancestor locks overrides,
+        // enabled descendant rows can still narrow visibility further (e.g. locked -> hidden).
         if (step.level === "global") {
             effectiveChildPolicy = row?.child_policy ?? meta.defaultChildPolicy;
-        } else if (policy.enabled && parentAllowsOverride) {
+        } else if (policy.enabled) {
             effectiveChildPolicy = narrowChildPolicy(effectiveChildPolicy, row?.child_policy);
         }
     }

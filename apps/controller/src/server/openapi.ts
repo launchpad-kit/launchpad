@@ -789,7 +789,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Update a global runtime setting",
         description:
-            "Instance operator session only; no bearer keys. Sets a global override and/or `childPolicy`.",
+            "Instance operator session only (created within the last 15 minutes; sign in again if stale); no bearer keys. Sets a global override and/or `childPolicy`.",
         path: ["key"],
         body: updateSettingSchema,
         ok: { description: "Updated setting.", schema: inspectedSettingSchema },
@@ -799,7 +799,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Reset a global runtime setting",
         description:
-            "Instance operator session only; no bearer keys. Removes the global DB override so the setting falls back to its environment variable or built-in default.",
+            "Instance operator session only (created within the last 15 minutes; sign in again if stale); no bearer keys. Removes the global DB override so the setting falls back to its environment variable or built-in default.",
         path: ["key"],
         ok: { description: "Setting after reset.", schema: inspectedSettingSchema },
         errors: [401, 403, 404],
@@ -809,7 +809,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Inspect organization runtime settings",
         description:
-            "Organization members (or operators); an org-wide key needs `settings:read` (project-limited keys are refused). Settings hidden by a higher scope are omitted.",
+            "Organization members; an org-wide key needs `settings:read` (project-limited keys are refused). Settings hidden by a higher scope are omitted.",
         path: ["orgId"],
         ok: { description: "Organization runtime settings.", schema: settingsListSchema },
         errors: [401, 403, 404],
@@ -818,8 +818,7 @@ export const docs = {
         keys: true,
         tags: ["Settings"],
         summary: "Update an organization runtime setting",
-        description:
-            "Organization admins and owners (or operators); an org-wide key needs `settings:manage`.",
+        description: "Organization admins and owners; an org-wide key needs `settings:manage`.",
         path: ["orgId", "key"],
         body: updateSettingSchema,
         ok: { description: "Updated setting.", schema: inspectedSettingSchema },
@@ -830,7 +829,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Reset an organization runtime setting",
         description:
-            "Organization admins and owners (or operators); an org-wide key needs `settings:manage`. Removes the organization override.",
+            "Organization admins and owners; an org-wide key needs `settings:manage`. Removes the organization override.",
         path: ["orgId", "key"],
         ok: { description: "Setting after reset.", schema: inspectedSettingSchema },
         errors: [401, 403, 404],
@@ -839,8 +838,7 @@ export const docs = {
         keys: true,
         tags: ["Settings"],
         summary: "Inspect project runtime settings",
-        description:
-            "Organization members (or operators); a key needs `settings:read` and access to the project.",
+        description: "Organization members; a key needs `settings:read` and access to the project.",
         path: ["orgId", "projectId"],
         ok: { description: "Project runtime settings.", schema: settingsListSchema },
         errors: [401, 403, 404],
@@ -850,7 +848,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Update a project runtime setting",
         description:
-            "Organization admins and owners (or operators); a key needs `settings:manage` and access to the project.",
+            "Organization admins and owners; a key needs `settings:manage` and access to the project.",
         path: ["orgId", "projectId", "key"],
         body: updateSettingSchema,
         ok: { description: "Updated setting.", schema: inspectedSettingSchema },
@@ -861,7 +859,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Reset a project runtime setting",
         description:
-            "Organization admins and owners (or operators); a key needs `settings:manage` and access to the project.",
+            "Organization admins and owners; a key needs `settings:manage` and access to the project.",
         path: ["orgId", "projectId", "key"],
         ok: { description: "Setting after reset.", schema: inspectedSettingSchema },
         errors: [401, 403, 404],
@@ -871,7 +869,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Inspect app runtime settings",
         description:
-            "Organization members (or operators); a key needs `settings:read` and access to the app's project.",
+            "Organization members; a key needs `settings:read` and access to the app's project.",
         path: ["orgId", "projectId", "appId"],
         ok: { description: "App runtime settings.", schema: settingsListSchema },
         errors: [401, 403, 404],
@@ -881,7 +879,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Update an app runtime setting",
         description:
-            "Organization admins and owners (or operators); a key needs `settings:manage` and access to the app's project.",
+            "Organization admins and owners; a key needs `settings:manage` and access to the app's project.",
         path: ["orgId", "projectId", "appId", "key"],
         body: updateSettingSchema,
         ok: { description: "Updated setting.", schema: inspectedSettingSchema },
@@ -892,7 +890,7 @@ export const docs = {
         tags: ["Settings"],
         summary: "Reset an app runtime setting",
         description:
-            "Organization admins and owners (or operators); a key needs `settings:manage` and access to the app's project.",
+            "Organization admins and owners; a key needs `settings:manage` and access to the app's project.",
         path: ["orgId", "projectId", "appId", "key"],
         ok: { description: "Setting after reset.", schema: inspectedSettingSchema },
         errors: [401, 403, 404],

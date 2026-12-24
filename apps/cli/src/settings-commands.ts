@@ -1,5 +1,10 @@
 import type { Command } from "@commander-js/extra-typings";
-import { appClient, ClientCoreError, workspaceContext } from "@launchpad-kit/client-core";
+import {
+    appClient,
+    ClientCoreError,
+    requireConfirmation,
+    workspaceContext,
+} from "@launchpad-kit/client-core";
 import {
     SETTING_CHILD_POLICIES,
     type InspectedSetting,
@@ -20,6 +25,7 @@ import { text } from "./table";
 const bad = (message: string) => new ClientCoreError("bad-input", message);
 
 function parseSettingValue(raw: string): unknown {
+    if (raw === "null") return null;
     if (raw === "true") return true;
     if (raw === "false") return false;
     if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(raw)) {
@@ -34,6 +40,15 @@ function parseSettingValue(raw: string): unknown {
         }
     }
     return raw;
+}
+
+function usesSessionOptions(options: SharedOptions): boolean {
+    return Boolean(
+        options.controller !== undefined ||
+        options.email !== undefined ||
+        options.passwordFile !== undefined ||
+        options.keep,
+    );
 }
 
 function parseChildPolicy(raw: string | undefined): SettingChildPolicyName | undefined {
@@ -135,6 +150,39 @@ export function addSettingsCommands(
                     );
                     return;
                 }
+                if (usesSessionOptions(options)) {
+                    await runAction(
+                        deps,
+                        command,
+                        { write: false, org: true, needsFresh: false },
+                        options,
+                        async ({ client, organization }) => {
+                            const path = options.app
+                                ? `/organizations/${encodeURIComponent(organization)}/projects/${encodeURIComponent(options.project!)}/apps/${encodeURIComponent(options.app)}/settings`
+                                : options.project
+                                  ? `/organizations/${encodeURIComponent(organization)}/projects/${encodeURIComponent(options.project)}/settings`
+                                  : `/organizations/${encodeURIComponent(organization)}/settings`;
+                            const result = await client.use("GET", path, (c, signal) =>
+                                options.app
+                                    ? c.settings.listApp(
+                                          organization,
+                                          options.project!,
+                                          options.app,
+                                          {
+                                              signal,
+                                          },
+                                      )
+                                    : options.project
+                                      ? c.settings.listProject(organization, options.project, {
+                                            signal,
+                                        })
+                                      : c.settings.listOrganization(organization, { signal }),
+                            );
+                            print(command, result, () => formatSettingsTable(result));
+                        },
+                    );
+                    return;
+                }
                 const { client, organizationId } = await openScoped(command, options.org);
                 const result = options.app
                     ? await client.settings.listApp(organizationId, options.project!, options.app)
@@ -192,7 +240,7 @@ export function addSettingsCommands(
                     await runAction(
                         deps,
                         command,
-                        { write: true, org: false, needsFresh: false },
+                        { write: true, org: false, needsFresh: true },
                         options,
                         async ({ client }) => {
                             const result = await client.use(
@@ -205,6 +253,46 @@ export function addSettingsCommands(
                     );
                     return;
                 }
+                if (usesSessionOptions(options)) {
+                    await runAction(
+                        deps,
+                        command,
+                        { write: true, org: true, needsFresh: false },
+                        options,
+                        async ({ client, organization }) => {
+                            const path = options.app
+                                ? `/organizations/${encodeURIComponent(organization)}/projects/${encodeURIComponent(options.project!)}/apps/${encodeURIComponent(options.app)}/settings/${encodeURIComponent(key)}`
+                                : options.project
+                                  ? `/organizations/${encodeURIComponent(organization)}/projects/${encodeURIComponent(options.project)}/settings/${encodeURIComponent(key)}`
+                                  : `/organizations/${encodeURIComponent(organization)}/settings/${encodeURIComponent(key)}`;
+                            const result = await client.use("PATCH", path, (c, signal) =>
+                                options.app
+                                    ? c.settings.updateApp(
+                                          organization,
+                                          options.project!,
+                                          options.app,
+                                          key,
+                                          input,
+                                          { signal },
+                                      )
+                                    : options.project
+                                      ? c.settings.updateProject(
+                                            organization,
+                                            options.project,
+                                            key,
+                                            input,
+                                            { signal },
+                                        )
+                                      : c.settings.updateOrganization(organization, key, input, {
+                                            signal,
+                                        }),
+                            );
+                            print(command, result, () => formatSettingLine(result));
+                        },
+                    );
+                    return;
+                }
+                requireConfirmation(options.confirm);
                 const { client, organizationId } = await openScoped(command, options.org);
                 const result = options.app
                     ? await client.settings.updateApp(
@@ -258,7 +346,7 @@ export function addSettingsCommands(
                     await runAction(
                         deps,
                         command,
-                        { write: true, org: false, needsFresh: false },
+                        { write: true, org: false, needsFresh: true },
                         options,
                         async ({ client }) => {
                             const result = await client.use(
@@ -271,6 +359,42 @@ export function addSettingsCommands(
                     );
                     return;
                 }
+                if (usesSessionOptions(options)) {
+                    await runAction(
+                        deps,
+                        command,
+                        { write: true, org: true, needsFresh: false },
+                        options,
+                        async ({ client, organization }) => {
+                            const path = options.app
+                                ? `/organizations/${encodeURIComponent(organization)}/projects/${encodeURIComponent(options.project!)}/apps/${encodeURIComponent(options.app)}/settings/${encodeURIComponent(key)}`
+                                : options.project
+                                  ? `/organizations/${encodeURIComponent(organization)}/projects/${encodeURIComponent(options.project)}/settings/${encodeURIComponent(key)}`
+                                  : `/organizations/${encodeURIComponent(organization)}/settings/${encodeURIComponent(key)}`;
+                            const result = await client.use("DELETE", path, (c, signal) =>
+                                options.app
+                                    ? c.settings.resetApp(
+                                          organization,
+                                          options.project!,
+                                          options.app,
+                                          key,
+                                          { signal },
+                                      )
+                                    : options.project
+                                      ? c.settings.resetProject(
+                                            organization,
+                                            options.project,
+                                            key,
+                                            { signal },
+                                        )
+                                      : c.settings.resetOrganization(organization, key, { signal }),
+                            );
+                            print(command, result, () => formatSettingLine(result));
+                        },
+                    );
+                    return;
+                }
+                requireConfirmation(options.confirm);
                 const { client, organizationId } = await openScoped(command, options.org);
                 const result = options.app
                     ? await client.settings.resetApp(

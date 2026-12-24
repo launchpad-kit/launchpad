@@ -48,6 +48,24 @@ function parseValueForSchema(raw: string, valueSchema: Record<string, unknown>):
         const num = Number(trimmed);
         return trimmed.length > 0 && Number.isFinite(num) ? num : raw;
     }
+    if (type === "object" || type === "array") {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(raw);
+        } catch {
+            throw new Error(`Value must be valid JSON (${type}).`);
+        }
+        if (type === "array" && !Array.isArray(parsed)) {
+            throw new Error("Value must be a JSON array.");
+        }
+        if (
+            type === "object" &&
+            (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+        ) {
+            throw new Error("Value must be a JSON object.");
+        }
+        return parsed;
+    }
     return raw;
 }
 
@@ -98,9 +116,18 @@ export function RuntimeSettingsPanel(props: {
             const payload: UpdateSettingInput = {};
             const hasValueDraft = Object.hasOwn(draftValues(), key);
             const hasPolicyDraft = Object.hasOwn(draftPolicies(), key);
+            const submittedValueDraft = hasValueDraft ? draftValues()[key] : undefined;
+            const submittedPolicyDraft = hasPolicyDraft ? draftPolicies()[key] : undefined;
             if (setting.editable && (hasValueDraft || !hasPolicyDraft)) {
                 const raw = currentValueString(setting);
-                payload.value = parseValueForSchema(raw, setting.meta.valueSchema);
+                try {
+                    payload.value = parseValueForSchema(raw, setting.meta.valueSchema);
+                } catch (err) {
+                    const message = err instanceof Error ? err.message : "Invalid value.";
+                    setError(message);
+                    toaster.error({ title: `Invalid value for ${key}`, description: message });
+                    return;
+                }
             }
             if (showChildPolicy() && setting.editable && hasPolicyDraft) {
                 payload.childPolicy = currentPolicy(setting);
@@ -119,11 +146,13 @@ export function RuntimeSettingsPanel(props: {
             }
             if (basePath() === targetPath) {
                 setDraftValues((prev) => {
+                    if (prev[key] !== submittedValueDraft) return prev;
                     const next = { ...prev };
                     delete next[key];
                     return next;
                 });
                 setDraftPolicies((prev) => {
+                    if (prev[key] !== submittedPolicyDraft) return prev;
                     const next = { ...prev };
                     delete next[key];
                     return next;
@@ -142,6 +171,8 @@ export function RuntimeSettingsPanel(props: {
     async function resetSetting(setting: InspectedSetting) {
         const key = setting.meta.key;
         const targetPath = basePath();
+        const beforeResetValueDraft = draftValues()[key];
+        const beforeResetPolicyDraft = draftPolicies()[key];
         setSavingKey(key);
         setError(null);
         try {
@@ -158,11 +189,13 @@ export function RuntimeSettingsPanel(props: {
             }
             if (basePath() === targetPath) {
                 setDraftValues((prev) => {
+                    if (prev[key] !== beforeResetValueDraft) return prev;
                     const next = { ...prev };
                     delete next[key];
                     return next;
                 });
                 setDraftPolicies((prev) => {
+                    if (prev[key] !== beforeResetPolicyDraft) return prev;
                     const next = { ...prev };
                     delete next[key];
                     return next;
@@ -309,72 +342,116 @@ export function RuntimeSettingsPanel(props: {
                                                         </Table.Cell>
 
                                                         <Table.Cell class={tableCellClass}>
-                                                            <Show
-                                                                when={setting.editable}
-                                                                fallback={
-                                                                    <code>
-                                                                        {JSON.stringify(
-                                                                            setting.effectiveValue,
-                                                                        )}
-                                                                    </code>
-                                                                }
+                                                            <div
+                                                                class={vstack({
+                                                                    gap: "1",
+                                                                    alignItems: "start",
+                                                                })}
                                                             >
                                                                 <Show
-                                                                    when={isBoolean()}
+                                                                    when={setting.editable}
                                                                     fallback={
-                                                                        <div
-                                                                            class={css({
-                                                                                minW: "10rem",
-                                                                            })}
-                                                                        >
-                                                                            <TextField
-                                                                                variant="outlined"
-                                                                                aria-label={`Value for ${setting.meta.key}`}
-                                                                                value={currentValueString(
-                                                                                    setting,
-                                                                                )}
-                                                                                onValueChange={(
-                                                                                    details,
-                                                                                ) =>
-                                                                                    setDraftValues(
-                                                                                        (prev) => ({
-                                                                                            ...prev,
-                                                                                            [setting
-                                                                                                .meta
-                                                                                                .key]:
-                                                                                                details.value,
-                                                                                        }),
-                                                                                    )
-                                                                                }
-                                                                            />
-                                                                        </div>
+                                                                        <code>
+                                                                            {JSON.stringify(
+                                                                                setting.effectiveValue,
+                                                                            )}
+                                                                        </code>
                                                                     }
                                                                 >
-                                                                    <Checkbox
-                                                                        checked={
-                                                                            currentValueString(
-                                                                                setting,
-                                                                            ) === "true"
+                                                                    <Show
+                                                                        when={isBoolean()}
+                                                                        fallback={
+                                                                            <div
+                                                                                class={css({
+                                                                                    minW: "10rem",
+                                                                                })}
+                                                                            >
+                                                                                <TextField
+                                                                                    variant="outlined"
+                                                                                    disabled={isSaving()}
+                                                                                    aria-label={`Value for ${setting.meta.key}`}
+                                                                                    value={currentValueString(
+                                                                                        setting,
+                                                                                    )}
+                                                                                    onValueChange={(
+                                                                                        details,
+                                                                                    ) =>
+                                                                                        setDraftValues(
+                                                                                            (
+                                                                                                prev,
+                                                                                            ) => ({
+                                                                                                ...prev,
+                                                                                                [setting
+                                                                                                    .meta
+                                                                                                    .key]:
+                                                                                                    details.value,
+                                                                                            }),
+                                                                                        )
+                                                                                    }
+                                                                                />
+                                                                            </div>
                                                                         }
-                                                                        aria-label={`Toggle ${setting.meta.key}`}
-                                                                        onCheckedChange={(
-                                                                            details,
-                                                                        ) =>
-                                                                            setDraftValues(
-                                                                                (prev) => ({
-                                                                                    ...prev,
-                                                                                    [setting.meta
-                                                                                        .key]:
-                                                                                        details.checked ===
-                                                                                        true
-                                                                                            ? "true"
-                                                                                            : "false",
-                                                                                }),
-                                                                            )
-                                                                        }
-                                                                    />
+                                                                    >
+                                                                        <Checkbox
+                                                                            disabled={isSaving()}
+                                                                            checked={
+                                                                                currentValueString(
+                                                                                    setting,
+                                                                                ) === "true"
+                                                                            }
+                                                                            aria-label={`Toggle ${setting.meta.key}`}
+                                                                            onCheckedChange={(
+                                                                                details,
+                                                                            ) =>
+                                                                                setDraftValues(
+                                                                                    (prev) => ({
+                                                                                        ...prev,
+                                                                                        [setting
+                                                                                            .meta
+                                                                                            .key]:
+                                                                                            details.checked ===
+                                                                                            true
+                                                                                                ? "true"
+                                                                                                : "false",
+                                                                                    }),
+                                                                                )
+                                                                            }
+                                                                        />
+                                                                    </Show>
                                                                 </Show>
-                                                            </Show>
+                                                                <Show when={setting.clamped}>
+                                                                    <div
+                                                                        class={hstack({
+                                                                            gap: "1.5",
+                                                                            alignItems: "center",
+                                                                        })}
+                                                                    >
+                                                                        <StatusChip
+                                                                            label="clamped"
+                                                                            color="warning"
+                                                                        />
+                                                                        <Show
+                                                                            when={
+                                                                                setting.configuredValue !==
+                                                                                null
+                                                                            }
+                                                                        >
+                                                                            <Text
+                                                                                as="span"
+                                                                                textStyle="labelSmall"
+                                                                                class={
+                                                                                    mutedTextClass
+                                                                                }
+                                                                            >
+                                                                                Stored:{" "}
+                                                                                {JSON.stringify(
+                                                                                    setting.configuredValue,
+                                                                                )}
+                                                                            </Text>
+                                                                        </Show>
+                                                                    </div>
+                                                                </Show>
+                                                            </div>
                                                         </Table.Cell>
 
                                                         <Table.Cell class={tableCellClass}>
@@ -409,6 +486,7 @@ export function RuntimeSettingsPanel(props: {
                                                                     >
                                                                         <Select
                                                                             variant="outlined"
+                                                                            disabled={isSaving()}
                                                                             aria-label={`Child policy for ${setting.meta.key}`}
                                                                             value={currentPolicy(
                                                                                 setting,

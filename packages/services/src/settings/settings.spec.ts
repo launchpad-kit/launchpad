@@ -227,6 +227,23 @@ describe("hierarchical resolution and read-time clamping", () => {
         expect(result.inspected.source).toBe("default");
     });
 
+    it("preserves narrower descendant childPolicy when an ancestor later locks overrides", async () => {
+        const meta = makeMeta();
+        const chain = resolveScopeChain(appScope);
+        const rows = new Map([
+            ["global:deployments.maxPerApp", makeRow("global", meta.key, 10, "locked")],
+            ["organization:deployments.maxPerApp", makeRow("organization", meta.key, 5, "hidden")],
+        ]);
+        const result = await evaluateSettingForScope(meta, chain, rows, appScope, {
+            canManage: true,
+        });
+        expect(result.inspected.effectiveValue).toBe(10);
+        expect(result.inspected.source).toBe("global");
+        expect(result.inspected.visible).toBe(false);
+        expect(result.inspected.editable).toBe(false);
+        expect(result.inspected.effectiveChildPolicy).toBe("hidden");
+    });
+
     it("fails closed when policy bounds conflict (min > max)", async () => {
         const meta = makeMeta();
         const chain = resolveScopeChain(appScope);

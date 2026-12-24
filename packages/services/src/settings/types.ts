@@ -49,6 +49,8 @@ export interface RuntimeSettingsOptions {
     env?: SettingEnv;
     policyProviders?: readonly SettingPolicyProvider[];
     restrictTo?: string[] | null;
+    /** Intersects with role-derived manage permission when reporting `editable` (e.g. API key scopes). */
+    allowManage?: boolean;
 }
 
 export interface KnownSettingValues {
