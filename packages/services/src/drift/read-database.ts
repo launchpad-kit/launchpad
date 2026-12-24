@@ -44,6 +44,7 @@ export async function readDriftDatabase(db: Kysely<Database>): Promise<DriftData
                     .select([
                         "id",
                         "app_id",
+                        "kind",
                         "hostname",
                         "state",
                         "reserved_generation",
@@ -143,6 +144,7 @@ export async function readDriftDatabase(db: Kysely<Database>): Promise<DriftData
                 aliases: aliases.map((a) => ({
                     id: a.id,
                     appId: a.app_id,
+                    kind: a.kind,
                     hostname: a.hostname,
                     state: a.state,
                     reservedGeneration: BigInt(a.reserved_generation),

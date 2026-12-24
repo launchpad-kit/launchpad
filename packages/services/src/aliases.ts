@@ -41,10 +41,13 @@ const ALIAS_COLUMNS = [
 ] as const;
 
 // Generations are bigint: they cross every boundary as decimal strings, never as numbers.
-const shape = <T extends { reservedGeneration: unknown; committedGeneration: unknown }>(
+const shape = <
+    T extends { slug: string | null; reservedGeneration: unknown; committedGeneration: unknown },
+>(
     row: T,
 ) => ({
     ...row,
+    slug: row.slug ?? "",
     reservedGeneration: String(row.reservedGeneration),
     committedGeneration: String(row.committedGeneration),
 });
@@ -86,6 +89,7 @@ export async function createAlias(
                             .selectFrom("app_alias")
                             .select((eb) => eb.fn.countAll<string>().as("n"))
                             .where(column, "=", value)
+                            .where("kind", "=", "generated")
                             .where("state", "<>", "withdrawn")
                             .executeTakeFirstOrThrow()
                     ).n,
@@ -191,7 +195,8 @@ const aliasesQuery = (db: Db, organizationId: string, appId: string) =>
         .selectFrom("app_alias")
         .select([...ALIAS_COLUMNS])
         .where("app_alias.app_id", "=", appId)
-        .where("app_alias.organization_id", "=", organizationId);
+        .where("app_alias.organization_id", "=", organizationId)
+        .where("app_alias.kind", "=", "generated");
 
 export async function listAliases(
     db: Db,
@@ -244,6 +249,7 @@ export async function getAlias(
         .select([...ALIAS_COLUMNS, "app.project_id as projectId"])
         .where("app_alias.id", "=", aliasId)
         .where("app_alias.organization_id", "=", organizationId)
+        .where("app_alias.kind", "=", "generated")
         .where("app.state", "<>", "deleted")
         .executeTakeFirst();
     if (!row || !visible(restrictTo, row.projectId)) {

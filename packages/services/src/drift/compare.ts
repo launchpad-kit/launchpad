@@ -170,6 +170,7 @@ export function compareDrift(input: DriftInput): DriftReport {
         }
     }
     for (const a of db.aliases) {
+        if (a.kind === "custom") continue;
         const held = reservationByHostname.get(a.hostname);
         if (!held || held.ownerKind !== "alias" || held.ownerId !== a.id) {
             findings.push(finding("owner-without-reservation", [{ kind: "alias", id: a.id }]));

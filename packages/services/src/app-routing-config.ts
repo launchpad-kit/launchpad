@@ -239,6 +239,66 @@ export function parseAliasConfig(env: Env): AliasSettings {
     return { enabled: true, aliasTemplate, maxAliasesPerApp, maxAliases };
 }
 
+export interface CustomDomainConfig {
+    enabled: true;
+    appsDomain: string;
+    managementOrigin: string;
+    maxCustomDomainsPerApp: number;
+    maxCustomDomains: number;
+    cnameTarget: string;
+    apexIpv4?: string;
+}
+
+export type CustomDomainSettings = CustomDomainConfig | { enabled: false };
+
+const IPV4_PATTERN =
+    /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+// External custom domains (apex & subdomains). Gated behind `LAUNCHPAD_CUSTOM_DOMAINS=on`
+// (default `off`) and requires `LAUNCHPAD_ALIASES=on` (which in turn requires deployments).
+export function parseCustomDomainConfig(env: Env): CustomDomainSettings {
+    const aliases = parseAliasConfig(env);
+    const switchValue = env.LAUNCHPAD_CUSTOM_DOMAINS;
+    if (switchValue === undefined || switchValue === "" || switchValue === "off") {
+        return { enabled: false };
+    }
+    if (switchValue !== "on") {
+        throw new Error('LAUNCHPAD_CUSTOM_DOMAINS must be "on" or "off".');
+    }
+    if (!aliases.enabled) {
+        throw new Error("LAUNCHPAD_CUSTOM_DOMAINS=on needs LAUNCHPAD_ALIASES=on.");
+    }
+    const appsDomain = required(env, "LAUNCHPAD_APPS_DOMAIN");
+    const mgmtOrigin = managementOrigin(required(env, "LAUNCHPAD_BASE_URL"));
+    const maxCustomDomainsPerApp = integer(env, "LAUNCHPAD_MAX_CUSTOM_DOMAINS_PER_APP", 5, 1000);
+    const maxCustomDomains = integer(env, "LAUNCHPAD_MAX_CUSTOM_DOMAINS", 50, 100_000);
+    if (maxCustomDomainsPerApp > maxCustomDomains) {
+        throw new Error(
+            "LAUNCHPAD_MAX_CUSTOM_DOMAINS_PER_APP cannot exceed LAUNCHPAD_MAX_CUSTOM_DOMAINS.",
+        );
+    }
+    const rawCname = env.LAUNCHPAD_CUSTOM_DOMAIN_CNAME_TARGET?.trim().toLowerCase();
+    const cnameTarget = rawCname && rawCname.length > 0 ? rawCname : appsDomain;
+    if (!APPS_DOMAIN_PATTERN.test(cnameTarget)) {
+        throw new Error(
+            "LAUNCHPAD_CUSTOM_DOMAIN_CNAME_TARGET must be a valid lowercase domain name.",
+        );
+    }
+    const rawApexIpv4 = env.LAUNCHPAD_CUSTOM_DOMAIN_APEX_IPV4?.trim();
+    if (rawApexIpv4 && !IPV4_PATTERN.test(rawApexIpv4)) {
+        throw new Error("LAUNCHPAD_CUSTOM_DOMAIN_APEX_IPV4 must be a valid IPv4 address.");
+    }
+    return {
+        enabled: true,
+        appsDomain,
+        managementOrigin: mgmtOrigin,
+        maxCustomDomainsPerApp,
+        maxCustomDomains,
+        cnameTarget,
+        ...(rawApexIpv4 ? { apexIpv4: rawApexIpv4 } : {}),
+    };
+}
+
 export const DEFAULT_RETENTION_SWEEP_INTERVAL_SECONDS = 300;
 export const MIN_RETENTION_SWEEP_INTERVAL_SECONDS = 10;
 export const MAX_RETENTION_SWEEP_INTERVAL_SECONDS = DAY;

@@ -19,7 +19,12 @@ export interface RouterSession {
     view: RouterView;
     // The router's active epoch (not a secret).
     epoch(): Promise<string>;
-    withdraw(route: { aliasId: string; hostname: string; generation: string }): Promise<void>;
+    withdraw(route: {
+        aliasId: string;
+        hostname: string;
+        generation: string;
+        kind?: "alias" | "custom_domain";
+    }): Promise<void>;
     republish?: Omit<RecoveryRepublishRouter, "serves">;
 }
 
@@ -60,6 +65,7 @@ export function routerSessionFromEnv(
                     aliasId: route.aliasId,
                     operationId: crypto.randomUUID(),
                     generation: route.generation,
+                    ...(route.kind === "custom_domain" ? { kind: "custom_domain" as const } : {}),
                     targetDeploymentId: null,
                 },
                 AbortSignal.timeout(30_000),

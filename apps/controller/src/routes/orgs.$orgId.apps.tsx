@@ -139,6 +139,7 @@ function OrganizationApps() {
     const [deployTtl, setDeployTtl] = createSignal("");
     const [deployUnitsJson, setDeployUnitsJson] = createSignal("");
     const [newAliasSlug, setNewAliasSlug] = createSignal("");
+    const [newCustomDomain, setNewCustomDomain] = createSignal("");
 
     const [pending, setPending] = createSignal(false);
     const [message, setMessage] = createSignal<{ error?: boolean; text: string } | null>(null);
@@ -184,6 +185,11 @@ function OrganizationApps() {
         if (!appDetailsQuery.isSuccess) return [];
         const data = appDetailsQuery.data;
         return data && data.appId === selectedAppId() ? data.aliases : [];
+    };
+    const customDomains = () => {
+        if (!appDetailsQuery.isSuccess) return [];
+        const data = appDetailsQuery.data;
+        return data && data.appId === selectedAppId() ? data.customDomains : [];
     };
     const selectedDeployment = () => deployments().find((d) => d.id === selectedDeploymentId());
     const deploymentEvents = () => {
@@ -747,6 +753,12 @@ function OrganizationApps() {
                                             <Tabs.Tab value="aliases">
                                                 <Tabs.Label>
                                                     Aliases ({aliases().length})
+                                                </Tabs.Label>
+                                                <Tabs.Indicator />
+                                            </Tabs.Tab>
+                                            <Tabs.Tab value="custom-domains">
+                                                <Tabs.Label>
+                                                    Custom Domains ({customDomains().length})
                                                 </Tabs.Label>
                                                 <Tabs.Indicator />
                                             </Tabs.Tab>
@@ -1472,6 +1484,246 @@ function OrganizationApps() {
                                                             </div>
                                                         </Card>
                                                     )}
+                                                </Show>
+                                            </div>
+                                        </Tabs.Content>
+
+                                        {/* Custom Domains Tab */}
+                                        <Tabs.Content value="custom-domains">
+                                            <div
+                                                class={vstack({
+                                                    gap: "4",
+                                                    alignItems: "stretch",
+                                                    paddingTop: "4",
+                                                })}
+                                            >
+                                                <Show
+                                                    when={
+                                                        canManageAliases() &&
+                                                        app().state === "active"
+                                                    }
+                                                >
+                                                    <form
+                                                        class={hstack({
+                                                            gap: "2",
+                                                            alignItems: "flex-end",
+                                                            flexWrap: "wrap",
+                                                        })}
+                                                        onSubmit={async (e) => {
+                                                            e.preventDefault();
+                                                            const hostname =
+                                                                newCustomDomain().trim();
+                                                            if (!hostname) return;
+                                                            await run(
+                                                                () =>
+                                                                    apiCall(
+                                                                        "POST",
+                                                                        `${appUrl()}/custom-domains`,
+                                                                        { json: { hostname } },
+                                                                    ),
+                                                                () => {
+                                                                    setNewCustomDomain("");
+                                                                    return `Attached ${hostname} (pending DNS verification).`;
+                                                                },
+                                                            );
+                                                        }}
+                                                    >
+                                                        <TextField
+                                                            variant="outlined"
+                                                            label="Custom hostname"
+                                                            placeholder="app.example.com or example.com"
+                                                            value={newCustomDomain()}
+                                                            onValueChange={(details) =>
+                                                                setNewCustomDomain(details.value)
+                                                            }
+                                                        />
+                                                        <Button
+                                                            type="submit"
+                                                            variant="filled"
+                                                            label="Attach domain"
+                                                            disabled={pending()}
+                                                        />
+                                                    </form>
+                                                </Show>
+
+                                                <Show
+                                                    when={customDomains().length > 0}
+                                                    fallback={
+                                                        <Text
+                                                            as="p"
+                                                            textStyle="bodySmall"
+                                                            class={mutedTextClass}
+                                                        >
+                                                            No custom domains attached yet.
+                                                        </Text>
+                                                    }
+                                                >
+                                                    <For each={customDomains()}>
+                                                        {(domain) => (
+                                                            <Card variant="outlined">
+                                                                <div
+                                                                    class={vstack({
+                                                                        gap: "2",
+                                                                        alignItems: "stretch",
+                                                                        padding: "3",
+                                                                    })}
+                                                                >
+                                                                    <div
+                                                                        class={hstack({
+                                                                            justifyContent:
+                                                                                "space-between",
+                                                                            flexWrap: "wrap",
+                                                                            gap: "2",
+                                                                        })}
+                                                                    >
+                                                                        <Text
+                                                                            as="span"
+                                                                            textStyle="titleSmall"
+                                                                        >
+                                                                            {domain.hostname}
+                                                                        </Text>
+                                                                        <div
+                                                                            class={hstack({
+                                                                                gap: "2",
+                                                                            })}
+                                                                        >
+                                                                            <StatusChip
+                                                                                label={`DNS: ${domain.verificationState}`}
+                                                                                color={toneForStatus(
+                                                                                    domain.verificationState,
+                                                                                )}
+                                                                            />
+                                                                            <StatusChip
+                                                                                label={`Route: ${domain.state}`}
+                                                                                color={toneForStatus(
+                                                                                    domain.state,
+                                                                                )}
+                                                                            />
+                                                                            <StatusChip
+                                                                                label={`TLS: ${domain.tlsStatus}`}
+                                                                                color={toneForStatus(
+                                                                                    domain.tlsStatus,
+                                                                                )}
+                                                                            />
+                                                                        </div>
+                                                                    </div>
+                                                                    <Show
+                                                                        when={
+                                                                            domain.verificationState ===
+                                                                            "pending"
+                                                                        }
+                                                                    >
+                                                                        <Text
+                                                                            as="p"
+                                                                            textStyle="bodySmall"
+                                                                            class={mutedTextClass}
+                                                                        >
+                                                                            TXT{" "}
+                                                                            {
+                                                                                domain.dns
+                                                                                    .txtRecordName
+                                                                            }{" "}
+                                                                            ={" "}
+                                                                            {
+                                                                                domain.dns
+                                                                                    .txtRecordValue
+                                                                            }
+                                                                        </Text>
+                                                                    </Show>
+                                                                    <Text
+                                                                        as="p"
+                                                                        textStyle="bodySmall"
+                                                                        class={mutedTextClass}
+                                                                    >
+                                                                        {
+                                                                            domain.dns
+                                                                                .routingTargetType
+                                                                        }{" "}
+                                                                        {
+                                                                            domain.dns
+                                                                                .routingTargetHint
+                                                                        }
+                                                                    </Text>
+                                                                    <Show
+                                                                        when={
+                                                                            canManageAliases() &&
+                                                                            domain.state !==
+                                                                                "withdrawn"
+                                                                        }
+                                                                    >
+                                                                        <div
+                                                                            class={hstack({
+                                                                                gap: "2",
+                                                                                flexWrap: "wrap",
+                                                                            })}
+                                                                        >
+                                                                            <Show
+                                                                                when={
+                                                                                    domain.verificationState ===
+                                                                                    "pending"
+                                                                                }
+                                                                            >
+                                                                                <Button
+                                                                                    type="button"
+                                                                                    variant="filled"
+                                                                                    label="Verify DNS"
+                                                                                    disabled={pending()}
+                                                                                    onClick={() =>
+                                                                                        void run(
+                                                                                            () =>
+                                                                                                apiCall<{
+                                                                                                    verified: boolean;
+                                                                                                    detail?: string;
+                                                                                                }>(
+                                                                                                    "POST",
+                                                                                                    `${base()}/custom-domains/${domain.id}/verify`,
+                                                                                                ),
+                                                                                            (res) =>
+                                                                                                res.verified
+                                                                                                    ? `Verified ${domain.hostname}.`
+                                                                                                    : `DNS not verified yet (${res.detail ?? "pending"}).`,
+                                                                                        )
+                                                                                    }
+                                                                                />
+                                                                            </Show>
+                                                                            <Button
+                                                                                type="button"
+                                                                                variant="outlined"
+                                                                                color="error"
+                                                                                label="Withdraw"
+                                                                                disabled={pending()}
+                                                                                onClick={() =>
+                                                                                    void run(
+                                                                                        () =>
+                                                                                            apiCall(
+                                                                                                "DELETE",
+                                                                                                `${base()}/custom-domains/${domain.id}`,
+                                                                                                domain.state ===
+                                                                                                    "bound"
+                                                                                                    ? {
+                                                                                                          json: {
+                                                                                                              expectedGeneration:
+                                                                                                                  domain.reservedGeneration,
+                                                                                                          },
+                                                                                                          headers:
+                                                                                                              {
+                                                                                                                  "idempotency-key":
+                                                                                                                      crypto.randomUUID(),
+                                                                                                              },
+                                                                                                      }
+                                                                                                    : undefined,
+                                                                                            ),
+                                                                                        () =>
+                                                                                            `Withdrawal requested for ${domain.hostname}.`,
+                                                                                    )
+                                                                                }
+                                                                            />
+                                                                        </div>
+                                                                    </Show>
+                                                                </div>
+                                                            </Card>
+                                                        )}
+                                                    </For>
                                                 </Show>
                                             </div>
                                         </Tabs.Content>

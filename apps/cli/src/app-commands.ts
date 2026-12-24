@@ -513,4 +513,55 @@ export function addAppCommands(
                 ),
             );
         });
+
+    const domain = program
+        .command("domain")
+        .description("Attach, verify, inspect, and withdraw external custom domains.");
+    domain.command("list <app-id>").action(async (appId, _options, command) => {
+        const { client, organizationId } = await open(command);
+        show(await client.customDomains.list(organizationId, appId));
+    });
+    domain
+        .command("add <app-id> <hostname>")
+        .description(
+            "Attach an external custom domain (apex or subdomain) pending DNS TXT verification.",
+        )
+        .action(async (appId, hostname, _options, command) => {
+            const { client, organizationId } = await open(command);
+            show(await client.customDomains.create(organizationId, appId, { hostname }));
+        });
+    domain.command("get <domain-id>").action(async (id, _options, command) => {
+        const { client, organizationId } = await open(command);
+        show(await client.customDomains.get(organizationId, id));
+    });
+    domain
+        .command("verify <domain-id>")
+        .description("Check DNS TXT ownership record and mark the custom domain verified.")
+        .action(async (id, _options, command) => {
+            const { client, organizationId } = await open(command);
+            show(await client.customDomains.verify(organizationId, id));
+        });
+    domain
+        .command("withdraw <domain-id>")
+        .description("Withdraw a custom domain (immediately if unbound, or queued if bound).")
+        .option(
+            "--expected-generation <generation>",
+            "required when withdrawing a bound custom domain",
+        )
+        .option("--idempotency-key <key>", "required when withdrawing a bound custom domain")
+        .option("--confirm", "confirm custom domain withdrawal")
+        .action(async (id, options, command) => {
+            requireConfirmation(options.confirm);
+            const { client, organizationId } = await open(command);
+            show(
+                await client.customDomains.withdraw(
+                    organizationId,
+                    id,
+                    options.expectedGeneration
+                        ? { expectedGeneration: options.expectedGeneration }
+                        : undefined,
+                    options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined,
+                ),
+            );
+        });
 }

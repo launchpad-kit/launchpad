@@ -1,5 +1,6 @@
 import {
     parseAliasConfig,
+    parseCustomDomainConfig,
     parseGcDefaults,
     parseHeartbeatConfig,
     parseSchemaCheckConfig,
@@ -10,6 +11,7 @@ import {
 export function validateStartupSettings() {
     // Also refuses the removed names. A bad deployment or alias setting stops the process here.
     parseAliasConfig(process.env);
+    parseCustomDomainConfig(process.env);
     parseGcDefaults(process.env);
     parseSchemaCheckConfig(process.env);
     parseHeartbeatConfig(process.env, "controller");

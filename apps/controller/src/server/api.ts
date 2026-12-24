@@ -16,14 +16,18 @@ import {
     type ApiKeyScope,
     authenticateApiKey,
     createAlias,
+    createCustomDomain,
     createApp,
     createDeployment,
     deleteDeletedDeploymentArtifacts,
     type GcDefaults,
     getAlias,
+    getCustomDomain,
     getApp,
     listAliases,
     listAliasesPage,
+    listCustomDomains,
+    listCustomDomainsPage,
     listAliasOperations,
     listAliasOperationsPage,
     getDeployment,
@@ -43,8 +47,12 @@ import {
     resolveLimits,
     runGarbageCollection,
     uploadArtifact,
+    verifyCustomDomain,
+    withdrawCustomDomain,
     type AliasDeps,
     type AliasSettings,
+    type CustomDomainDeps,
+    type CustomDomainSettings,
     type AppDeps,
     type ArtifactDeps,
     createApiKey,
@@ -146,6 +154,7 @@ export function createApi(deps: {
     artifacts?: ArtifactDeps;
     deployments?: AppDeps;
     aliases?: AliasSettings;
+    customDomains?: CustomDomainSettings;
     // Readiness (`GET /api/ready`): the shared database and data-directory check. Absent (as in
     // the adapter's unit tests) there is nothing to check.
     readiness?: () => Promise<GateOutcome>;
@@ -160,6 +169,13 @@ export function createApi(deps: {
     const artifacts = deps.artifacts ?? { dataDir: "", limits: {} };
     const deployments: AppDeps = deps.deployments ?? { dataDir: "", settings: { enabled: false } };
     const aliasDeps: AliasDeps = { ...deployments, aliases: deps.aliases ?? { enabled: false } };
+    const customDomainDeps: CustomDomainDeps = {
+        ...aliasDeps,
+        customDomains: deps.customDomains ?? { enabled: false },
+    };
+    const customDomainDisplayConfig = customDomainDeps.customDomains.enabled
+        ? customDomainDeps.customDomains
+        : undefined;
     // Resolved once, so a bad limit fails at startup, not on the first upload.
     const uploadLimit = resolveLimits(artifacts.limits).maxUploadBytes;
     const withDocs = deps.docs ?? false;
@@ -991,6 +1007,128 @@ export function createApi(deps: {
                                     ),
                             ),
                     ),
+            )
+            .post(
+                "/v1/organizations/:orgId/apps/:appId/custom-domains",
+                { detail: docs.createCustomDomain },
+                async ({ request, set, params }) => {
+                    const input = await body(request);
+                    return respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "app:alias:manage" },
+                        (p, key) =>
+                            createCustomDomain(
+                                db,
+                                p,
+                                params.orgId,
+                                params.appId,
+                                input,
+                                customDomainDeps,
+                                key?.projectIds,
+                            ),
+                        201,
+                    );
+                },
+            )
+            .get(
+                "/v1/organizations/:orgId/apps/:appId/custom-domains",
+                { detail: docs.listCustomDomains, query: pageQuery },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "app:read" },
+                        (p, key) =>
+                            listed(
+                                request,
+                                set,
+                                `/api/v1/organizations/${encodeURIComponent(params.orgId)}/apps/${encodeURIComponent(params.appId)}/custom-domains`,
+                                () =>
+                                    listCustomDomains(
+                                        db,
+                                        p,
+                                        params.orgId,
+                                        params.appId,
+                                        customDomainDisplayConfig,
+                                        key?.projectIds,
+                                    ),
+                                (page) =>
+                                    listCustomDomainsPage(
+                                        db,
+                                        p,
+                                        params.orgId,
+                                        params.appId,
+                                        page,
+                                        customDomainDisplayConfig,
+                                        key?.projectIds,
+                                    ),
+                            ),
+                    ),
+            )
+            .get(
+                "/v1/organizations/:orgId/custom-domains/:domainId",
+                { detail: docs.getCustomDomain },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "app:read" },
+                        (p, key) =>
+                            getCustomDomain(
+                                db,
+                                p,
+                                params.orgId,
+                                params.domainId,
+                                customDomainDisplayConfig,
+                                key?.projectIds,
+                            ),
+                    ),
+            )
+            .post(
+                "/v1/organizations/:orgId/custom-domains/:domainId/verify",
+                { detail: docs.verifyCustomDomain },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "app:alias:manage" },
+                        (p, key) =>
+                            verifyCustomDomain(
+                                db,
+                                p,
+                                params.orgId,
+                                params.domainId,
+                                customDomainDeps,
+                                key?.projectIds,
+                            ),
+                    ),
+            )
+            .delete(
+                "/v1/organizations/:orgId/custom-domains/:domainId",
+                { detail: docs.withdrawCustomDomain },
+                async ({ request, set, params }) => {
+                    const input = await body(request).catch(() => undefined);
+                    return respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "app:alias:manage" },
+                        async (p, key) => {
+                            const result = await withdrawCustomDomain(
+                                db,
+                                p,
+                                params.orgId,
+                                params.domainId,
+                                input,
+                                request.headers.get("idempotency-key") ?? undefined,
+                                customDomainDeps,
+                                key?.projectIds,
+                            );
+                            if (result.mode === "operation") set.status = 202;
+                            return result;
+                        },
+                    );
+                },
             )
             .delete(
                 "/v1/organizations/:orgId/apps/:appId",

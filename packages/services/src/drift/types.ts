@@ -35,6 +35,7 @@ export type AliasState =
 export interface DriftAlias {
     id: string;
     appId: string;
+    kind?: "generated" | "custom";
     hostname: string;
     state: AliasState;
     reservedGeneration: bigint;

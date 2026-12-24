@@ -531,7 +531,7 @@ export function finalizePromotion(
             .where("id", "=", alias.id)
             .returning("id")
             .executeTakeFirstOrThrow();
-        if (!route.target) {
+        if (!route.target && alias.kind === "generated") {
             await trx
                 .updateTable("hostname_reservation")
                 .set({ released_at: now })

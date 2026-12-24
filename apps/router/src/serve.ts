@@ -14,7 +14,18 @@ import { createBlobStore, type BlobStore } from "@launchpad-kit/blob-store";
 import { acquireProcessLock } from "./lock";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import tls from "node:tls";
 import { readOwnerFile } from "./secret";
+import { createTlsAskHandler } from "./tls/ask-handler";
+import { CertificateStore, parseEncryptionKey } from "./tls/cert-store";
+import { startTlsDataServer, type RunningTlsServer } from "./tls/https-server";
+import { TlsManager } from "./tls/manager";
+import {
+    createAcmeCertificateProvider,
+    createNoneCertificateProvider,
+    createWebhookCertificateProvider,
+} from "./tls/providers";
+import { createChallengeRegistry, type CertificateProvider } from "./tls/types";
 
 // Limits Bun.serve lets us set. It exposes neither a header-size limit, a header-read timeout nor a
 // connection cap, so those stay Bun's defaults; an operator's firewall or front proxy covers them
@@ -28,6 +39,8 @@ export const DRAIN_MS = 10_000;
 export interface RunningRouter {
     control: { host: string; port: number };
     data: { host: string; port: number };
+    tlsAsk?: { host: string; port: number };
+    tlsReady?: Promise<{ host: string; port: number }>;
     shutdown(): Promise<void>;
 }
 
@@ -46,10 +59,12 @@ export function startRouter(
         | "containerEngineSocket"
         | "containerEngineUrl"
         | "controlTls"
+        | "tls"
         | "blobStore"
     > & {
         deploymentHostname?: RouterHostConfig["deploymentHostname"];
         blobStoreInstance?: BlobStore;
+        tlsProvider?: CertificateProvider;
     },
 ): RunningRouter {
     const lock = acquireProcessLock(config.stateFile);
@@ -112,11 +127,13 @@ export function startRouter(
                   ...(config.upstreamCaFile ? { caFile: config.upstreamCaFile } : {}),
               })
             : undefined;
+        const challenges = createChallengeRegistry();
         const control = createControlHandler(store);
         const data = createDataHandler(store, {
             adapters,
             upstream,
             deploymentHostname: config.deploymentHostname,
+            acmeChallengeToken: (token) => challenges.get(token),
         });
         const fixed = () => new Response("Internal error\n", { status: 500 });
         const controlServer = Bun.serve({
@@ -146,10 +163,100 @@ export function startRouter(
         });
         closers.push(() => void dataServer.stop(true));
 
+        let tlsAskServer: ReturnType<typeof Bun.serve> | undefined;
+        if (config.tls?.mode === "external" && config.tls.askListen) {
+            const ask = createTlsAskHandler(store, config.appsDomain);
+            tlsAskServer = Bun.serve({
+                hostname: config.tls.askListen.host,
+                port: config.tls.askListen.port,
+                idleTimeout: CONTROL_IDLE_SECONDS,
+                maxRequestBodySize: 1024,
+                fetch: (request) => ask(request),
+                error: fixed,
+            });
+            closers.push(() => void tlsAskServer?.stop(true));
+        }
+
+        let tlsReady: Promise<{ host: string; port: number }> | undefined;
+        let runningTlsServer: RunningTlsServer | undefined;
+        if (config.tls?.mode === "internal" && config.tls.tlsListen) {
+            if (!config.tls.defaultCertFile || !config.tls.defaultKeyFile) {
+                throw new Error(
+                    "LAUNCHPAD_TLS_DEFAULT_CERT_FILE and LAUNCHPAD_TLS_DEFAULT_KEY_FILE are required in internal TLS mode.",
+                );
+            }
+            const defaultCert = readFileSync(config.tls.defaultCertFile);
+            const defaultKey = readOwnerFile(config.tls.defaultKeyFile, 64 * 1024);
+            const encryptionKey = config.tls.encryptionKeyFile
+                ? parseEncryptionKey(readOwnerFile(config.tls.encryptionKeyFile, 1024))
+                : null;
+            const certStore = new CertificateStore({
+                dir: config.tls.certStoreDir ?? null,
+                encryptionKey,
+            });
+            const provider: CertificateProvider =
+                config.tlsProvider ??
+                (config.tls.provider === "acme" &&
+                config.tls.acmeDirectoryUrl &&
+                config.tls.acmeEmail
+                    ? createAcmeCertificateProvider({
+                          directoryUrl: config.tls.acmeDirectoryUrl,
+                          email: config.tls.acmeEmail,
+                          caFile: config.tls.acmeCaFile ?? null,
+                          challenges,
+                      })
+                    : config.tls.provider === "webhook" && config.tls.webhookUrl
+                      ? createWebhookCertificateProvider({
+                            url: config.tls.webhookUrl,
+                            token: config.tls.webhookTokenFile
+                                ? readOwnerFile(config.tls.webhookTokenFile, 4096)
+                                      .toString("utf8")
+                                      .trim()
+                                : null,
+                            caFile: config.tls.webhookCaFile ?? null,
+                        })
+                      : createNoneCertificateProvider());
+            const defaultContext = tls.createSecureContext({
+                cert: defaultCert,
+                key: defaultKey,
+            });
+            const tlsManager = new TlsManager({
+                store,
+                appsDomain: config.appsDomain,
+                certStore,
+                provider,
+                defaultContext,
+            });
+            tlsManager.start();
+            closers.push(() => tlsManager.stop());
+            const tlsListen = config.tls.tlsListen;
+            tlsReady = startTlsDataServer({
+                host: tlsListen.host,
+                port: tlsListen.port,
+                cert: defaultCert,
+                key: defaultKey,
+                sniCallback: tlsManager.sniCallback,
+                handler: data,
+                maxBodyBytes: DATA_MAX_BODY_BYTES,
+            }).then((srv) => {
+                runningTlsServer = srv;
+                return { host: srv.host, port: srv.port };
+            });
+        }
+
         let stopping: Promise<void> | undefined;
         return {
             control: { host: config.control.host, port: controlServer.port ?? config.control.port },
             data: { host: config.data.host, port: dataServer.port ?? config.data.port },
+            ...(tlsAskServer && config.tls?.askListen
+                ? {
+                      tlsAsk: {
+                          host: config.tls.askListen.host,
+                          port: tlsAskServer.port ?? config.tls.askListen.port,
+                      },
+                  }
+                : {}),
+            ...(tlsReady ? { tlsReady } : {}),
             // Stop accepting, drain in-flight requests with a deadline, abort what remains, close the
             // store, then release the lock (the reverse of how they were taken).
             shutdown() {
@@ -158,6 +265,8 @@ export function startRouter(
                     const drained = Promise.all([
                         controlServer.stop(false),
                         dataServer.stop(false),
+                        ...(tlsAskServer ? [tlsAskServer.stop(false)] : []),
+                        ...(runningTlsServer ? [runningTlsServer.close()] : []),
                     ]).catch(() => undefined);
                     let timer: ReturnType<typeof setTimeout> | undefined;
                     const deadline = new Promise<void>((resolve) => {

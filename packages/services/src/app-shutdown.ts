@@ -109,7 +109,14 @@ export async function requestAppShutdown(
         if (app.state === "deleted") throw new ServiceError("not-found", "App not found.");
         const aliases = await trx
             .selectFrom("app_alias")
-            .select(["id", "state", "target_deployment_id", "reserved_generation"])
+            .select([
+                "id",
+                "kind",
+                "hostname",
+                "state",
+                "target_deployment_id",
+                "reserved_generation",
+            ])
             .where("app_id", "=", appId)
             .orderBy("id")
             .forUpdate()
@@ -188,7 +195,31 @@ export async function requestAppShutdown(
         let withdrawalsQueued = 0;
         let stable = true;
         for (const alias of aliases) {
-            if (alias.state === "unbound" || alias.state === "withdrawn") continue;
+            if (alias.state === "withdrawn") continue;
+            if (alias.state === "unbound") {
+                if (alias.kind === "custom") {
+                    await trx
+                        .updateTable("app_alias")
+                        .set({
+                            state: "withdrawn",
+                            tls_status: "none",
+                            tls_error: null,
+                            tls_updated_at: databaseNow,
+                            updated_at: databaseNow,
+                        })
+                        .where("id", "=", alias.id)
+                        .executeTakeFirstOrThrow();
+                    await recordAudit(trx, {
+                        actor: principal,
+                        action: "custom-domain.withdrawn",
+                        targetType: "alias",
+                        targetId: alias.id,
+                        organizationId,
+                        detail: alias.hostname,
+                    });
+                }
+                continue;
+            }
             stable = false;
             if (alias.state === "bound") {
                 try {

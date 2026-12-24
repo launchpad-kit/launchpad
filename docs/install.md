@@ -99,6 +99,18 @@ to deploy to an immutable preview URL and separately choose whether to promote.
    after an offline router rotation update them before resuming workers (see the
    [router guide](../apps/router/README.md)). A promotion is held, never retried, when the router's
    reply is lost; an operator then runs `promotion-reconcile` after reading the router.
+8. **Optional custom domains and pluggable TLS**:
+    - Controller: set `LAUNCHPAD_CUSTOM_DOMAINS=on` (requires `LAUNCHPAD_ALIASES=on`), optional
+      `LAUNCHPAD_CUSTOM_DOMAIN_CNAME_TARGET` (defaults to `LAUNCHPAD_APPS_DOMAIN`), and optional
+      `LAUNCHPAD_CUSTOM_DOMAIN_APEX_IPV4` (IPv4 hint for apex `A`/`ALIAS` instructions). DNS ownership
+      verification checks TXT records at `_launchpad.<hostname>` for `launchpad-verify=<token>`.
+    - Router TLS (`apps/router`): `LAUNCHPAD_TLS_MODE` defaults to `off` (plain HTTP data plane behind your
+      own proxy). Set `LAUNCHPAD_TLS_MODE=external` to expose the on-demand TLS ask endpoint
+      (`GET /_tls/ask?domain=<host>` on `LAUNCHPAD_TLS_ASK_LISTEN`, loopback-only by default) for proxies
+      like Caddy. Set `LAUNCHPAD_TLS_MODE=internal` to terminate HTTPS directly on
+      `LAUNCHPAD_ROUTER_TLS_LISTEN` with SNI certificate selection and a pluggable `LAUNCHPAD_TLS_PROVIDER`
+      (`none`, `acme` for built-in HTTP-01 Let's Encrypt/ACME, or `webhook` for an external issuer), storing
+      encrypted private keys under `LAUNCHPAD_TLS_CERT_STORE_DIR` using `LAUNCHPAD_TLS_CERT_ENCRYPTION_KEY_FILE`.
 
 If the status shows a schema mismatch, stop the processes, take a backup and
 follow [upgrade](upgrade.md). Do not point a second installation at the same

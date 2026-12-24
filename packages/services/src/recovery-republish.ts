@@ -62,6 +62,7 @@ export function republishRecoveryAlias(
             .select([
                 "id",
                 "hostname",
+                "kind",
                 "app_id",
                 "organization_id",
                 "created_by",
@@ -190,6 +191,7 @@ export function republishRecoveryAlias(
             aliasId: alias.id,
             operationId,
             generation,
+            ...(alias.kind === "custom" ? { kind: "custom_domain" as const } : {}),
             targetDeploymentId: target?.deploymentId ?? null,
         });
         const verified = await router.observe(alias.hostname);

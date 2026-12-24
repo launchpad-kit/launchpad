@@ -227,9 +227,11 @@ describe("read-only MCP protocol", () => {
         const { client } = await connect({ shared: true });
         const { tools } = await client.listTools();
         expect(tools.map((t) => t.name).sort()).toEqual([
+            "get_custom_domain",
             "list_alias_operations",
             "list_aliases",
             "list_apps",
+            "list_custom_domains",
             "list_deployments",
             "list_organizations",
             "list_projects",

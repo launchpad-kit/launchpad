@@ -2,6 +2,7 @@ import { createAuth, createMailer, loadAuthConfig } from "@launchpad-kit/auth";
 import { assertSchemaCurrent, createDatabase } from "@launchpad-kit/database";
 import {
     parseAliasConfig,
+    parseCustomDomainConfig,
     parseDeploymentConfig,
     parseGcDefaults,
     parseHeartbeatConfig,
@@ -49,6 +50,7 @@ function compose() {
     // (see startup-settings.ts), so a parse failure here only repeats that for a bare import.
     const deployments = { dataDir, settings: parseDeploymentConfig(process.env) };
     const aliases = parseAliasConfig(process.env);
+    const customDomains = parseCustomDomainConfig(process.env);
     // A crash mid-upload leaves a staged file behind; clear the old ones at startup.
     void sweepStaleUploads(dataDir).catch((error) =>
         console.error("Could not sweep stale uploads", error),
@@ -63,6 +65,7 @@ function compose() {
         artifacts,
         deployments,
         aliases,
+        customDomains,
         // Serves the OpenAPI document and Scalar reference; set to "false" to remove them.
         docs,
         readiness: () => getSchemaGate().check({ includeDataDirectory: true }),
