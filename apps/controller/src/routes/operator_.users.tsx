@@ -104,23 +104,30 @@ function OperatorUsersPage() {
         { value: "users", label: "Users", icon: "group", to: "/operator/users" },
     ];
 
-    const [appliedQuery, setAppliedQuery] = createSignal("");
+    const [appliedFilters, setAppliedFilters] = createSignal<{
+        q: string;
+        role: InstanceRoleName | "all";
+        status: UserStatusFilter;
+    }>({ q: "", role: "all", status: "all" });
     let fetchSeq = 0;
 
     async function fetchUsers(cursor?: string, nextAppliedQuery?: string) {
-        if (nextAppliedQuery !== undefined) {
-            setAppliedQuery(nextAppliedQuery);
-        }
         const seq = ++fetchSeq;
         setLoading(true);
         setError(null);
         try {
+            const filters = cursor
+                ? appliedFilters()
+                : {
+                      q: (nextAppliedQuery ?? appliedFilters().q).trim(),
+                      role: roleFilter(),
+                      status: statusFilter(),
+                  };
             const params = new URLSearchParams();
             params.set("limit", "50");
-            const q = (nextAppliedQuery ?? appliedQuery()).trim();
-            if (q) params.set("q", q);
-            if (roleFilter() !== "all") params.set("role", roleFilter());
-            if (statusFilter() !== "all") params.set("status", statusFilter());
+            if (filters.q) params.set("q", filters.q);
+            if (filters.role !== "all") params.set("role", filters.role);
+            if (filters.status !== "all") params.set("status", filters.status);
             if (cursor) params.set("cursor", cursor);
 
             const result = await apiCall<{ items: UserSummary[]; next: string | null }>(
@@ -135,6 +142,7 @@ function OperatorUsersPage() {
             if (cursor) {
                 setUsers((prev) => [...prev, ...result.data.items]);
             } else {
+                setAppliedFilters(filters);
                 setUsers(result.data.items);
             }
             setNextCursor(result.data.next);
