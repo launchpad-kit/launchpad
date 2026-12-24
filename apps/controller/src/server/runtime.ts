@@ -7,6 +7,7 @@ import {
     parseGcDefaults,
     parseHeartbeatConfig,
     parseSchemaCheckConfig,
+    pickRuntimeSettingsEnv,
     DeploymentRecoveryError,
     requireModelDataDirectory,
     sweepStaleUploads,
@@ -48,7 +49,12 @@ function compose() {
     const artifacts = { dataDir, limits: artifactLimitsFromEnv(process.env) };
     // `LAUNCHPAD_DEPLOYMENTS` is off unless set; invalid settings stop the process at startup
     // (see startup-settings.ts), so a parse failure here only repeats that for a bare import.
-    const deployments = { dataDir, settings: parseDeploymentConfig(process.env) };
+    const runtimeSettingsEnv = pickRuntimeSettingsEnv(process.env);
+    const deployments = {
+        dataDir,
+        settings: parseDeploymentConfig(process.env),
+        runtimeSettingsEnv,
+    };
     const aliases = parseAliasConfig(process.env);
     const customDomains = parseCustomDomainConfig(process.env);
     // A crash mid-upload leaves a staged file behind; clear the old ones at startup.
@@ -72,6 +78,7 @@ function compose() {
         onSchemaError: () => getSchemaGate().invalidate(),
         heartbeat: parseHeartbeatConfig(process.env, "controller"),
         gc: parseGcDefaults(process.env),
+        runtimeSettingsEnv,
     });
     return { config, db, auth, api, invitations, features, artifacts, deployments, aliases };
 }

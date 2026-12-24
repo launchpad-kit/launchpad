@@ -9,13 +9,17 @@ import {
     createProjectSchema,
     deploymentManifestSchema,
     errorSchema,
+    inspectedSettingSchema,
     keyInfoSchema,
     multiUnitConfigSchema,
     nameSchema,
     ORGANIZATION_ROLES,
+    settingKeySchema,
+    settingsListSchema,
     slugSchema,
     durationSchema,
     parseDuration,
+    updateSettingSchema,
     upsertEnvVarSchema,
 } from "./index";
 
@@ -208,6 +212,49 @@ describe("contracts", () => {
                 routes: [{ type: "fallback", unit: "constructor" }],
             }).success,
         ).toBe(false);
+    });
+
+    it("validates runtime settings schemas and rejects empty patch payloads", () => {
+        expect(API_KEY_SCOPES).toContain("settings:read");
+        expect(API_KEY_SCOPES).toContain("settings:manage");
+        expect(settingKeySchema.safeParse("deployments.maxPerApp").success).toBe(true);
+        expect(settingKeySchema.safeParse("bad key!").success).toBe(false);
+        expect(updateSettingSchema.safeParse({}).success).toBe(false);
+        expect(updateSettingSchema.safeParse({ value: 10 }).success).toBe(true);
+        expect(updateSettingSchema.safeParse({ childPolicy: "editable" }).success).toBe(true);
+        expect(updateSettingSchema.safeParse({ value: null, childPolicy: null }).success).toBe(
+            true,
+        );
+        expect(updateSettingSchema.safeParse({ value: 10, extra: true }).success).toBe(false);
+        const item = {
+            meta: {
+                key: "deployments.maxPerApp",
+                label: "Max deployments per app",
+                description: "Max active deployments.",
+                category: "Deployments",
+                valueSchema: { type: "integer", minimum: 1, maximum: 1000 },
+                allowedScopes: ["global", "organization", "project", "app"],
+                constraintKind: "max",
+                defaultValue: 20,
+                defaultChildPolicy: "locked",
+                envVar: "LAUNCHPAD_MAX_DEPLOYMENTS_PER_APP",
+                uiHints: { unit: "deployments" },
+            },
+            effectiveValue: 10,
+            configuredValue: 10,
+            inheritedValue: 20,
+            source: "global",
+            bounds: { min: 1, max: 1000 },
+            clamped: false,
+            visible: true,
+            editable: true,
+            childPolicy: "editable",
+            effectiveChildPolicy: "editable",
+            lockReason: null,
+            lockMessage: null,
+        };
+        expect(inspectedSettingSchema.safeParse(item).success).toBe(true);
+        expect(settingsListSchema.safeParse({ scope: "global", items: [item] }).success).toBe(true);
     });
 
     it("stays browser-safe: no Node, Bun, database or framework imports", async () => {

@@ -223,7 +223,7 @@ export interface DeploymentDeletionOperationTable {
     organization_id: string;
     app_id: string;
     deployment_id: string;
-    reason: "manual" | "expired" | "shutdown";
+    reason: "manual" | "expired" | "shutdown" | "evicted";
     status: Generated<DeletionStatus>;
     attempt: Generated<number>;
     // Only ever goes up, one per claim; `attempt` is the retry budget and can be reset.
@@ -250,6 +250,38 @@ export interface InstanceStateTable {
 export interface AppSettingTable {
     key: string;
     value: string;
+    updated_at: Generated<Date>;
+}
+
+export type SettingScopeLevel = "global" | "organization" | "project" | "app";
+export type SettingConstraintKind = "max" | "min" | "boolean-disable-only" | "none";
+export type SettingChildPolicy = "hidden" | "locked" | "editable";
+
+export interface RuntimeSettingMetaTable {
+    key: string;
+    label: string;
+    description: string;
+    category: string;
+    value_schema: unknown;
+    allowed_scopes: SettingScopeLevel[];
+    constraint_kind: SettingConstraintKind;
+    default_value: unknown;
+    default_child_policy: SettingChildPolicy;
+    env_var: string | null;
+    ui_hints: Record<string, unknown>;
+    updated_at: Generated<Date>;
+}
+
+export interface RuntimeSettingTable {
+    id: Generated<string>;
+    scope_level: SettingScopeLevel;
+    organization_id: string | null;
+    project_id: string | null;
+    app_id: string | null;
+    key: string;
+    value: unknown | null;
+    child_policy: SettingChildPolicy | null;
+    updated_by: string | null;
     updated_at: Generated<Date>;
 }
 
@@ -419,6 +451,8 @@ export interface Database {
     app_name_reservation: AppNameReservationTable;
     instance_state: InstanceStateTable;
     app_setting: AppSettingTable;
+    runtime_setting_meta: RuntimeSettingMetaTable;
+    runtime_setting: RuntimeSettingTable;
     idempotency_key: IdempotencyKeyTable;
     organization: OrganizationTable;
     member: MemberTable;

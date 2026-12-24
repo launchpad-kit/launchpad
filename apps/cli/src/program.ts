@@ -16,6 +16,7 @@ import { addGcCommands } from "./gc-commands";
 import { addInviteCommands } from "./invite-commands";
 import { addKeyCommands } from "./key-commands";
 import { addOrgCommands } from "./org-commands";
+import { addSettingsCommands } from "./settings-commands";
 import { describe, EXIT, ExitWith } from "./errors";
 import type { Io } from "./io";
 import { safeOutput } from "./output";
@@ -301,6 +302,7 @@ export function buildProgram(rawIo: Io, secrets: Set<string> = new Set()) {
     addGcCommands(program, { io, remember }, wants);
     addInviteCommands(program, { io, remember }, wants);
     addKeyCommands(program, { io, remember }, wants);
+    addSettingsCommands(program, { io, remember }, wants);
     addAppCommands(program, io.context, io.workingDir ?? process.cwd(), io.out);
     return program;
 }

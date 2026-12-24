@@ -7,6 +7,7 @@ import { TextField } from "@pureform/solid/text-field";
 import { createFileRoute, useRouter } from "@tanstack/solid-router";
 import { createSignal, For, Show } from "solid-js";
 import { grid, vstack } from "../../styled-system/patterns";
+import { RuntimeSettingsPanel } from "../components/runtime-settings-panel";
 import {
     AlertBanner,
     cardBodyClass,
@@ -33,6 +34,10 @@ function OrganizationProjects() {
     const [slug, setSlug] = createSignal("");
     const [pending, setPending] = createSignal(false);
     const [error, setError] = createSignal<string | null>(null);
+    const [selectedProjectId, setSelectedProjectId] = createSignal<string | null>(null);
+
+    const activeProject = () =>
+        view().projects.find((p) => p.id === selectedProjectId()) ?? view().projects[0] ?? null;
 
     const orgPath = () => `/organizations/${view().organization.id}`;
 
@@ -90,6 +95,7 @@ function OrganizationProjects() {
                                             <Table.HeaderCell>Name</Table.HeaderCell>
                                             <Table.HeaderCell>Slug</Table.HeaderCell>
                                             <Table.HeaderCell>Created</Table.HeaderCell>
+                                            <Table.HeaderCell>Settings</Table.HeaderCell>
                                         </Table.HeaderRow>
                                     </Table.Header>
                                     <Table.Body>
@@ -104,6 +110,19 @@ function OrganizationProjects() {
                                                     </Table.Cell>
                                                     <Table.Cell class={tableCellClass}>
                                                         {project.createdAt}
+                                                    </Table.Cell>
+                                                    <Table.Cell class={tableCellClass}>
+                                                        <Button
+                                                            variant={
+                                                                activeProject()?.id === project.id
+                                                                    ? "filled"
+                                                                    : "outlined"
+                                                            }
+                                                            label="Settings"
+                                                            onClick={() =>
+                                                                setSelectedProjectId(project.id)
+                                                            }
+                                                        />
                                                     </Table.Cell>
                                                 </Table.Row>
                                             )}
@@ -171,6 +190,20 @@ function OrganizationProjects() {
                     </div>
                 </Card>
             </div>
+
+            <Show when={activeProject()}>
+                {(project) => (
+                    <RuntimeSettingsPanel
+                        scope={{
+                            level: "project",
+                            orgId: view().organization.id,
+                            projectId: project().id,
+                        }}
+                        title={`Project Settings: ${project().name}`}
+                        description="Overrides and child-scope policies for this project's apps."
+                    />
+                )}
+            </Show>
         </div>
     );
 }

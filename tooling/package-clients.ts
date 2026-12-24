@@ -468,8 +468,8 @@ export const MARKERS: Record<string, string> = {
 
 // What each executable's `.mjs` measured when the budgets were set (bytes).
 export const MEASURED_SIZES: Record<string, number> = {
-    "@launchpad-kit/cli": 62_972,
-    "@launchpad-kit/mcp": 11_790,
+    "@launchpad-kit/cli": 79_628,
+    "@launchpad-kit/mcp": 15_177,
 };
 
 // The rule: the measured size plus 25 %, rounded up to the next kB. An inlined dependency is far

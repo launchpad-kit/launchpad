@@ -228,6 +228,7 @@ describe("read-only MCP protocol", () => {
         const { tools } = await client.listTools();
         expect(tools.map((t) => t.name).sort()).toEqual([
             "get_custom_domain",
+            "get_settings",
             "list_alias_operations",
             "list_aliases",
             "list_apps",

@@ -25,6 +25,7 @@ import { isUuid } from "./ids";
 import { parseInput, recordAudit, requireMembership } from "./organizations";
 import { orderedRows, pageRows, type PageRequest, type PageSpec } from "./pagination";
 import { reservePromotionOperation } from "./promotion-reserve";
+import { resolveEffectiveSettings } from "./settings";
 
 type Db = Kysely<Database>;
 const databaseNow = sql<Date>`clock_timestamp()`;
@@ -134,6 +135,24 @@ export async function createCustomDomain(
             if (!app || !visible(restrictTo, app.project_id)) {
                 throw new ServiceError("not-found", "App not found.");
             }
+            const resolved = await resolveEffectiveSettings(
+                trx,
+                {
+                    level: "app",
+                    organizationId,
+                    projectId: app.project_id,
+                    appId,
+                },
+                ["customDomains.maxPerApp", "customDomains.maxPerOrg"],
+                {
+                    env: {
+                        LAUNCHPAD_MAX_CUSTOM_DOMAINS_PER_APP: String(config.maxCustomDomainsPerApp),
+                        LAUNCHPAD_MAX_CUSTOM_DOMAINS: String(config.maxCustomDomains),
+                        ...deps.runtimeSettingsEnv,
+                    },
+                    policyProviders: deps.settingPolicyProviders,
+                },
+            );
             const count = async (column: "app_id" | "organization_id", value: string) =>
                 Number(
                     (
@@ -146,10 +165,13 @@ export async function createCustomDomain(
                             .executeTakeFirstOrThrow()
                     ).n,
                 );
-            if ((await count("app_id", appId)) >= config.maxCustomDomainsPerApp) {
+            if ((await count("app_id", appId)) >= resolved["customDomains.maxPerApp"]) {
                 throw new ServiceError("conflict", "This app has too many custom domains.");
             }
-            if ((await count("organization_id", organizationId)) >= config.maxCustomDomains) {
+            if (
+                (await count("organization_id", organizationId)) >=
+                resolved["customDomains.maxPerOrg"]
+            ) {
                 throw new ServiceError(
                     "conflict",
                     "This organization has too many custom domains.",

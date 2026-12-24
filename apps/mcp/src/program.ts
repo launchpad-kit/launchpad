@@ -11,6 +11,7 @@ export function startupOptions(argv: string[], write: (text: string) => void) {
         .option("--allow-deploy", "enable deploying already uploaded artifacts")
         .option("--allow-promote", "enable pointing aliases at deployments")
         .option("--allow-alias-manage", "enable creating and withdrawing aliases")
+        .option("--allow-settings-manage", "enable updating and resetting runtime settings")
         .option("--allowed-projects <ids...>", "exact project UUIDs allowed for mutations")
         .exitOverride()
         .configureOutput({ writeOut: write, writeErr: write });
@@ -23,6 +24,7 @@ export function startupOptions(argv: string[], write: (text: string) => void) {
         allowDeploy: options.allowDeploy,
         allowPromote: options.allowPromote,
         allowAliasManage: options.allowAliasManage,
+        allowSettingsManage: options.allowSettingsManage,
         allowedProjects: options.allowedProjects,
     };
 }

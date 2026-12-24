@@ -4,14 +4,20 @@ import type { Database } from "@launchpad-kit/database";
 import { type Kysely, sql } from "kysely";
 import { lockOrganizationQuota, requireDeploymentsOn, type AppDeps } from "./apps";
 import type { Principal } from "./authorization";
+import { appendDeploymentEvent } from "./deployment-claims";
 import { withModelMutation } from "./deployment-recovery";
 import { isUniqueViolation, ServiceError } from "./errors";
 import { allocateHostname } from "./hostname-template";
 import { opaqueId } from "./ids";
 import { parseInput, recordAudit, requireMembership } from "./organizations";
 import { orderedRows, pageRows, type PageRequest, type PageSpec } from "./pagination";
+import { whereDeploymentNotPinned } from "./pins";
+import { resolveEffectiveSettings } from "./settings";
 
 type Db = Kysely<Database>;
+
+const FINISHED = ["succeeded", "failed", "cancelled"] as const;
+const MAX_EVICTIONS_PER_DEPLOY = 5;
 
 const visible = (restrictTo: string[] | null | undefined, projectId: string) =>
     !restrictTo || restrictTo.includes(projectId);
@@ -67,14 +73,6 @@ export async function createDeployment(
     await requireMembership(db, principal, organizationId, "app:deploy");
     const config = requireDeploymentsOn(deps.settings);
     const data = parseInput(createDeploymentSchema, input);
-    let ttlSeconds = config.defaultTtlSeconds;
-    if (data.ttl !== undefined) {
-        const requested = parseDuration(data.ttl)!;
-        if (requested > config.maxTtlSeconds) {
-            throw new ServiceError("invalid", "ttl is longer than this instance allows.");
-        }
-        ttlSeconds = requested;
-    }
     try {
         return await withModelMutation(db, deps.dataDir, async (trx) => {
             // Quota lock first, then the app row; no network I/O inside this transaction.
@@ -90,6 +88,45 @@ export async function createDeployment(
                 .executeTakeFirst();
             if (!app || !visible(restrictTo, app.project_id)) {
                 throw new ServiceError("not-found", "App not found.");
+            }
+            const resolved = await resolveEffectiveSettings(
+                trx,
+                {
+                    level: "app",
+                    organizationId,
+                    projectId: app.project_id,
+                    appId,
+                },
+                [
+                    "deployments.maxPerApp",
+                    "deployments.maxPerOrg",
+                    "deployments.autoEvictOnMax",
+                    "deployments.defaultTtlSeconds",
+                    "deployments.maxTtlSeconds",
+                ],
+                {
+                    env: {
+                        LAUNCHPAD_MAX_DEPLOYMENTS_PER_APP: String(config.maxDeploymentsPerApp),
+                        LAUNCHPAD_MAX_DEPLOYMENTS: String(config.maxDeployments),
+                        LAUNCHPAD_DEFAULT_TTL: String(config.defaultTtlSeconds),
+                        LAUNCHPAD_MAX_TTL: String(config.maxTtlSeconds),
+                        ...deps.runtimeSettingsEnv,
+                    },
+                    policyProviders: deps.settingPolicyProviders,
+                },
+            );
+            const effectiveMaxTtl = resolved["deployments.maxTtlSeconds"];
+            const effectiveDefaultTtl = Math.min(
+                resolved["deployments.defaultTtlSeconds"],
+                effectiveMaxTtl,
+            );
+            let ttlSeconds = effectiveDefaultTtl;
+            if (data.ttl !== undefined) {
+                const requested = parseDuration(data.ttl)!;
+                if (requested > effectiveMaxTtl) {
+                    throw new ServiceError("invalid", "ttl is longer than this instance allows.");
+                }
+                ttlSeconds = requested;
             }
             const artifact = await trx
                 .selectFrom("artifact")
@@ -126,22 +163,150 @@ export async function createDeployment(
                     "This app already has a deployment in progress.",
                 );
             }
-            const count = async (column: "app_id" | "organization_id", value: string) =>
-                Number(
-                    (
-                        await trx
-                            .selectFrom("deployment")
-                            .select((eb) => eb.fn.countAll<string>().as("n"))
-                            .where(column, "=", value)
-                            .where("desired_state", "<>", "deleted")
-                            .executeTakeFirstOrThrow()
-                    ).n,
+            const effectiveMaxPerApp = resolved["deployments.maxPerApp"];
+            const effectiveMaxPerOrg = resolved["deployments.maxPerOrg"];
+            const autoEvict = resolved["deployments.autoEvictOnMax"];
+
+            if (!autoEvict) {
+                const count = async (column: "app_id" | "organization_id", value: string) =>
+                    Number(
+                        (
+                            await trx
+                                .selectFrom("deployment")
+                                .select((eb) => eb.fn.countAll<string>().as("n"))
+                                .where(column, "=", value)
+                                .where("desired_state", "<>", "deleted")
+                                .executeTakeFirstOrThrow()
+                        ).n,
+                    );
+                if ((await count("app_id", appId)) >= effectiveMaxPerApp) {
+                    throw new ServiceError("conflict", "This app has too many deployments.");
+                }
+                if ((await count("organization_id", organizationId)) >= effectiveMaxPerOrg) {
+                    throw new ServiceError(
+                        "conflict",
+                        "This organization has too many deployments.",
+                    );
+                }
+            } else {
+                const countByState = async (
+                    column: "app_id" | "organization_id",
+                    value: string,
+                    state: "active" | "deleting",
+                ) =>
+                    Number(
+                        (
+                            await trx
+                                .selectFrom("deployment")
+                                .select((eb) => eb.fn.countAll<string>().as("n"))
+                                .where(column, "=", value)
+                                .where("desired_state", "=", state)
+                                .executeTakeFirstOrThrow()
+                        ).n,
+                    );
+
+                const appActiveCount = await countByState("app_id", appId, "active");
+                const orgActiveCount = await countByState(
+                    "organization_id",
+                    organizationId,
+                    "active",
                 );
-            if ((await count("app_id", appId)) >= config.maxDeploymentsPerApp) {
-                throw new ServiceError("conflict", "This app has too many deployments.");
-            }
-            if ((await count("organization_id", organizationId)) >= config.maxDeployments) {
-                throw new ServiceError("conflict", "This organization has too many deployments.");
+                const neededEvictions = Math.max(0, appActiveCount - effectiveMaxPerApp + 1);
+
+                if (neededEvictions === 0) {
+                    if (orgActiveCount >= effectiveMaxPerOrg) {
+                        throw new ServiceError(
+                            "conflict",
+                            "This organization has too many deployments.",
+                        );
+                    }
+                } else {
+                    if (neededEvictions > MAX_EVICTIONS_PER_DEPLOY) {
+                        throw new ServiceError(
+                            "conflict",
+                            "This app exceeds its active deployment limit by more than the per-request eviction cap.",
+                        );
+                    }
+                    const appDeletingCount = await countByState("app_id", appId, "deleting");
+                    const orgDeletingCount = await countByState(
+                        "organization_id",
+                        organizationId,
+                        "deleting",
+                    );
+                    const appDeletingBacklogCap = Math.max(effectiveMaxPerApp, 20);
+                    const orgDeletingBacklogCap = Math.max(effectiveMaxPerOrg, 100);
+                    if (
+                        appDeletingCount + neededEvictions > appDeletingBacklogCap ||
+                        orgDeletingCount + neededEvictions > orgDeletingBacklogCap
+                    ) {
+                        throw new ServiceError(
+                            "conflict",
+                            "Too many deployments are pending deletion; wait for cleanup to complete.",
+                        );
+                    }
+
+                    const candidates = await trx
+                        .selectFrom("deployment")
+                        .select(["id"])
+                        .where("app_id", "=", appId)
+                        .where("desired_state", "=", "active")
+                        .where("status", "in", [...FINISHED])
+                        .where(whereDeploymentNotPinned)
+                        .orderBy("created_at", "asc")
+                        .orderBy("id", "asc")
+                        .limit(neededEvictions)
+                        .forUpdate()
+                        .skipLocked()
+                        .execute();
+
+                    const toEvict = candidates.map((candidate) => candidate.id);
+
+                    if (toEvict.length < neededEvictions) {
+                        throw new ServiceError(
+                            "conflict",
+                            "This app has reached its active deployment limit and existing deployments are pinned.",
+                        );
+                    }
+
+                    if (orgActiveCount - toEvict.length >= effectiveMaxPerOrg) {
+                        throw new ServiceError(
+                            "conflict",
+                            "This organization has too many deployments.",
+                        );
+                    }
+
+                    for (const evictedId of toEvict) {
+                        await trx
+                            .updateTable("deployment")
+                            .set({ desired_state: "deleting", updated_at: sql`now()` })
+                            .where("id", "=", evictedId)
+                            .execute();
+                        await trx
+                            .insertInto("deployment_deletion_operation")
+                            .values({
+                                organization_id: organizationId,
+                                app_id: appId,
+                                deployment_id: evictedId,
+                                reason: "evicted",
+                                requested_by: principal.userId,
+                            })
+                            .execute();
+                        await appendDeploymentEvent(
+                            trx,
+                            { id: evictedId, organization_id: organizationId },
+                            "deleting",
+                            "info",
+                            "Queued for deletion (auto-evicted at deployment limit).",
+                        );
+                        await recordAudit(trx, {
+                            actor: principal,
+                            action: "deployment.eviction-queued",
+                            targetType: "deployment",
+                            targetId: evictedId,
+                            organizationId,
+                        });
+                    }
+                }
             }
 
             const id = randomUUID();

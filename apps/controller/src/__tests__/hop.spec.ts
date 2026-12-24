@@ -1076,6 +1076,18 @@ describe("OpenAPI reference", () => {
         "get /api/v1/organizations/{orgId}/deployments/{deploymentId}/events",
         "post /api/v1/organizations/{orgId}/deployments/{deploymentId}/reconciliation-requests",
         "post /api/v1/organizations/{orgId}/promotion-operations/{operationId}/reconciliation-requests",
+        "get /api/v1/settings",
+        "patch /api/v1/settings/{key}",
+        "delete /api/v1/settings/{key}",
+        "get /api/v1/organizations/{orgId}/settings",
+        "patch /api/v1/organizations/{orgId}/settings/{key}",
+        "delete /api/v1/organizations/{orgId}/settings/{key}",
+        "get /api/v1/organizations/{orgId}/projects/{projectId}/settings",
+        "patch /api/v1/organizations/{orgId}/projects/{projectId}/settings/{key}",
+        "delete /api/v1/organizations/{orgId}/projects/{projectId}/settings/{key}",
+        "get /api/v1/organizations/{orgId}/projects/{projectId}/apps/{appId}/settings",
+        "patch /api/v1/organizations/{orgId}/projects/{projectId}/apps/{appId}/settings/{key}",
+        "delete /api/v1/organizations/{orgId}/projects/{projectId}/apps/{appId}/settings/{key}",
         "get /api/ready",
     ];
 

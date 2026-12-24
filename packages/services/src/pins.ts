@@ -1,5 +1,5 @@
 import type { Database } from "@launchpad-kit/database";
-import type { Kysely } from "kysely";
+import type { ExpressionBuilder, Kysely } from "kysely";
 
 type Db = Kysely<Database>;
 
@@ -11,6 +11,43 @@ export const OPEN_OPERATION_STATUSES = [
     "verifying",
     "reconciliation-needed",
 ] as const;
+
+// SQL predicate matching `!isDeploymentPinned(trx, deployment.id)`. Callers hold the app row lock:
+// every write that adds a pin takes the same lock, so this filter cannot race a new reservation.
+export function whereDeploymentNotPinned(eb: ExpressionBuilder<Database, "deployment">) {
+    return eb.and([
+        eb.not(
+            eb.exists(
+                eb
+                    .selectFrom("app_alias")
+                    .select("app_alias.id")
+                    .whereRef("app_alias.target_deployment_id", "=", "deployment.id"),
+            ),
+        ),
+        eb.not(
+            eb.exists(
+                eb
+                    .selectFrom("promotion_operation")
+                    .select("promotion_operation.id")
+                    .where((opEb) =>
+                        opEb.or([
+                            opEb(
+                                "promotion_operation.previous_target_deployment_id",
+                                "=",
+                                opEb.ref("deployment.id"),
+                            ),
+                            opEb(
+                                "promotion_operation.desired_target_deployment_id",
+                                "=",
+                                opEb.ref("deployment.id"),
+                            ),
+                        ]),
+                    )
+                    .where("promotion_operation.status", "in", [...OPEN_OPERATION_STATUSES]),
+            ),
+        ),
+    ]);
+}
 
 // Whether anything can still route to a deployment: an alias that points at it, or an open
 // operation that has it as its previous or desired target. Callers hold the app row lock: every

@@ -18,6 +18,7 @@ import { enqueueExpiredDeployments } from "./deployment-retention";
 import { ServiceError } from "./errors";
 import { isUuid } from "./ids";
 import { recordAudit, requireMembership } from "./organizations";
+import { resolveEffectiveSettings } from "./settings";
 
 type Db = Kysely<Database>;
 
@@ -606,13 +607,26 @@ export async function runGarbageCollection(
         rollbackRetentionSeconds: DEFAULT_ARTIFACT_RETENTION_SECONDS,
         artifactRetentionSeconds: DEFAULT_ARTIFACT_RETENTION_SECONDS,
     };
+    const resolvedRetention = await resolveEffectiveSettings(
+        db,
+        { level: "global" },
+        ["retention.rollbackSeconds", "retention.artifactSeconds"],
+        {
+            env: {
+                LAUNCHPAD_ROLLBACK_RETENTION: String(defaults.rollbackRetentionSeconds),
+                LAUNCHPAD_ARTIFACT_RETENTION: String(defaults.artifactRetentionSeconds),
+                ...deps.runtimeSettingsEnv,
+            },
+            policyProviders: deps.settingPolicyProviders,
+        },
+    );
     const artifactRetentionSeconds = parseGcDurationSeconds(
         parsed.data.artifactRetention,
-        defaults.artifactRetentionSeconds,
+        resolvedRetention["retention.artifactSeconds"],
     );
     const rollbackRetentionSeconds = parseGcDurationSeconds(
         parsed.data.rollbackRetention,
-        defaults.rollbackRetentionSeconds,
+        resolvedRetention["retention.rollbackSeconds"],
     );
 
     const { queued } = await enqueueExpiredDeployments(db, {

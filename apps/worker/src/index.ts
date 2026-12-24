@@ -14,9 +14,11 @@ import {
     parseDeploymentConfig,
     parseHeartbeatConfig,
     parseRetentionConfig,
+    pickRuntimeSettingsEnv,
     pruneHeartbeats,
     readDecryptedUnitEnv,
     recoverInterruptedCollections,
+    resolveEffectiveSettings,
     resolveLimits,
     startHeartbeat,
     stopHeartbeat,
@@ -141,21 +143,30 @@ async function main() {
             ? createPromotionPorts({ settings: routing })
             : undefined;
         let orphanSweepCursor: string | null = null;
+        const runtimeSettingsEnv = pickRuntimeSettingsEnv(process.env);
         const retention = retentionConfig.enabled
             ? {
                   intervalMs: retentionConfig.sweepIntervalSeconds * 1000,
                   sweep: async () => {
+                      const resolved = await resolveEffectiveSettings(
+                          db,
+                          { level: "global" },
+                          ["retention.rollbackSeconds", "retention.artifactSeconds"],
+                          { env: runtimeSettingsEnv },
+                      );
+                      const rollbackRetentionSeconds = resolved["retention.rollbackSeconds"];
+                      const artifactRetentionSeconds = resolved["retention.artifactSeconds"];
                       const { queued } = await enqueueExpiredDeployments(db, {
                           dataDir,
-                          rollbackRetentionSeconds: retentionConfig.rollbackRetentionSeconds,
+                          rollbackRetentionSeconds,
                       });
                       const { collected } = await collectArtifacts(db, {
                           dataDir,
-                          retentionSeconds: retentionConfig.artifactRetentionSeconds,
+                          retentionSeconds: artifactRetentionSeconds,
                       });
                       const { removed, restored, nextCursor } = await sweepOrphanArtifactFiles(db, {
                           dataDir,
-                          retentionSeconds: retentionConfig.artifactRetentionSeconds,
+                          retentionSeconds: artifactRetentionSeconds,
                           cursor: orphanSweepCursor,
                       });
                       orphanSweepCursor = nextCursor;

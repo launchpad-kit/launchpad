@@ -28,6 +28,7 @@ import { createEffect, createMemo, createSignal, For, Show, untrack } from "soli
 import type { z } from "zod";
 import { css } from "../../styled-system/css";
 import { flex, grid, hstack, vstack } from "../../styled-system/patterns";
+import { RuntimeSettingsPanel } from "../components/runtime-settings-panel";
 import {
     ActionMenu,
     AlertBanner,
@@ -768,6 +769,10 @@ function OrganizationApps() {
                                                 <Tabs.Label>
                                                     Custom Domains ({customDomains().length})
                                                 </Tabs.Label>
+                                                <Tabs.Indicator />
+                                            </Tabs.Tab>
+                                            <Tabs.Tab value="settings">
+                                                <Tabs.Label>Settings</Tabs.Label>
                                                 <Tabs.Indicator />
                                             </Tabs.Tab>
                                             <Show when={canDeploy() && app().state === "active"}>
@@ -2131,6 +2136,20 @@ function OrganizationApps() {
                                                 </div>
                                             </Tabs.Content>
                                         </Show>
+                                        <Tabs.Content value="settings">
+                                            <div class={css({ pt: "4" })}>
+                                                <RuntimeSettingsPanel
+                                                    scope={{
+                                                        level: "app",
+                                                        orgId: orgId(),
+                                                        projectId: app().projectId,
+                                                        appId: app().id,
+                                                    }}
+                                                    title={`Settings for ${app().slug}`}
+                                                    description="App-level runtime overrides within the bounds allowed by project, organization, and global policies."
+                                                />
+                                            </div>
+                                        </Tabs.Content>
                                     </Tabs.Root>
                                 </>
                             )}
