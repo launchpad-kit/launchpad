@@ -87,7 +87,17 @@ export function republishRecoveryAlias(
             );
         }
         const route = observation.route;
-        if (route && (route.aliasId !== alias.id || route.hostname !== alias.hostname))
+        const reclaimedCustomTombstone =
+            route !== null &&
+            route.hostname === alias.hostname &&
+            route.aliasId !== alias.id &&
+            route.target === null &&
+            alias.kind === "custom";
+        if (
+            route &&
+            (route.hostname !== alias.hostname ||
+                (route.aliasId !== alias.id && !reclaimedCustomTombstone))
+        )
             throw new DeploymentRecoveryError(
                 "The router records this hostname for a different alias.",
             );

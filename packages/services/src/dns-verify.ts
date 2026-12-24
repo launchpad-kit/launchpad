@@ -28,8 +28,12 @@ export function validateCustomDomainHostname(
     config: Pick<CustomDomainConfig, "appsDomain" | "managementOrigin">,
 ): ValidatedCustomDomain {
     const hostname = rawHostname.trim().toLowerCase();
-    if (!hostname || hostname.length > 253) {
-        throw new ServiceError("invalid", "Custom domain hostname must be 1 to 253 characters.");
+    const maxHostnameLength = 253 - TXT_RECORD_PREFIX.length;
+    if (!hostname || hostname.length > maxHostnameLength) {
+        throw new ServiceError(
+            "invalid",
+            `Custom domain hostname must be 1 to ${maxHostnameLength} characters so ${TXT_RECORD_PREFIX}<hostname> fits within the 253-character DNS limit.`,
+        );
     }
     if (hostname.includes("*")) {
         throw new ServiceError("invalid", "Wildcard custom domains are not supported.");

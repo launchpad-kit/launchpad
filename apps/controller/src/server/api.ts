@@ -1113,12 +1113,12 @@ export function createApi(deps: {
                 { detail: docs.withdrawCustomDomain },
                 async ({ request, set, params }) => {
                     const input = await body(request).catch(() => undefined);
-                    return respond(
+                    const result = await respond(
                         request,
                         set,
                         { organizationId: params.orgId, scope: "app:alias:manage" },
-                        async (p, key) => {
-                            const result = await withdrawCustomDomain(
+                        (p, key) =>
+                            withdrawCustomDomain(
                                 db,
                                 p,
                                 params.orgId,
@@ -1127,11 +1127,18 @@ export function createApi(deps: {
                                 request.headers.get("idempotency-key") ?? undefined,
                                 customDomainDeps,
                                 key?.projectIds,
-                            );
-                            if (result.mode === "operation") set.status = 202;
-                            return result;
-                        },
+                            ),
                     );
+                    if (
+                        set.status === 200 &&
+                        result &&
+                        typeof result === "object" &&
+                        "mode" in result &&
+                        result.mode === "operation"
+                    ) {
+                        set.status = 202;
+                    }
+                    return result;
                 },
             )
             .delete(

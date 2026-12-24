@@ -242,6 +242,7 @@ export function startRouter(
                 runningTlsServer = srv;
                 return { host: srv.host, port: srv.port };
             });
+            closers.push(() => runningTlsServer?.closeForce());
         }
 
         let stopping: Promise<void> | undefined;

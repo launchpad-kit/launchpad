@@ -20,6 +20,7 @@ export interface RunningTlsServer {
     host: string;
     port: number;
     close(): Promise<void>;
+    closeForce(): void;
 }
 
 const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
@@ -81,9 +82,12 @@ async function writeFetchResponse(res: ServerResponse, response: Response): Prom
                 await new Promise<void>((resolve) => res.once("drain", resolve));
             }
         }
+        res.end();
+    } catch (error) {
+        res.destroy(error instanceof Error ? error : new Error(String(error)));
+        throw error;
     } finally {
         reader.releaseLock();
-        res.end();
     }
 }
 
@@ -110,8 +114,8 @@ export async function startTlsDataServer(options: TlsDataServerOptions): Promise
                         headers.set("x-forwarded-proto", "https");
                     }
                     const controller = new AbortController();
-                    req.once("close", () => {
-                        if (!res.writableEnded) controller.abort();
+                    res.once("close", () => {
+                        if (!res.writableFinished) controller.abort();
                     });
                     const request = new Request(url, {
                         method: req.method ?? "GET",
@@ -128,13 +132,13 @@ export async function startTlsDataServer(options: TlsDataServerOptions): Promise
                                 ? 413
                                 : 500;
                         res.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
-                    }
-                    if (!res.writableEnded) {
                         res.end(
                             error instanceof Error && error.message === "Body too large"
                                 ? "Payload too large\n"
                                 : "Internal error\n",
                         );
+                    } else if (!res.destroyed) {
+                        res.destroy(error instanceof Error ? error : new Error(String(error)));
                     }
                 }
             })();
@@ -157,6 +161,10 @@ export async function startTlsDataServer(options: TlsDataServerOptions): Promise
             return new Promise<void>((resolve) => {
                 server.close(() => resolve());
             });
+        },
+        closeForce() {
+            server.closeAllConnections();
+            server.close();
         },
     };
 }

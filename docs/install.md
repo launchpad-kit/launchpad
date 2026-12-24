@@ -108,9 +108,11 @@ to deploy to an immutable preview URL and separately choose whether to promote.
       own proxy). Set `LAUNCHPAD_TLS_MODE=external` to expose the on-demand TLS ask endpoint
       (`GET /_tls/ask?domain=<host>` on `LAUNCHPAD_TLS_ASK_LISTEN`, loopback-only by default) for proxies
       like Caddy. Set `LAUNCHPAD_TLS_MODE=internal` to terminate HTTPS directly on
-      `LAUNCHPAD_ROUTER_TLS_LISTEN` with SNI certificate selection and a pluggable `LAUNCHPAD_TLS_PROVIDER`
-      (`none`, `acme` for built-in HTTP-01 Let's Encrypt/ACME, or `webhook` for an external issuer), storing
-      encrypted private keys under `LAUNCHPAD_TLS_CERT_STORE_DIR` using `LAUNCHPAD_TLS_CERT_ENCRYPTION_KEY_FILE`.
+      `LAUNCHPAD_ROUTER_TLS_LISTEN` with SNI certificate selection (requiring a default certificate/key pair via
+      `LAUNCHPAD_TLS_DEFAULT_CERT_FILE` and `LAUNCHPAD_TLS_DEFAULT_KEY_FILE`) and a pluggable
+      `LAUNCHPAD_TLS_PROVIDER` (`none`, `acme` for built-in HTTP-01 Let's Encrypt/ACME, or `webhook` for an
+      external issuer), storing encrypted private keys under `LAUNCHPAD_TLS_CERT_STORE_DIR` using
+      `LAUNCHPAD_TLS_ENCRYPTION_KEY_FILE`.
 
 If the status shows a schema mismatch, stop the processes, take a backup and
 follow [upgrade](upgrade.md). Do not point a second installation at the same

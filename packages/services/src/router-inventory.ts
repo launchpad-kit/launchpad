@@ -81,22 +81,40 @@ export async function compareRouterInventory(
     };
     for (const route of inventory.routes) {
         const exact = byId.get(route.aliasId);
-        const activeForHost = byHostname.get(route.hostname);
-        const alias = exact && exact.hostname === route.hostname ? exact : activeForHost;
-        if (!alias) {
+        const currentForHost = byHostname.get(route.hostname);
+        if (!exact && !currentForHost) {
             (route.target ? report.unknownRoutes : report.unknownWithdrawn).push(route.hostname);
-        } else if (alias.id !== route.aliasId) {
-            // A withdrawn tombstone from a prior owner of a reclaimed custom domain is expected
-            // until the new owner promotes at a strictly higher generation.
-            if (route.target === null && exact && exact.state === "withdrawn") {
+            continue;
+        }
+        if (exact && exact.hostname !== route.hostname) {
+            report.conflicting.push(route.hostname);
+            continue;
+        }
+        // When a different row currently owns this hostname, only a prior owner's withdrawn
+        // tombstone is non-conflicting (and we still verify the current owner's floor below).
+        if (currentForHost && currentForHost.id !== route.aliasId) {
+            if (!(route.target === null && exact && exact.state === "withdrawn")) {
+                report.conflicting.push(route.hostname);
                 continue;
             }
+            if (BigInt(route.generation) > BigInt(currentForHost.reserved_generation)) {
+                report.behind.push({
+                    aliasId: currentForHost.id,
+                    hostname: currentForHost.hostname,
+                    database: String(currentForHost.reserved_generation),
+                    router: route.generation,
+                });
+            }
+            continue;
+        }
+        const owner = exact ?? currentForHost!;
+        if (owner.id !== route.aliasId) {
             report.conflicting.push(route.hostname);
-        } else if (BigInt(route.generation) > BigInt(alias.reserved_generation)) {
+        } else if (BigInt(route.generation) > BigInt(owner.reserved_generation)) {
             report.behind.push({
-                aliasId: alias.id,
-                hostname: alias.hostname,
-                database: String(alias.reserved_generation),
+                aliasId: owner.id,
+                hostname: owner.hostname,
+                database: String(owner.reserved_generation),
                 router: route.generation,
             });
         }

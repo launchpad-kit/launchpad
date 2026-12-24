@@ -30,6 +30,13 @@ export function parseCertExpiry(certPem: string): Date {
     return expiresAt;
 }
 
+export function assertCertMatchesHostname(certPem: string, hostname: string): void {
+    const x509 = new X509Certificate(certPem);
+    if (!x509.checkHost(hostname)) {
+        throw new Error(`Certificate does not cover hostname ${hostname}.`);
+    }
+}
+
 export function parseEncryptionKey(raw: Buffer): Buffer {
     const text = raw.toString("utf8").trim();
     if (/^[0-9a-f]{64}$/i.test(text)) {
@@ -106,25 +113,36 @@ export class CertificateStore {
     #loadExisting(): void {
         if (!this.#dir || !this.#encryptionKey || !existsSync(this.#dir)) return;
         for (const entry of readdirSync(this.#dir)) {
-            if (!entry.endsWith(".meta.json")) continue;
-            const base = entry.slice(0, -".meta.json".length);
+            if (!entry.endsWith(".bundle.json")) continue;
             try {
-                const meta = JSON.parse(readFileSync(path.join(this.#dir, entry), "utf8")) as {
+                const record = JSON.parse(readFileSync(path.join(this.#dir, entry), "utf8")) as {
+                    version?: number;
                     hostname?: string;
                     issuer?: string;
+                    certPem?: string;
+                    encryptedKeyBase64?: string;
                 };
-                if (typeof meta.hostname !== "string") continue;
-                const certPem = readFileSync(path.join(this.#dir, `${base}.crt`), "utf8");
-                const encKey = readFileSync(path.join(this.#dir, `${base}.key.enc`));
-                const keyPem = decryptKeyPem(encKey, this.#encryptionKey);
-                const expiresAt = parseCertExpiry(certPem);
-                const context = tls.createSecureContext({ cert: certPem, key: keyPem });
-                this.#cache.set(meta.hostname, {
+                if (
+                    record.version !== 1 ||
+                    typeof record.hostname !== "string" ||
+                    typeof record.certPem !== "string" ||
+                    typeof record.encryptedKeyBase64 !== "string"
+                ) {
+                    continue;
+                }
+                assertCertMatchesHostname(record.certPem, record.hostname);
+                const keyPem = decryptKeyPem(
+                    Buffer.from(record.encryptedKeyBase64, "base64"),
+                    this.#encryptionKey,
+                );
+                const expiresAt = parseCertExpiry(record.certPem);
+                const context = tls.createSecureContext({ cert: record.certPem, key: keyPem });
+                this.#cache.set(record.hostname, {
                     bundle: {
-                        certPem,
+                        certPem: record.certPem,
                         keyPem,
                         expiresAt,
-                        ...(meta.issuer ? { issuer: meta.issuer } : {}),
+                        ...(record.issuer ? { issuer: record.issuer } : {}),
                     },
                     context,
                 });
@@ -135,6 +153,7 @@ export class CertificateStore {
     }
 
     put(hostname: string, bundle: CertificateBundle): tls.SecureContext {
+        assertCertMatchesHostname(bundle.certPem, hostname);
         const expiresAt = parseCertExpiry(bundle.certPem);
         const normalized: CertificateBundle = { ...bundle, expiresAt };
         const context = tls.createSecureContext({
@@ -146,22 +165,20 @@ export class CertificateStore {
         if (this.#dir && this.#encryptionKey) {
             mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
             const prefix = this.#filePrefix(hostname);
-            const atomicWrite = (filename: string, data: Buffer | string) => {
-                const target = path.join(this.#dir!, filename);
-                const tmp = `${target}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
-                writeFileSync(tmp, data, { mode: 0o600 });
-                renameSync(tmp, target);
-            };
-            atomicWrite(`${prefix}.crt`, normalized.certPem);
-            atomicWrite(`${prefix}.key.enc`, encryptKeyPem(normalized.keyPem, this.#encryptionKey));
-            atomicWrite(
-                `${prefix}.meta.json`,
-                JSON.stringify({
-                    hostname,
-                    expiresAt: normalized.expiresAt.toISOString(),
-                    ...(normalized.issuer ? { issuer: normalized.issuer } : {}),
-                }),
-            );
+            const target = path.join(this.#dir, `${prefix}.bundle.json`);
+            const tmp = `${target}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
+            const payload = JSON.stringify({
+                version: 1,
+                hostname,
+                expiresAt: normalized.expiresAt.toISOString(),
+                ...(normalized.issuer ? { issuer: normalized.issuer } : {}),
+                certPem: normalized.certPem,
+                encryptedKeyBase64: encryptKeyPem(normalized.keyPem, this.#encryptionKey).toString(
+                    "base64",
+                ),
+            });
+            writeFileSync(tmp, payload, { mode: 0o600 });
+            renameSync(tmp, target);
         }
         return context;
     }
@@ -170,13 +187,11 @@ export class CertificateStore {
         this.#cache.delete(hostname);
         if (this.#dir) {
             const prefix = this.#filePrefix(hostname);
-            for (const ext of [".crt", ".key.enc", ".meta.json"]) {
-                const file = path.join(this.#dir, `${prefix}${ext}`);
-                try {
-                    unlinkSync(file);
-                } catch {
-                    // Ignore missing files.
-                }
+            const file = path.join(this.#dir, `${prefix}.bundle.json`);
+            try {
+                unlinkSync(file);
+            } catch {
+                // Ignore missing files.
             }
         }
     }

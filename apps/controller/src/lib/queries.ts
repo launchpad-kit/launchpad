@@ -89,6 +89,7 @@ export function appDetailsQueryOptions(orgId: string, appId: string) {
                 deployments: depRes.data,
                 aliases: aliasRes.data,
                 customDomains: domainRes.ok ? domainRes.data : ([] as CustomDomain[]),
+                customDomainsError: domainRes.ok ? null : domainRes.message,
             };
         },
         enabled: Boolean(appId),
@@ -98,6 +99,7 @@ export function appDetailsQueryOptions(orgId: string, appId: string) {
             deployments: [] as Deployment[],
             aliases: [] as Alias[],
             customDomains: [] as CustomDomain[],
+            customDomainsError: null as string | null,
         },
     });
 }

@@ -4,6 +4,8 @@ import type { CertificateStore } from "./cert-store";
 import type { CertificateBundle, CertificateProvider } from "./types";
 
 const DEFAULT_RECONCILE_INTERVAL_MS = 60_000;
+const DEFAULT_BACKOFF_BASE_MS = 30_000;
+const DEFAULT_BACKOFF_MAX_MS = 60 * 60 * 1000;
 
 export interface TlsManagerOptions {
     store: RouterStore;
@@ -12,6 +14,9 @@ export interface TlsManagerOptions {
     provider: CertificateProvider;
     defaultContext?: tls.SecureContext | null;
     reconcileIntervalMs?: number;
+    backoffBaseMs?: number;
+    backoffMaxMs?: number;
+    now?: () => number;
     onCertificateStatus?: (
         hostname: string,
         status: "active" | "failed",
@@ -26,6 +31,10 @@ export class TlsManager {
     #provider: CertificateProvider;
     #defaultContext: tls.SecureContext | null;
     #inFlight = new Map<string, Promise<CertificateBundle>>();
+    #backoff = new Map<string, { failures: number; retryAfter: number }>();
+    #backoffBaseMs: number;
+    #backoffMaxMs: number;
+    #now: () => number;
     #timer: ReturnType<typeof setInterval> | null = null;
     #abort = new AbortController();
     #onStatus?: TlsManagerOptions["onCertificateStatus"];
@@ -36,7 +45,15 @@ export class TlsManager {
         this.#certStore = options.certStore;
         this.#provider = options.provider;
         this.#defaultContext = options.defaultContext ?? null;
+        this.#backoffBaseMs = options.backoffBaseMs ?? DEFAULT_BACKOFF_BASE_MS;
+        this.#backoffMaxMs = options.backoffMaxMs ?? DEFAULT_BACKOFF_MAX_MS;
+        this.#now = options.now ?? (() => Date.now());
         this.#onStatus = options.onCertificateStatus;
+    }
+
+    #isBackedOff(hostname: string): boolean {
+        const entry = this.#backoff.get(hostname);
+        return entry !== undefined && this.#now() < entry.retryAfter;
     }
 
     isAllowedHostname(servername: string): boolean {
@@ -69,6 +86,7 @@ export class TlsManager {
         }
         if (
             this.#provider.name !== "none" &&
+            !this.#isBackedOff(normalized) &&
             this.isAllowedHostname(normalized) &&
             !admittedHostname(normalized, this.#appsDomain)
         ) {
@@ -89,9 +107,20 @@ export class TlsManager {
                     forceRenew,
                 });
                 this.#certStore.put(normalized, bundle);
+                this.#backoff.delete(normalized);
                 this.#onStatus?.(normalized, "active", null);
                 return bundle;
             } catch (error) {
+                const prev = this.#backoff.get(normalized)?.failures ?? 0;
+                const failures = prev + 1;
+                const delayMs = Math.min(
+                    this.#backoffBaseMs * 2 ** (failures - 1),
+                    this.#backoffMaxMs,
+                );
+                this.#backoff.set(normalized, {
+                    failures,
+                    retryAfter: this.#now() + delayMs,
+                });
                 const message = error instanceof Error ? error.message : String(error);
                 this.#onStatus?.(normalized, "failed", message);
                 throw error;
@@ -113,7 +142,8 @@ export class TlsManager {
         }
         for (const hostname of active) {
             if (this.#abort.signal.aborted) break;
-            if (this.#certStore.needsRenewal(hostname)) {
+            if (this.#isBackedOff(hostname)) continue;
+            if (this.#certStore.needsRenewal(hostname, this.#now())) {
                 await this.ensureHostname(hostname).catch(() => undefined);
             }
         }

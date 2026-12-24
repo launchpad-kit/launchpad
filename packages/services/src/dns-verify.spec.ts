@@ -42,6 +42,7 @@ describe("validateCustomDomainHostname", () => {
             "example.com",
             "control.example.com",
             "other.example.com",
+            `${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(52)}.customer.org`,
         ]) {
             expect(() => validateCustomDomainHostname(bad, config)).toThrow(ServiceError);
         }

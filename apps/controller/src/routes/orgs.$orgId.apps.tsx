@@ -194,6 +194,11 @@ function OrganizationApps() {
         const data = appDetailsQuery.data;
         return data && data.appId === selectedAppId() ? data.customDomains : [];
     };
+    const customDomainsError = () => {
+        if (!appDetailsQuery.isSuccess) return null;
+        const data = appDetailsQuery.data;
+        return data && data.appId === selectedAppId() ? data.customDomainsError : null;
+    };
     const selectedDeployment = () => deployments().find((d) => d.id === selectedDeploymentId());
     const deploymentEvents = () => {
         const data = eventsData();
@@ -1549,16 +1554,29 @@ function OrganizationApps() {
                                                     </form>
                                                 </Show>
 
+                                                <Show when={customDomainsError()}>
+                                                    {(err) => (
+                                                        <AlertBanner tone="error">
+                                                            <Text as="span" textStyle="bodySmall">
+                                                                Could not load custom domains:{" "}
+                                                                {err()}
+                                                            </Text>
+                                                        </AlertBanner>
+                                                    )}
+                                                </Show>
+
                                                 <Show
                                                     when={customDomains().length > 0}
                                                     fallback={
-                                                        <Text
-                                                            as="p"
-                                                            textStyle="bodySmall"
-                                                            class={mutedTextClass}
-                                                        >
-                                                            No custom domains attached yet.
-                                                        </Text>
+                                                        <Show when={!customDomainsError()}>
+                                                            <Text
+                                                                as="p"
+                                                                textStyle="bodySmall"
+                                                                class={mutedTextClass}
+                                                            >
+                                                                No custom domains attached yet.
+                                                            </Text>
+                                                        </Show>
                                                     }
                                                 >
                                                     <For each={customDomains()}>

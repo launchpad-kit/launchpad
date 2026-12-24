@@ -496,7 +496,7 @@ export async function withdrawCustomDomain(
             .where("state", "<>", "deleted")
             .forUpdate()
             .executeTakeFirst();
-        if (!app || app.state !== "active") {
+        if (!app) {
             throw new ServiceError("not-found", "Custom domain not found.");
         }
         const alias = await trx
@@ -506,6 +506,61 @@ export async function withdrawCustomDomain(
             .forUpdate()
             .executeTakeFirstOrThrow();
 
+        // Check idempotent replay before state/generation checks so a retried withdrawal whose
+        // first response was lost still returns its recorded operation.
+        if (
+            idempotencyKey &&
+            idempotencyKey.length <= 128 &&
+            /^[\x21-\x7e]+$/.test(idempotencyKey)
+        ) {
+            const existing = await trx
+                .selectFrom("promotion_operation")
+                .select([
+                    "id",
+                    "alias_id as aliasId",
+                    "action",
+                    "status",
+                    "generation",
+                    "expected_generation as expectedGeneration",
+                    "previous_target_deployment_id as previousTargetDeploymentId",
+                    "desired_target_deployment_id as desiredTargetDeploymentId",
+                    "supersedes_operation_id as supersedesOperationId",
+                    "superseded_by_operation_id as supersededByOperationId",
+                    "failure_code as failureCode",
+                    "created_at as createdAt",
+                    "finished_at as finishedAt",
+                ])
+                .where("alias_id", "=", domainId)
+                .where("idempotency_key", "=", idempotencyKey)
+                .where("requested_by", "=", principal.userId)
+                .executeTakeFirst();
+            if (existing) {
+                if (
+                    existing.action !== "withdraw" ||
+                    (parsedInput &&
+                        String(existing.expectedGeneration) !== parsedInput.expectedGeneration)
+                ) {
+                    throw new ServiceError(
+                        "conflict",
+                        "That Idempotency-Key was used for a different request.",
+                    );
+                }
+                return {
+                    mode: "operation",
+                    operation: {
+                        ...existing,
+                        generation: String(existing.generation),
+                        expectedGeneration: String(existing.expectedGeneration),
+                        createdAt: existing.createdAt.toISOString(),
+                        finishedAt: existing.finishedAt ? existing.finishedAt.toISOString() : null,
+                    },
+                };
+            }
+        }
+
+        if (app.state !== "active") {
+            throw new ServiceError("not-found", "Custom domain not found.");
+        }
         if (alias.state === "withdrawn") {
             throw new ServiceError("conflict", "This custom domain is already withdrawn.");
         }
@@ -561,48 +616,6 @@ export async function withdrawCustomDomain(
             );
         }
         const expected = parsedInput?.expectedGeneration ?? String(alias.reservedGeneration);
-        const existing = await trx
-            .selectFrom("promotion_operation")
-            .select([
-                "id",
-                "alias_id as aliasId",
-                "action",
-                "status",
-                "generation",
-                "expected_generation as expectedGeneration",
-                "previous_target_deployment_id as previousTargetDeploymentId",
-                "desired_target_deployment_id as desiredTargetDeploymentId",
-                "supersedes_operation_id as supersedesOperationId",
-                "superseded_by_operation_id as supersededByOperationId",
-                "failure_code as failureCode",
-                "created_at as createdAt",
-                "finished_at as finishedAt",
-            ])
-            .where("alias_id", "=", domainId)
-            .where("idempotency_key", "=", idempotencyKey)
-            .where("requested_by", "=", principal.userId)
-            .executeTakeFirst();
-        if (existing) {
-            if (
-                existing.action !== "withdraw" ||
-                String(existing.expectedGeneration) !== expected
-            ) {
-                throw new ServiceError(
-                    "conflict",
-                    "That Idempotency-Key was used for a different request.",
-                );
-            }
-            return {
-                mode: "operation",
-                operation: {
-                    ...existing,
-                    generation: String(existing.generation),
-                    expectedGeneration: String(existing.expectedGeneration),
-                    createdAt: existing.createdAt.toISOString(),
-                    finishedAt: existing.finishedAt ? existing.finishedAt.toISOString() : null,
-                },
-            };
-        }
 
         const operationId = await reservePromotionOperation(
             trx,

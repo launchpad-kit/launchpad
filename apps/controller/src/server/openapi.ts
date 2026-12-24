@@ -137,6 +137,7 @@ interface Operation {
     // A required key with no expiry: the retry guard of a state-changing alias request.
     idempotencyRequired?: boolean;
     body?: z.ZodType;
+    bodyOptional?: boolean;
     rawBody?: { contentType: string; description: string };
     ok: { status?: number; description: string; schema?: z.ZodType };
     errors?: (keyof typeof ERRORS | 502)[];
@@ -217,7 +218,14 @@ export function operation(op: Operation): DocumentDecoration {
                   },
               }
             : {}),
-        ...(op.body ? { requestBody: { required: true, content: content(op.body, "input") } } : {}),
+        ...(op.body
+            ? {
+                  requestBody: {
+                      required: !op.bodyOptional,
+                      content: content(op.body, "input"),
+                  },
+              }
+            : {}),
         responses: responses as DocumentDecoration["responses"],
         security: op.public
             ? []
@@ -663,7 +671,9 @@ export const docs = {
         description:
             "Deployers and above; a key needs `app:alias:manage`. Unbound or pending domains withdraw immediately (200). Bound domains queue a withdrawal operation (202) requiring `Idempotency-Key` and `expectedGeneration`.",
         path: ["orgId", "domainId"],
-        body: withdrawAliasSchema.optional(),
+        idempotent: true,
+        body: withdrawAliasSchema,
+        bodyOptional: true,
         ok: {
             description: "Withdrawal result.",
             schema: withdrawCustomDomainResponseSchema,

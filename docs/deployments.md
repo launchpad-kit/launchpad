@@ -162,7 +162,7 @@ and router TLS options).
    re-verifying DNS ownership.
 
     ```sh
-    launchpad domain withdraw "$DOMAIN_ID" --expected-generation 1 --idempotency-key retire-cd-1
+    launchpad domain withdraw "$DOMAIN_ID" --expected-generation 1 --idempotency-key retire-cd-1 --confirm
     ```
 
 ## Shut down an app

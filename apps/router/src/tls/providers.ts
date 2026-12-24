@@ -35,6 +35,7 @@ export function createWebhookCertificateProvider(
             const response = await send(options.url, {
                 ...(ca ? { tls: { ca, rejectUnauthorized: true as const } } : {}),
                 method: "POST",
+                redirect: "error",
                 headers: {
                     "content-type": "application/json",
                     ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
@@ -70,6 +71,7 @@ export function createWebhookCertificateProvider(
             await send(options.url, {
                 ...(ca ? { tls: { ca, rejectUnauthorized: true as const } } : {}),
                 method: "POST",
+                redirect: "error",
                 headers: {
                     "content-type": "application/json",
                     ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
@@ -157,6 +159,7 @@ export interface AcmeCertificateProviderOptions {
     challenges: ChallengeRegistry;
     pollIntervalMs?: number;
     maxPollAttempts?: number;
+    timeoutMs?: number;
     fetch?: typeof globalThis.fetch;
 }
 
@@ -167,6 +170,7 @@ export function createAcmeCertificateProvider(
     const ca = options.caFile ? readFileSync(options.caFile, "utf8") : undefined;
     const pollIntervalMs = options.pollIntervalMs ?? 2000;
     const maxPollAttempts = options.maxPollAttempts ?? 30;
+    const timeoutMs = options.timeoutMs ?? 120_000;
 
     // Ephemeral P-256 account keypair for ACME JWS requests.
     const accountKeys = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -280,7 +284,8 @@ export function createAcmeCertificateProvider(
 
     return {
         name: "acme",
-        async ensureCertificate(hostname, { signal }): Promise<CertificateBundle> {
+        async ensureCertificate(hostname, { signal: callerSignal }): Promise<CertificateBundle> {
+            const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]);
             const dir = await getDirectory(signal);
             await ensureAccount(dir, signal);
 
