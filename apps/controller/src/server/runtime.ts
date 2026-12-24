@@ -5,6 +5,7 @@ import {
     parseCustomDomainConfig,
     parseDeploymentConfig,
     parseGcDefaults,
+    parseGovernanceConfig,
     parseHeartbeatConfig,
     parseSchemaCheckConfig,
     pickRuntimeSettingsEnv,
@@ -62,7 +63,14 @@ function compose() {
         console.error("Could not sweep stale uploads", error),
     );
     const docs = process.env.LAUNCHPAD_API_DOCS !== "false";
-    const features = { emailRecovery: mailer !== null, invitations: invitations.enabled, docs };
+    const governance = parseGovernanceConfig(process.env);
+    const features = {
+        emailRecovery: mailer !== null,
+        email: mailer !== null,
+        invitations: invitations.enabled,
+        docs,
+        selfServiceOrgs: governance.selfServiceOrgs,
+    };
     const api = createApi({
         auth,
         db,
@@ -72,6 +80,7 @@ function compose() {
         deployments,
         aliases,
         customDomains,
+        governance,
         // Serves the OpenAPI document and Scalar reference; set to "false" to remove them.
         docs,
         readiness: () => getSchemaGate().check({ includeDataDirectory: true }),
@@ -80,7 +89,18 @@ function compose() {
         gc: parseGcDefaults(process.env),
         runtimeSettingsEnv,
     });
-    return { config, db, auth, api, invitations, features, artifacts, deployments, aliases };
+    return {
+        config,
+        db,
+        auth,
+        api,
+        invitations,
+        features,
+        governance,
+        artifacts,
+        deployments,
+        aliases,
+    };
 }
 
 let runtime: ReturnType<typeof compose> | undefined;

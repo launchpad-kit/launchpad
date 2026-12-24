@@ -36,14 +36,15 @@ describe("migrations", () => {
         }
     });
 
-    it("rejects an unknown role and a second operator at the database level", async () => {
+    it("rejects an unknown role and allows support and multiple operators at the database level", async () => {
         await testDb.migrate(); // idempotent: this test must not rely on the one above
         const insert = (id: string, role: string) =>
             sql`insert into "user" (id, name, email, "emailVerified", role) values (${id}, ${id}, ${id + "@example.com"}, false, ${role})`.execute(
                 testDb.db,
             );
         await expect(insert("x1", "root")).rejects.toThrow();
+        await insert("sup1", "support");
         await insert("op1", "operator");
-        await expect(insert("op2", "operator")).rejects.toThrow();
+        await insert("op2", "operator");
     });
 });

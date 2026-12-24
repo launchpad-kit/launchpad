@@ -53,17 +53,65 @@ function Home() {
     const data = Route.useLoaderData();
     const navigate = useNavigate();
 
+    const isOperator = () => context().user.role === "operator";
+    const isStaff = () => context().user.role === "operator" || context().user.role === "support";
+    const canCreateOrg = () =>
+        isOperator() || (data().features.selfServiceOrgs && context().user.emailVerified);
+    const needsVerificationForSelfServiceOrg = () =>
+        !isOperator() && data().features.selfServiceOrgs && !context().user.emailVerified;
+    const [resendingVerification, setResendingVerification] = createSignal(false);
+
+    async function resendVerification() {
+        setResendingVerification(true);
+        try {
+            const response = await fetch("/api/auth/send-verification-email", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                    email: context().user.email,
+                    callbackURL: "/verify-email",
+                }),
+            });
+            if (!response.ok) {
+                toaster.error({
+                    title: "Could not send verification email",
+                    description: "Please try again shortly.",
+                });
+                return;
+            }
+            toaster.success({
+                title: "Verification email sent",
+                description: `Check ${context().user.email} for a verification link.`,
+            });
+        } catch {
+            toaster.error({
+                title: "Connection error",
+                description: "Could not reach the server to resend your verification email.",
+            });
+        } finally {
+            setResendingVerification(false);
+        }
+    }
+
     const navItems = (): NavItem[] => {
         const items: NavItem[] = [
             { value: "orgs", label: "Organizations", icon: "domain", to: "/" },
         ];
-        if (context().user.role === "operator") {
-            items.push({
-                value: "operator",
-                label: "Instance Status",
-                icon: "monitoring",
-                to: "/operator",
-            });
+        if (isStaff()) {
+            items.push(
+                {
+                    value: "operator",
+                    label: "Instance Status",
+                    icon: "monitoring",
+                    to: "/operator",
+                },
+                {
+                    value: "users",
+                    label: "Users",
+                    icon: "group",
+                    to: "/operator/users",
+                },
+            );
         }
         return items;
     };
@@ -81,6 +129,34 @@ function Home() {
                     description="Select an organization workspace to manage projects, apps, deployments, aliases, and access."
                 />
 
+                <Show when={data().features.email && !context().user.emailVerified}>
+                    <AlertBanner tone="warning" title="Verify your email address">
+                        <div
+                            class={flex({
+                                justify: "space-between",
+                                align: "center",
+                                gap: "3",
+                                wrap: "wrap",
+                            })}
+                        >
+                            <Text as="span" textStyle="bodySmall">
+                                Your email address ({context().user.email}) is not verified yet.
+                            </Text>
+                            <Button
+                                type="button"
+                                variant="tonal"
+                                label={
+                                    resendingVerification()
+                                        ? "Sending…"
+                                        : "Resend verification email"
+                                }
+                                disabled={resendingVerification()}
+                                onClick={() => void resendVerification()}
+                            />
+                        </div>
+                    </AlertBanner>
+                </Show>
+
                 <Show
                     when={data().organizations.length > 0}
                     fallback={
@@ -88,8 +164,10 @@ function Home() {
                             <div class={cardBodyClass}>
                                 <Text as="p" textStyle="bodyMedium">
                                     You are not a member of any organization.
-                                    {context().user.role === "operator"
-                                        ? " Create one below and name its first owner."
+                                    {canCreateOrg()
+                                        ? isOperator()
+                                            ? " Create one below and name its first owner."
+                                            : " Create one below to get started."
                                         : " Ask the operator to add you to one."}
                                 </Text>
                             </div>
@@ -143,15 +221,24 @@ function Home() {
                     </div>
                 </Show>
 
-                <Show when={context().user.role === "operator"}>
-                    <CreateOrganization />
+                <Show when={canCreateOrg()}>
+                    <CreateOrganization isOperator={isOperator()} />
+                </Show>
+
+                <Show when={needsVerificationForSelfServiceOrg()}>
+                    <AlertBanner tone="info" title="Verify your email to create an organization">
+                        <Text as="span" textStyle="bodySmall">
+                            Self-service organization creation requires a verified email address.
+                            Confirm your address first, then refresh this page.
+                        </Text>
+                    </AlertBanner>
                 </Show>
             </div>
         </AppShell>
     );
 }
 
-function CreateOrganization() {
+function CreateOrganization(props: { isOperator: boolean }) {
     const router = useRouter();
     const [name, setName] = createSignal("");
     const [slug, setSlug] = createSignal("");
@@ -164,11 +251,10 @@ function CreateOrganization() {
         setPending(true);
         setError(null);
         const createdName = name();
-        const result = await apiRequest("POST", "/organizations", {
-            name: createdName,
-            slug: slug(),
-            ownerEmail: ownerEmail(),
-        });
+        const payload = props.isOperator
+            ? { name: createdName, slug: slug(), ownerEmail: ownerEmail() }
+            : { name: createdName, slug: slug() };
+        const result = await apiRequest("POST", "/organizations", payload);
         setPending(false);
         if (!result.ok) {
             setError(result.message);
@@ -190,8 +276,9 @@ function CreateOrganization() {
                         Create organization
                     </Text>
                     <Text as="p" textStyle="bodySmall" class={mutedTextClass}>
-                        Operator-only. Assigns an existing verified or provisioned user as the
-                        initial owner; the operator does not gain implicit membership.
+                        {props.isOperator
+                            ? "Operator provisioning. Assigns an existing verified or provisioned user as the initial owner; the operator does not gain implicit membership."
+                            : "Create a new organization workspace. You will be assigned as its initial owner."}
                     </Text>
                 </div>
                 <form
@@ -219,15 +306,17 @@ function CreateOrganization() {
                         onValueChange={(details) => setSlug(details.value)}
                         required
                     />
-                    <TextField
-                        variant="outlined"
-                        label="Owner email (existing user)"
-                        name="ownerEmail"
-                        type="email"
-                        value={ownerEmail()}
-                        onValueChange={(details) => setOwnerEmail(details.value)}
-                        required
-                    />
+                    <Show when={props.isOperator}>
+                        <TextField
+                            variant="outlined"
+                            label="Owner email (existing user)"
+                            name="ownerEmail"
+                            type="email"
+                            value={ownerEmail()}
+                            onValueChange={(details) => setOwnerEmail(details.value)}
+                            required
+                        />
+                    </Show>
                     <Show when={error()}>
                         {(msg) => (
                             <AlertBanner tone="error">

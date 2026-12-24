@@ -2,6 +2,7 @@ import {
     parseAliasConfig,
     parseCustomDomainConfig,
     parseGcDefaults,
+    parseGovernanceConfig,
     parseHeartbeatConfig,
     parseSchemaCheckConfig,
 } from "@launchpad-kit/services";
@@ -13,6 +14,7 @@ export function validateStartupSettings() {
     parseAliasConfig(process.env);
     parseCustomDomainConfig(process.env);
     parseGcDefaults(process.env);
+    parseGovernanceConfig(process.env);
     parseSchemaCheckConfig(process.env);
     parseHeartbeatConfig(process.env, "controller");
 }

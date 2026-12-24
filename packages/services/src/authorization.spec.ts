@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { can, canAssignRole, ORGANIZATION_ROLES, type OrganizationAction } from "./authorization";
+import {
+    can,
+    canAssignRole,
+    canInstance,
+    INSTANCE_ROLES,
+    ORGANIZATION_ROLES,
+    type InstanceAction,
+    type OrganizationAction,
+} from "./authorization";
 import { getControllerInfo } from "./index";
 
 describe("organization authorization matrix", () => {
@@ -75,6 +83,33 @@ describe("organization authorization matrix", () => {
         expect(canAssignRole("admin", "owner")).toBe(false);
         expect(canAssignRole("deployer", "viewer")).toBe(false);
         expect(canAssignRole("viewer", "viewer")).toBe(false);
+    });
+});
+
+describe("instance authorization matrix", () => {
+    const table: Record<string, InstanceAction[]> = {
+        user: [],
+        support: ["instance:status:read", "instance:users:read", "instance:settings:read"],
+        operator: [
+            "instance:status:read",
+            "instance:users:read",
+            "instance:settings:read",
+            "instance:users:manage",
+            "instance:settings:manage",
+            "instance:gc:run",
+            "instance:org:create",
+        ],
+    };
+    const all = new Set(Object.values(table).flat());
+
+    it("grants exactly the documented instance actions to each role", () => {
+        for (const role of INSTANCE_ROLES) {
+            for (const action of all) {
+                expect(canInstance(role, action), `${role} ${action}`).toBe(
+                    table[role]!.includes(action),
+                );
+            }
+        }
     });
 });
 

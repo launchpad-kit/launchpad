@@ -49,8 +49,9 @@ export interface MockAuthSession {
         id: string;
         email: string;
         name: string;
-        role: "user" | "operator";
+        role: "user" | "support" | "operator";
         emailVerified: boolean;
+        disabledAt: Date | null;
         image: string | null;
         createdAt: Date;
         updatedAt: Date;
@@ -99,8 +100,9 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
             sessionUpdatedAt: Date;
             email: string;
             name: string;
-            role: "user" | "operator";
+            role: "user" | "support" | "operator";
             emailVerified: boolean;
+            disabledAt: Date | null;
             image: string | null;
             userCreatedAt: Date;
             userUpdatedAt: Date;
@@ -116,12 +118,13 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
                 u."name" as "name",
                 u."role" as "role",
                 u."emailVerified" as "emailVerified",
+                u.disabled_at as "disabledAt",
                 u."image" as "image",
                 u."createdAt" as "userCreatedAt",
                 u."updatedAt" as "userUpdatedAt"
             from public.session s
             inner join public."user" u on u."id" = s."userId"
-            where s."token" = ${token} and s."expiresAt" > now()
+            where s."token" = ${token} and s."expiresAt" > now() and u.disabled_at is null
             limit 1
         `.execute(db);
         const row = result.rows[0];
@@ -131,8 +134,14 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
                 id: row.userId,
                 email: row.email,
                 name: row.name,
-                role: row.role === "operator" ? "operator" : "user",
+                role:
+                    row.role === "operator"
+                        ? "operator"
+                        : row.role === "support"
+                          ? "support"
+                          : "user",
                 emailVerified: row.emailVerified,
+                disabledAt: row.disabledAt ? new Date(row.disabledAt) : null,
                 image: row.image,
                 createdAt: new Date(row.userCreatedAt),
                 updatedAt: new Date(row.userUpdatedAt),
@@ -202,6 +211,12 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
                 return Response.json(
                     { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" },
                     { status: 401 },
+                );
+            }
+            if (user.disabled_at !== null) {
+                return Response.json(
+                    { code: "ACCOUNT_DISABLED", message: "This account has been disabled." },
+                    { status: 403 },
                 );
             }
             const { token } = await createSessionForUser(user.id);
@@ -329,6 +344,11 @@ export function createMockAuth(db: Kysely<Database>): MockAuthController {
     const auth = {
         api: { getSession },
         handler,
+        $context: Promise.resolve({
+            password: {
+                hash: hashMockPassword,
+            },
+        }),
     } as unknown as Auth;
 
     return {

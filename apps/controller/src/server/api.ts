@@ -82,6 +82,15 @@ import {
     inspectSettings,
     updateSetting,
     resetSetting,
+    changeUserRole,
+    deleteUser,
+    disableUser,
+    enableUser,
+    listUsersPage,
+    provisionUserAccount,
+    resetUserPassword,
+    revokeUserSessionsAndKeys,
+    type GovernanceConfig,
     type RuntimeSettingsOptions,
     type SettingPolicyProvider,
     DeploymentRecoveryError,
@@ -93,7 +102,7 @@ import { MAX_BODY_BYTES } from "./limits";
 import { classifyDatabaseError } from "@launchpad-kit/database";
 import { databaseProblem, problemBody, problemHeaders, problemOfFailure } from "./database-problem";
 import type { GateOutcome } from "./schema-gate";
-import { docs, eventsQuery, openApiPlugin, pageQuery } from "./openapi";
+import { docs, eventsQuery, openApiPlugin, pageQuery, usersQuery } from "./openapi";
 
 // Anything larger than the limit is refused before it is read.
 export { MAX_BODY_BYTES } from "./limits";
@@ -173,8 +182,15 @@ export function createApi(deps: {
     runtimeSettingsEnv?: Record<string, string | undefined>;
     // Optional pluggable policy providers (e.g. subscription plan entitlements).
     settingPolicyProviders?: readonly SettingPolicyProvider[];
+    // Instance governance policy (single-operator mode, self-service organizations).
+    governance?: GovernanceConfig;
 }) {
     const { auth, db, origin, invitations } = deps;
+    const governance: GovernanceConfig = deps.governance ?? {
+        singleOperatorMode: false,
+        selfServiceOrgs: false,
+    };
+    const hashPassword = async (password: string) => (await auth.$context).password.hash(password);
     const settingsOptions = (
         key?: Pick<ApiKeyPrincipal, "projectIds" | "scopes"> | null,
     ): RuntimeSettingsOptions => ({
@@ -253,10 +269,15 @@ export function createApi(deps: {
         if (!session) {
             return null;
         }
-        const role = (session.user as { role?: string }).role;
+        const user = session.user as { role?: string; disabledAt?: Date | string | null };
+        if (user.disabledAt != null) {
+            return null;
+        }
+        const instanceRole =
+            user.role === "operator" || user.role === "support" ? user.role : "user";
         return {
             userId: session.user.id,
-            instanceRole: role === "operator" ? "operator" : "user",
+            instanceRole,
             sessionCreatedAt: new Date(session.session.createdAt),
             sessionId: session.session.id,
         };
@@ -603,7 +624,10 @@ export function createApi(deps: {
                         request,
                         set,
                         null,
-                        (p) => createOrganization(db, p, input),
+                        (p) =>
+                            createOrganization(db, p, input, {
+                                selfServiceOrgs: governance.selfServiceOrgs,
+                            }),
                         201,
                     );
                 },
@@ -1398,6 +1422,155 @@ export function createApi(deps: {
                         settingPolicyProviders: deps.settingPolicyProviders,
                     }),
                 ),
+            )
+            .get(
+                "/v1/users",
+                { detail: docs.listUsers, query: usersQuery },
+                ({ request, set, query }) =>
+                    respond(request, set, null, async (p) => {
+                        const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+                        const rawLimit = query.limit;
+                        let limit = 50;
+                        if (rawLimit !== undefined) {
+                            if (typeof rawLimit !== "string" || !/^\d{1,4}$/.test(rawLimit)) {
+                                throw new ServiceError(
+                                    "invalid",
+                                    "limit must be an integer from 1 to 100.",
+                                );
+                            }
+                            limit = Number(rawLimit);
+                            if (limit < 1 || limit > 100) {
+                                throw new ServiceError(
+                                    "invalid",
+                                    "limit must be an integer from 1 to 100.",
+                                );
+                            }
+                        }
+                        const roleRaw = str(query.role);
+                        if (
+                            roleRaw !== undefined &&
+                            roleRaw !== "all" &&
+                            roleRaw !== "user" &&
+                            roleRaw !== "support" &&
+                            roleRaw !== "operator"
+                        ) {
+                            throw new ServiceError(
+                                "invalid",
+                                "role must be all, user, support, or operator.",
+                            );
+                        }
+                        const statusRaw = str(query.status);
+                        if (
+                            statusRaw !== undefined &&
+                            statusRaw !== "all" &&
+                            statusRaw !== "active" &&
+                            statusRaw !== "disabled"
+                        ) {
+                            throw new ServiceError(
+                                "invalid",
+                                "status must be all, active, or disabled.",
+                            );
+                        }
+                        return listUsersPage(
+                            db,
+                            p,
+                            { limit, cursor: str(query.cursor) },
+                            {
+                                q: str(query.q),
+                                role: roleRaw,
+                                status: statusRaw,
+                            },
+                        );
+                    }),
+            )
+            .post("/v1/users", { detail: docs.createUser }, async ({ request, set }) => {
+                const input = await body(request);
+                return respond(
+                    request,
+                    set,
+                    null,
+                    (p) => provisionUserAccount(db, p, input, { hashPassword }),
+                    201,
+                    { fresh: true },
+                );
+            })
+            .patch(
+                "/v1/users/:userId/role",
+                { detail: docs.updateUserRole },
+                async ({ request, set, params }) => {
+                    const input = await body(request);
+                    return respond(
+                        request,
+                        set,
+                        null,
+                        (p) =>
+                            changeUserRole(db, p, params.userId, input, {
+                                singleOperatorMode: governance.singleOperatorMode,
+                            }),
+                        200,
+                        { fresh: true },
+                    );
+                },
+            )
+            .post(
+                "/v1/users/:userId/reset-password",
+                { detail: docs.resetUserPassword },
+                async ({ request, set, params }) => {
+                    const input = await body(request);
+                    return respond(
+                        request,
+                        set,
+                        null,
+                        (p) =>
+                            resetUserPassword(db, p, params.userId, input, {
+                                hashPassword,
+                            }),
+                        200,
+                        { fresh: true },
+                    );
+                },
+            )
+            .post(
+                "/v1/users/:userId/revoke-sessions",
+                { detail: docs.revokeUserSessions },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        null,
+                        (p) => revokeUserSessionsAndKeys(db, p, params.userId),
+                        200,
+                        { fresh: true },
+                    ),
+            )
+            .post(
+                "/v1/users/:userId/disable",
+                { detail: docs.disableUser },
+                ({ request, set, params }) =>
+                    respond(request, set, null, (p) => disableUser(db, p, params.userId), 200, {
+                        fresh: true,
+                    }),
+            )
+            .post(
+                "/v1/users/:userId/enable",
+                { detail: docs.enableUser },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        null,
+                        (p) =>
+                            enableUser(db, p, params.userId, {
+                                singleOperatorMode: governance.singleOperatorMode,
+                            }),
+                        200,
+                        { fresh: true },
+                    ),
+            )
+            .delete("/v1/users/:userId", { detail: docs.deleteUser }, ({ request, set, params }) =>
+                respond(request, set, null, (p) => deleteUser(db, p, params.userId), 200, {
+                    fresh: true,
+                }),
             )
             .get("/v1/settings", { detail: docs.getGlobalSettings }, ({ request, set }) =>
                 respond(request, set, null, (p) =>

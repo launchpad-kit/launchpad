@@ -1,10 +1,49 @@
 import {
     API_KEY_SCOPES as KEY_SCOPES,
+    INSTANCE_ROLES as INST_ROLES,
     ORGANIZATION_ROLES as ROLES,
+    type InstanceRoleName,
 } from "@launchpad-kit/contracts";
 import type { OrganizationRole } from "@launchpad-kit/database";
 
 export const ORGANIZATION_ROLES = ROLES;
+export const INSTANCE_ROLES = INST_ROLES;
+export type InstanceRole = InstanceRoleName;
+
+export type InstanceAction =
+    | "instance:status:read"
+    | "instance:users:read"
+    | "instance:users:manage"
+    | "instance:settings:read"
+    | "instance:settings:manage"
+    | "instance:gc:run"
+    | "instance:org:create";
+
+const INSTANCE_USER: InstanceAction[] = [];
+const INSTANCE_SUPPORT: InstanceAction[] = [
+    "instance:status:read",
+    "instance:users:read",
+    "instance:settings:read",
+];
+const INSTANCE_OPERATOR: InstanceAction[] = [
+    ...INSTANCE_SUPPORT,
+    "instance:users:manage",
+    "instance:settings:manage",
+    "instance:gc:run",
+    "instance:org:create",
+];
+
+// Single source of truth for instance-level authorization. Neither `support`
+// nor `operator` gains automatic access inside tenant organizations.
+const INSTANCE_MATRIX: Record<InstanceRole, ReadonlySet<InstanceAction>> = {
+    user: new Set(INSTANCE_USER),
+    support: new Set(INSTANCE_SUPPORT),
+    operator: new Set(INSTANCE_OPERATOR),
+};
+
+export function canInstance(role: InstanceRole, action: InstanceAction): boolean {
+    return INSTANCE_MATRIX[role].has(action);
+}
 
 export type OrganizationAction =
     | "organization:read"
@@ -82,7 +121,7 @@ export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 // instance role grants no access inside an organization.
 export interface Principal {
     userId: string;
-    instanceRole: "user" | "operator";
+    instanceRole: InstanceRole;
     // Set when the caller is an API key; audit events then name the key.
     credentialId?: string;
 }

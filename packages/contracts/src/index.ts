@@ -8,6 +8,10 @@ import { z } from "zod";
 export const ORGANIZATION_ROLES = ["owner", "admin", "deployer", "viewer"] as const;
 export type OrganizationRoleName = (typeof ORGANIZATION_ROLES)[number];
 
+export const INSTANCE_ROLES = ["user", "support", "operator"] as const;
+export type InstanceRoleName = (typeof INSTANCE_ROLES)[number];
+export const instanceRoleSchema = z.enum(INSTANCE_ROLES);
+
 // What an API key may be granted. Deliberately excludes managing members, keys and
 // the organization itself: a key can never mint or widen credentials.
 export const API_KEY_SCOPES = [
@@ -205,9 +209,9 @@ export const meSchema = z.strictObject({
     id: z.string(),
     email: z.string(),
     name: z.string(),
-    role: z
-        .enum(["user", "operator"])
-        .meta({ description: "Instance role; grants no organization access." }),
+    role: instanceRoleSchema.meta({
+        description: "Instance role; grants no organization access.",
+    }),
 });
 
 export const organizationSummarySchema = z.strictObject({
@@ -809,3 +813,73 @@ export const updateSettingSchema = z
         message: "Provide value, childPolicy, or both.",
     });
 export type UpdateSettingInput = z.infer<typeof updateSettingSchema>;
+
+export const USER_STATUS_FILTERS = ["all", "active", "disabled"] as const;
+export type UserStatusFilter = (typeof USER_STATUS_FILTERS)[number];
+
+export const userSummarySchema = z.strictObject({
+    id: z.string(),
+    email: z.string(),
+    name: z.string(),
+    role: instanceRoleSchema,
+    emailVerified: z.boolean(),
+    disabledAt: timestampSchema.nullable(),
+    createdAt: timestampSchema,
+    activeSessionCount: z.number().int(),
+    organizationCount: z.number().int(),
+});
+export type UserSummary = z.infer<typeof userSummarySchema>;
+
+export const provisionUserSchema = z.strictObject({
+    email: z.string().trim().toLowerCase().pipe(z.email()),
+    name: nameSchema,
+    password: z.string().min(12).max(128),
+});
+export type ProvisionUserInput = z.infer<typeof provisionUserSchema>;
+
+export const provisionedUserSchema = z.strictObject({
+    id: z.string(),
+    email: z.string(),
+    name: z.string(),
+    role: instanceRoleSchema,
+});
+export type ProvisionedUser = z.infer<typeof provisionedUserSchema>;
+
+export const changeUserRoleSchema = z.strictObject({
+    role: instanceRoleSchema,
+});
+export type ChangeUserRoleInput = z.infer<typeof changeUserRoleSchema>;
+
+export const resetUserPasswordSchema = z.strictObject({
+    password: z.string().min(12).max(128),
+});
+export type ResetUserPasswordInput = z.infer<typeof resetUserPasswordSchema>;
+
+export const resetUserPasswordResultSchema = z.strictObject({
+    id: z.string(),
+    email: z.string(),
+    revokedSessions: z.number().int(),
+    revokedKeys: z.number().int(),
+});
+export type ResetUserPasswordResult = z.infer<typeof resetUserPasswordResultSchema>;
+
+export const revokeUserCredentialsResultSchema = z.strictObject({
+    revokedSessions: z.number().int(),
+    revokedKeys: z.number().int(),
+    revokedTokens: z.number().int(),
+});
+export type RevokeUserCredentialsResult = z.infer<typeof revokeUserCredentialsResultSchema>;
+
+export const userDisableResultSchema = z.strictObject({
+    id: z.string(),
+    disabledAt: timestampSchema,
+    revokedSessions: z.number().int(),
+    revokedKeys: z.number().int(),
+});
+export type UserDisableResult = z.infer<typeof userDisableResultSchema>;
+
+export const userEnableResultSchema = z.strictObject({
+    id: z.string(),
+    disabledAt: z.null(),
+});
+export type UserEnableResult = z.infer<typeof userEnableResultSchema>;

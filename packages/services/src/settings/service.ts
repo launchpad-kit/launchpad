@@ -6,7 +6,7 @@ import {
 } from "@launchpad-kit/contracts";
 import type { Database } from "@launchpad-kit/database";
 import { type Kysely, sql } from "kysely";
-import { can, type Principal } from "../authorization";
+import { can, canInstance, type Principal } from "../authorization";
 import { ServiceError } from "../errors";
 import { isUuid } from "../ids";
 import { parseInput, recordAudit, requireMembership } from "../organizations";
@@ -41,11 +41,12 @@ async function authorizeScope(
     restrictTo?: string[] | null,
 ): Promise<{ canManage: boolean; organizationId?: string }> {
     if (scope.level === "global") {
-        // API keys never carry instance operator privileges.
-        if (principal.credentialId || principal.instanceRole !== "operator") {
+        // API keys never carry instance privileges.
+        const action = mode === "manage" ? "instance:settings:manage" : "instance:settings:read";
+        if (principal.credentialId || !canInstance(principal.instanceRole, action)) {
             throw new ServiceError("forbidden", "Operator role is required.");
         }
-        return { canManage: true };
+        return { canManage: canInstance(principal.instanceRole, "instance:settings:manage") };
     }
 
     const action = mode === "manage" ? "settings:manage" : "settings:read";

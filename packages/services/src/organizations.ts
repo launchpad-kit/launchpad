@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
     can,
     canAssignRole,
+    canInstance,
     ORGANIZATION_ROLES,
     type OrganizationAction,
     type Principal,
@@ -138,7 +139,7 @@ export async function getOrganization(db: Db, principal: Principal, organization
 export const createOrganizationSchema = z.object({
     name: nameSchema,
     slug: slugSchema,
-    ownerEmail: z.string().trim().toLowerCase().pipe(z.email()),
+    ownerEmail: z.string().trim().toLowerCase().pipe(z.email()).optional(),
 });
 
 // Only the instance operator creates organizations, and must name an existing
@@ -173,22 +174,65 @@ async function requireGrantable(db: Db, userId: string) {
     }
 }
 
-export async function createOrganization(db: Db, principal: Principal, input: unknown) {
-    if (principal.instanceRole !== "operator") {
+export async function createOrganization(
+    db: Db,
+    principal: Principal,
+    input: unknown,
+    options?: { selfServiceOrgs?: boolean },
+) {
+    const isOperator =
+        !principal.credentialId && canInstance(principal.instanceRole, "instance:org:create");
+    const allowSelfService = !principal.credentialId && options?.selfServiceOrgs === true;
+    if (!isOperator && !allowSelfService) {
         throw new ServiceError("forbidden", "Only the instance operator can create organizations.");
     }
     const data = parseInput(createOrganizationSchema, input);
     try {
         return await db.transaction().execute(async (trx) => {
-            const owner = await trx
-                .selectFrom("user")
-                .select("id")
-                .where("email", "=", data.ownerEmail)
-                .executeTakeFirst();
-            if (!owner) {
-                throw new ServiceError("invalid", "The owner must be an existing user.");
+            let ownerId: string;
+            if (isOperator) {
+                if (!data.ownerEmail) {
+                    throw new ServiceError("invalid", "ownerEmail: Required.");
+                }
+                const owner = await trx
+                    .selectFrom("user")
+                    .select(["id", "disabled_at"])
+                    .where("email", "=", data.ownerEmail)
+                    .executeTakeFirst();
+                if (!owner) {
+                    throw new ServiceError("invalid", "The owner must be an existing user.");
+                }
+                if (owner.disabled_at !== null) {
+                    throw new ServiceError(
+                        "invalid",
+                        "A disabled user cannot own a new organization.",
+                    );
+                }
+                await requireGrantable(trx, owner.id);
+                ownerId = owner.id;
+            } else {
+                const caller = await trx
+                    .selectFrom("user")
+                    .select(["id", "email", "emailVerified", "disabled_at"])
+                    .where("id", "=", principal.userId)
+                    .executeTakeFirst();
+                if (!caller || caller.disabled_at !== null) {
+                    throw new ServiceError("forbidden", "Account is not active.");
+                }
+                if (!caller.emailVerified) {
+                    throw new ServiceError(
+                        "forbidden",
+                        "Verify your email address before creating an organization.",
+                    );
+                }
+                if (data.ownerEmail && data.ownerEmail !== caller.email.toLowerCase()) {
+                    throw new ServiceError(
+                        "forbidden",
+                        "You can only create an organization owned by your own account.",
+                    );
+                }
+                ownerId = caller.id;
             }
-            await requireGrantable(trx, owner.id);
             const id = randomUUID();
             const now = new Date();
             await trx
@@ -207,7 +251,7 @@ export async function createOrganization(db: Db, principal: Principal, input: un
                 .values({
                     id: randomUUID(),
                     organizationId: id,
-                    userId: owner.id,
+                    userId: ownerId,
                     role: "owner",
                     createdAt: now,
                 })

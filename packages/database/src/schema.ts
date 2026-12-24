@@ -12,7 +12,8 @@ export interface UserTable {
     image: string | null;
     createdAt: Generated<Date>;
     updatedAt: Generated<Date>;
-    role: "user" | "operator";
+    role: "user" | "support" | "operator";
+    disabled_at: Generated<Date | null>;
 }
 
 export interface AccountTable {
@@ -29,6 +30,7 @@ export interface SessionTable {
     id: string;
     userId: string;
     createdAt: Date;
+    expiresAt: Generated<Date>;
 }
 
 export interface AuditEventTable {

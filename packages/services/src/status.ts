@@ -1,6 +1,6 @@
 import type { Database } from "@launchpad-kit/database";
 import { type Kysely, sql } from "kysely";
-import type { Principal } from "./authorization";
+import { canInstance, type Principal } from "./authorization";
 import { DEFAULT_HEARTBEAT, type HeartbeatConfig } from "./controller-config";
 import { ServiceError } from "./errors";
 import { effectiveStaleSeconds } from "./heartbeat";
@@ -31,8 +31,8 @@ export async function getStatus(
     principal: Principal,
     options: StatusOptions = { deploymentsEnabled: false, thresholds: DEFAULT_HEARTBEAT },
 ) {
-    if (principal.instanceRole !== "operator") {
-        throw new ServiceError("forbidden", "Only the instance operator may read this.");
+    if (principal.credentialId || !canInstance(principal.instanceRole, "instance:status:read")) {
+        throw new ServiceError("forbidden", "Only operators and support may read instance status.");
     }
     const { deploymentsEnabled, thresholds } = options;
     const artifacts = await db

@@ -43,3 +43,4 @@ export * from "./deployment-recovery";
 export * from "./pins";
 export * from "./secrets";
 export * from "./env-vars";
+export * from "./users";
