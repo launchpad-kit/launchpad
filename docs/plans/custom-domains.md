@@ -62,9 +62,9 @@ Must pass end-to-end against a local mock DNS resolver and a local ACME test ser
 
 ## Impact
 
-- `packages/database`: forward-only migration adding `custom_domain` and linking promotion/pin checks; no changes to existing `hostname_reservation` permanent-tombstone triggers.
+- `packages/database`: forward-only migration evolving `app_alias`, `hostname_reservation` triggers, and adding `custom_domain_verification` (or verification/TLS columns on `app_alias`) so custom domains reuse `promotion_operation`, `isDeploymentPinned`, and `app-shutdown` directly while preserving permanent tombstones for generated `deployment` and `alias` hostnames.
 - `packages/contracts`: zod schemas for custom domain lifecycle, verification, promotion, and TLS status.
-- `packages/services`: `custom-domains.ts`, `dns-verify.ts`, `pins.ts`, `app-shutdown.ts`, `app-routing-config.ts`, `controller-config.ts`.
+- `packages/services`: `custom-domains.ts`, `dns-verify.ts`, `aliases.ts`, `promotions.ts` (enforce `verification_state = 'verified'` before promoting custom aliases), `app-routing-config.ts`, `controller-config.ts`.
 - `packages/alias-router`: `protocol.ts`, `schema.ts` (v3), `store.ts`, `control-client.ts`, `host/data.ts` (HTTP-01 challenge route + `/_tls/ask` internal endpoint), `host/config.ts`.
 - `apps/router`: `serve.ts`, dynamic SNI TLS host, encrypted cert store, `CertificateProvider` registry (`acme`, `webhook`, `none`), renewal scheduler.
 - `apps/worker`: promotion runner integration for custom domains.
@@ -72,8 +72,12 @@ Must pass end-to-end against a local mock DNS resolver and a local ACME test ser
 
 ## Approach
 
-1. **Preserve existing alias/deployment invariants:** Keep `hostname_reservation` permanent tombstones untouched for platform-generated `deployment` and `alias` hostnames. Model external domains in a dedicated `custom_domain` table with a partial unique index `UNIQUE (hostname) WHERE state <> 'withdrawn'` so reclamation after confirmed withdrawal works without weakening generated-hostname immutability.
-2. **Reuse generation-checked routing & pinning:** Custom domains share the same generation-checked promotion, rollback, withdrawal, reconciliation, and `isDeploymentPinned` contract as aliases.
+1. **Evolve `app_alias` cleanly via forward-only migration:**
+   - Add `kind text NOT NULL DEFAULT 'generated' CHECK (kind IN ('generated', 'custom'))` to `app_alias` (with `slug` required for `'generated'` and nullable for `'custom'`), plus verification/TLS state (`verification_state`, `verification_token`, `verified_at`, `tls_status`).
+   - Replace the blanket `UNIQUE (hostname)` on `app_alias` with split uniqueness:
+     - Generated `deployment` and `alias` (`kind = 'generated'`) rows keep permanent tombstones in `hostname_reservation` unchanged.
+     - External custom domains (`kind = 'custom'`) use a partial unique index `UNIQUE (hostname) WHERE kind = 'custom' AND state <> 'withdrawn'` and updated `hostname_reservation` triggers so reclamation is allowed only after confirmed withdrawal and fresh DNS TXT verification.
+2. **Single promotion, pinning, and shutdown engine:** Because custom domains are `app_alias` rows with `kind = 'custom'`, they automatically share `promotion_operation`, `isDeploymentPinned`, `app-shutdown`, and reconciliation without duplicating state machines. Promotion refuses any `kind = 'custom'` alias whose `verification_state <> 'verified'`.
 3. **Pluggable TLS layer in `apps/router`:** Separate TLS termination (`internal` vs `external`) from certificate provisioning (`CertificateProvider`: `acme`, `webhook`, `none`). Keep HTTP-01 challenge handling and `/_tls/ask` strictly bound to verified active domains.
 
 ## Steps
@@ -81,7 +85,7 @@ Must pass end-to-end against a local mock DNS resolver and a local ACME test ser
 | Slice | Purpose | Depends on | Check | Undo |
 | --- | --- | --- | --- | --- |
 | **0 (Spike)** | Verify Bun 1.4.5 dynamic SNI hot-reload (`Bun.serve` vs `node:https`) + HTTP-01 listener behavior | None | Automated test proves add/rotate/remove SNI certs without dropping in-flight connections | Delete temporary spike script |
-| **1** | Contracts, forward-only DB migration (`custom_domain`), hostname validation (`tldts` + `assertSeparateDomains`), DNS TXT verifier, `pins.ts`, `app-shutdown.ts`, feature gate `LAUNCHPAD_CUSTOM_DOMAINS=off` | Slice 0 | Service + DB tests (happy path, concurrent claims, apex & subdomain, reclamation, shutdown barrier) | Feature gate off; DB rollback via matched backup restore |
+| **1** | Contracts, forward-only DB migration evolving `app_alias` + reservation triggers (`kind = 'custom'`, verification/TLS fields, partial active uniqueness), hostname validation (`tldts` + `assertSeparateDomains`), DNS TXT verifier, promotion verification guard, feature gate `LAUNCHPAD_CUSTOM_DOMAINS=off` | Slice 0 | Service + DB tests (happy path, concurrent claims, apex & subdomain, reclamation, generated-tombstone preservation, shutdown barrier) | Feature gate off; DB rollback via matched backup restore |
 | **2** | `packages/alias-router` schema v3 (`kind = 'custom_domain'`), verified admission, post-withdrawal reservation release, and worker promotion runner wiring | Slice 1 | Router store + worker loopback promotion tests (bind, promote, withdraw, reclaim, reconciliation) | Revert router/worker before v3 state files are deployed |
 | **3** | Pluggable TLS in `apps/router`: `internal` SNI host + encrypted cert store, `external` `/_tls/ask` endpoint, `CertificateProvider` (`acme` HTTP-01, `webhook`, `none`), renewal loop | Slice 0, Slice 2 | End-to-end TLS tests against local ACME server + mock webhook + `/_tls/ask` tests | Set `LAUNCHPAD_ROUTER_TLS_MODE=external` and provider `none` |
 | **4** | Controller HTTP API + OpenAPI, SDK, CLI, MCP, and Dashboard UI (onboarding DNS TXT + CNAME/A instructions, verification trigger, TLS status) | Slice 1, Slice 2 | API, SDK, CLI, MCP, and UI tests | Feature gate `LAUNCHPAD_CUSTOM_DOMAINS=off` |

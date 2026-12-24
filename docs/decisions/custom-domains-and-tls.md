@@ -23,11 +23,16 @@ We decide:
 2. **Require DNS TXT ownership verification** (`_launchpad.<hostname>`) with a
    per-claim random token before a custom domain can be admitted to the router
    or issued a certificate.
-3. **Allow reclamation after confirmed withdrawal with fresh verification:**
-   keep `hostname_reservation` permanent tombstones unchanged for generated
-   `deployment` and `alias` hostnames, and model external custom domains in a
-   separate `custom_domain` table with a partial unique index on active
-   (`state <> 'withdrawn'`) hostnames. In router SQLite (`SCHEMA_VERSION = 3`),
+3. **Evolve `app_alias` and reservation triggers for reclamation after confirmed
+   withdrawal:** via a forward-only migration, add `kind` (`'generated'` |
+   `'custom'`) and verification/TLS fields to `app_alias` so external custom
+   domains directly reuse `promotion_operation`, `isDeploymentPinned`,
+   `app-shutdown`, and reconciliation without duplicating routing state.
+   Platform-generated `deployment` and `alias` (`kind = 'generated'`) rows keep
+   permanent tombstones in `hostname_reservation`, while `kind = 'custom'` rows
+   enforce active uniqueness (`UNIQUE (hostname) WHERE kind = 'custom' AND
+   state <> 'withdrawn'`) and may be reclaimed after confirmed withdrawal with
+   fresh DNS TXT verification. In router SQLite (`SCHEMA_VERSION = 3`),
    custom-domain reservations are released only after a confirmed tombstone
    withdrawal.
 4. **Make TLS termination and certificate provisioning pluggable in
@@ -44,9 +49,14 @@ We decide:
 
 ## Alternatives rejected
 
-- **Loosening `hostname_reservation` permanent tombstones for `app_alias`:**
-  weakens immutability guarantees for platform-generated hostnames and conflates
-  DNS/TLS verification states with alias routing states. Rejected.
+- **Parallel `custom_domain` table duplicating promotion/pinning state:** avoids
+  touching `app_alias` triggers, but duplicates `promotion_operation`,
+  `isDeploymentPinned`, `app-shutdown`, and reconciliation logic. Evolving
+  `app_alias` cleanly in a forward-only migration preserves permanent tombstones
+  for `kind = 'generated'` while sharing one routing engine.
+- **Loosening permanent tombstones for generated hostnames:** weakens
+  immutability guarantees for platform-generated deployment and alias hostnames.
+  Rejected.
 - **CNAME-only verification without DNS TXT:** vulnerable to dangling-DNS
   takeover and cannot verify apex domains that use `A`/`AAAA` records. Rejected.
 - **Hardcoding a single external reverse proxy (e.g. Caddy) or hardcoding only
