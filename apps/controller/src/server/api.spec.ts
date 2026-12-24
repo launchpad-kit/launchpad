@@ -242,6 +242,50 @@ describe("OpenAPI document", () => {
         expect(names).toEqual(expect.arrayContaining(["after", "limit"]));
         expect(operation.responses["200"].headers.Link).toBeDefined();
     });
+
+    it("documents all four runtime settings scopes in OpenAPI and enforces auth", async () => {
+        const response = await documented.fetch(
+            new Request("http://localhost:3000/api/openapi/json"),
+        );
+        expect(response.status).toBe(200);
+        const doc = (await response.json()) as {
+            paths: Record<string, Record<string, any>>;
+        };
+        const listPaths = [
+            "/api/v1/settings",
+            "/api/v1/organizations/{orgId}/settings",
+            "/api/v1/organizations/{orgId}/projects/{projectId}/settings",
+            "/api/v1/organizations/{orgId}/projects/{projectId}/apps/{appId}/settings",
+        ];
+        const itemPaths = listPaths.map((p) => `${p}/{key}`);
+        for (const p of listPaths) {
+            expect(doc.paths[p]?.get, p).toBeDefined();
+        }
+        for (const p of itemPaths) {
+            expect(doc.paths[p]?.patch, `${p} PATCH`).toBeDefined();
+            expect(doc.paths[p]?.delete, `${p} DELETE`).toBeDefined();
+        }
+        // Global settings are session-only (no bearerKey scheme); org/project/app accept bearer keys.
+        const globalSecurity = doc.paths["/api/v1/settings"]!.get.security as Record<
+            string,
+            unknown
+        >[];
+        expect(globalSecurity.some((s) => "bearerKey" in s)).toBe(false);
+        const orgSecurity = doc.paths["/api/v1/organizations/{orgId}/settings"]!.get
+            .security as Record<string, unknown>[];
+        expect(orgSecurity.some((s) => "bearerKey" in s)).toBe(true);
+
+        // Unauthenticated requests are rejected with 401.
+        for (const url of [
+            "http://localhost:3000/api/v1/settings",
+            "http://localhost:3000/api/v1/organizations/o/settings",
+            "http://localhost:3000/api/v1/organizations/o/projects/p/settings",
+            "http://localhost:3000/api/v1/organizations/o/projects/p/apps/a/settings",
+        ]) {
+            const res = await documented.fetch(new Request(url));
+            expect(res.status, url).toBe(401);
+        }
+    });
 });
 
 describe("database problems", () => {

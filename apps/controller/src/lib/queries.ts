@@ -2,6 +2,7 @@ import type {
     appSchema,
     customDomainSchema,
     promotionOperationSchema,
+    SettingsList,
     statusSchema,
 } from "@launchpad-kit/contracts";
 import { queryOptions } from "@tanstack/solid-query";
@@ -35,6 +36,40 @@ export function operatorStatusServerQueryOptions() {
     return queryOptions({
         queryKey: ["operator", "status"] as const,
         queryFn: () => getOperatorStatusFn(),
+    });
+}
+
+export type RuntimeSettingsScope =
+    | { level: "global" }
+    | { level: "organization"; orgId: string }
+    | { level: "project"; orgId: string; projectId: string }
+    | { level: "app"; orgId: string; projectId: string; appId: string };
+
+export function runtimeSettingsPath(scope: RuntimeSettingsScope): string {
+    switch (scope.level) {
+        case "global":
+            return "/settings";
+        case "organization":
+            return `/organizations/${encodeURIComponent(scope.orgId)}/settings`;
+        case "project":
+            return `/organizations/${encodeURIComponent(scope.orgId)}/projects/${encodeURIComponent(scope.projectId)}/settings`;
+        case "app":
+            return `/organizations/${encodeURIComponent(scope.orgId)}/projects/${encodeURIComponent(scope.projectId)}/apps/${encodeURIComponent(scope.appId)}/settings`;
+    }
+}
+
+export function runtimeSettingsQueryOptions(scope: RuntimeSettingsScope) {
+    const path = runtimeSettingsPath(scope);
+    return queryOptions({
+        queryKey: ["runtime-settings", path] as const,
+        queryFn: async ({ signal }) => {
+            const result = await apiCall<SettingsList>("GET", path, { signal });
+            if (!result.ok) {
+                throw new Error(result.message);
+            }
+            return result.data;
+        },
+        networkMode: "always",
     });
 }
 

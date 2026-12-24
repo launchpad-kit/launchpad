@@ -189,6 +189,16 @@ Only a finished deployment can be deleted. The worker tombstones the deployment 
 `workerd` registration, or container), and marks it `deleted`. Reads then show `desiredState`
 `deleting` and then `deleted`. The deployment's hostname stays reserved forever.
 
+## Runtime settings and quotas
+
+Instance operators and organization admins can inspect and override operational limits and feature toggles at runtime across four scopes: **global → organization → project → app**. Environment variables (`LAUNCHPAD_*`) remain the fallback when no database override exists.
+
+- **Built-in settings (12 keys):** `deployments.maxPerApp`, `deployments.autoEvictOnMax`, `deployments.maxPerOrg`, `deployments.defaultTtlSeconds`, `deployments.maxTtlSeconds`, `apps.maxPerOrg`, `aliases.maxPerApp`, `aliases.maxPerOrg`, `customDomains.maxPerApp`, `customDomains.maxPerOrg`, `retention.rollbackSeconds`, and `retention.artifactSeconds`.
+- **Child policies & clamping:** A parent scope can set `childPolicy` to `editable`, `locked`, or `hidden` (monotonically restricting descendants). Lower scopes are clamped by parent ceilings (`max`), floors (`min`), and `boolean-disable-only` flags at read time, so tightening an org or global limit takes effect immediately.
+- **Auto-eviction:** Enabling `deployments.autoEvictOnMax` lets new deployments past `deployments.maxPerApp` automatically queue the oldest unpinned, finished deployments for deletion (`reason = evicted`) when deletion backlog capacity allows.
+- **Access & scopes:** Global settings require an instance operator session (recent session for writes). Organization, project, and app settings use the organization role matrix and API key scopes `settings:read` (list/get) and `settings:manage` (update/reset).
+- **CLI & MCP:** Use `launchpad settings list|set|reset` (with `--global`, `--org`, `--project`, `--app`, and `--child-policy`). MCP exposes read-only `get_settings` by default, and `set_setting` / `reset_setting` only when started with `--allow-settings-manage`, an explicit `--allowed-projects` allowlist, and `confirm: true`.
+
 ## When the worker cannot confirm something
 
 If a publish or runtime step ends uncertain (a lost reply, a worker killed mid-step), the deployment becomes

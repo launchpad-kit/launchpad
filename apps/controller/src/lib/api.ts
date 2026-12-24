@@ -40,7 +40,7 @@ export type ApiResult<T> =
 // Same-origin calls that return what the API answered: JSON in and out, or a raw body (an
 // archive) in. The browser sends the session cookie and the Origin header the server checks.
 export async function apiCall<T>(
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
     options: {
         json?: unknown;

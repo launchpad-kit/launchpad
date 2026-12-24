@@ -10,6 +10,7 @@ import { allocateHostname, HostnameTemplateError } from "./hostname-template";
 import { isUuid } from "./ids";
 import { parseInput, recordAudit, requireMembership } from "./organizations";
 import { orderedRows, pageRows, type PageRequest, type PageSpec } from "./pagination";
+import { resolveEffectiveSettings } from "./settings";
 
 type Db = Kysely<Database>;
 
@@ -83,6 +84,24 @@ export async function createAlias(
             if (!app || !visible(restrictTo, app.project_id)) {
                 throw new ServiceError("not-found", "App not found.");
             }
+            const resolved = await resolveEffectiveSettings(
+                trx,
+                {
+                    level: "app",
+                    organizationId,
+                    projectId: app.project_id,
+                    appId,
+                },
+                ["aliases.maxPerApp", "aliases.maxPerOrg"],
+                {
+                    env: {
+                        LAUNCHPAD_MAX_ALIASES_PER_APP: String(config.maxAliasesPerApp),
+                        LAUNCHPAD_MAX_ALIASES: String(config.maxAliases),
+                        ...deps.runtimeSettingsEnv,
+                    },
+                    policyProviders: deps.settingPolicyProviders,
+                },
+            );
             const count = async (column: "app_id" | "organization_id", value: string) =>
                 Number(
                     (
@@ -95,10 +114,10 @@ export async function createAlias(
                             .executeTakeFirstOrThrow()
                     ).n,
                 );
-            if ((await count("app_id", appId)) >= config.maxAliasesPerApp) {
+            if ((await count("app_id", appId)) >= resolved["aliases.maxPerApp"]) {
                 throw new ServiceError("conflict", "This app has too many aliases.");
             }
-            if ((await count("organization_id", organizationId)) >= config.maxAliases) {
+            if ((await count("organization_id", organizationId)) >= resolved["aliases.maxPerOrg"]) {
                 throw new ServiceError("conflict", "This organization has too many aliases.");
             }
             let hostname: string;

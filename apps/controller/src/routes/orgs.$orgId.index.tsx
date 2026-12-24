@@ -5,6 +5,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Show } from "solid-js";
 import { flex, grid, vstack } from "../../styled-system/patterns";
 import { cardBodyClass, linkClass, mutedTextClass, PageHeader } from "../components/ui";
+import { RuntimeSettingsPanel } from "../components/runtime-settings-panel";
 import { getOrganizationViewFn } from "../server/data";
 
 export const Route = createFileRoute("/orgs/$orgId/")({
@@ -167,6 +168,12 @@ function OrganizationOverview() {
                     </Card>
                 </Show>
             </div>
+
+            <RuntimeSettingsPanel
+                scope={{ level: "organization", orgId: orgId() }}
+                title="Organization Runtime Settings"
+                description="Overrides and child-scope policies for this organization. Settings locked or hidden at the global scope reflect instance policy."
+            />
         </div>
     );
 }

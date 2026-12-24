@@ -21,6 +21,8 @@ export const API_KEY_SCOPES = [
     "app:delete",
     "app:promote",
     "app:alias:manage",
+    "settings:read",
+    "settings:manage",
 ] as const;
 export type ApiKeyScopeName = (typeof API_KEY_SCOPES)[number];
 
@@ -727,3 +729,83 @@ export const multiUnitConfigSchema = z
         message: "Every route rule must reference a defined unit.",
     });
 export type MultiUnitConfig = z.infer<typeof multiUnitConfigSchema>;
+
+export const SETTING_SCOPE_LEVELS = ["global", "organization", "project", "app"] as const;
+export const settingScopeLevelSchema = z.enum(SETTING_SCOPE_LEVELS);
+export type SettingScopeLevelName = z.infer<typeof settingScopeLevelSchema>;
+
+export const SETTING_CONSTRAINT_KINDS = ["max", "min", "boolean-disable-only", "none"] as const;
+export const settingConstraintKindSchema = z.enum(SETTING_CONSTRAINT_KINDS);
+export type SettingConstraintKindName = z.infer<typeof settingConstraintKindSchema>;
+
+export const SETTING_CHILD_POLICIES = ["hidden", "locked", "editable"] as const;
+export const settingChildPolicySchema = z.enum(SETTING_CHILD_POLICIES);
+export type SettingChildPolicyName = z.infer<typeof settingChildPolicySchema>;
+
+export const SETTING_SOURCES = [
+    "default",
+    "env",
+    "global",
+    "organization",
+    "project",
+    "app",
+] as const;
+export const settingSourceSchema = z.enum(SETTING_SOURCES);
+export type SettingSourceName = z.infer<typeof settingSourceSchema>;
+
+export const SETTING_KEY_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+export const settingKeySchema = z.string().regex(SETTING_KEY_PATTERN);
+
+export const settingBoundsSchema = z.strictObject({
+    min: z.number().optional(),
+    max: z.number().optional(),
+});
+export type SettingBounds = z.infer<typeof settingBoundsSchema>;
+
+export const settingMetaSchema = z.strictObject({
+    key: settingKeySchema,
+    label: z.string(),
+    description: z.string(),
+    category: z.string(),
+    valueSchema: z.record(z.string(), z.unknown()),
+    allowedScopes: z.array(settingScopeLevelSchema).min(1),
+    constraintKind: settingConstraintKindSchema,
+    defaultValue: z.unknown(),
+    defaultChildPolicy: settingChildPolicySchema,
+    envVar: z.string().nullable(),
+    uiHints: z.record(z.string(), z.unknown()),
+});
+export type SettingMeta = z.infer<typeof settingMetaSchema>;
+
+export const inspectedSettingSchema = z.strictObject({
+    meta: settingMetaSchema,
+    effectiveValue: z.unknown(),
+    configuredValue: z.unknown().nullable(),
+    inheritedValue: z.unknown(),
+    source: settingSourceSchema,
+    bounds: settingBoundsSchema,
+    clamped: z.boolean(),
+    visible: z.boolean(),
+    editable: z.boolean(),
+    childPolicy: settingChildPolicySchema.nullable(),
+    effectiveChildPolicy: settingChildPolicySchema,
+    lockReason: z.string().nullable(),
+    lockMessage: z.string().nullable(),
+});
+export type InspectedSetting = z.infer<typeof inspectedSettingSchema>;
+
+export const settingsListSchema = z.strictObject({
+    scope: settingScopeLevelSchema,
+    items: z.array(inspectedSettingSchema),
+});
+export type SettingsList = z.infer<typeof settingsListSchema>;
+
+export const updateSettingSchema = z
+    .strictObject({
+        value: z.unknown().nullable().optional(),
+        childPolicy: settingChildPolicySchema.nullable().optional(),
+    })
+    .refine((input) => input.value !== undefined || input.childPolicy !== undefined, {
+        message: "Provide value, childPolicy, or both.",
+    });
+export type UpdateSettingInput = z.infer<typeof updateSettingSchema>;

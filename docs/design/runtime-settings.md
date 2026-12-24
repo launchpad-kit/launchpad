@@ -510,5 +510,7 @@ lock:
   an unbounded eviction loop.
 - **Rollout & undo:** Purely additive migration; with no rows in
   `runtime_setting`, behavior matches current env-var configuration 100%.
-  Rollback of code is safe without dropping the table; full schema rollback uses
-  matched backup restore.
+  Because Launchpad's schema gate (`packages/database/src/migrate.ts`) rejects
+  migrations unknown to an older build, rolling back after applying
+  `20261224_007_runtime_settings` requires either a matched pre-upgrade backup
+  restore or a forward rollback build.

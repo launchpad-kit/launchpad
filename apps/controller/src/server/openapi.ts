@@ -46,6 +46,9 @@ import {
     verifyCustomDomainResponseSchema,
     withdrawAliasSchema,
     withdrawCustomDomainResponseSchema,
+    inspectedSettingSchema,
+    settingsListSchema,
+    updateSettingSchema,
 } from "@launchpad-kit/services";
 import { z } from "zod";
 
@@ -285,6 +288,11 @@ export function openApiPlugin(enabled: boolean) {
                     name: "Custom Domains",
                     description:
                         "External custom hostnames (apex domains and subdomains) verified via DNS TXT before promotion.",
+                },
+                {
+                    name: "Settings",
+                    description:
+                        "Hierarchical runtime settings (`global` → `organization` → `project` → `app`) with monotonic `childPolicy`.",
                 },
                 { name: "API keys", description: "Organization-owned automation keys." },
                 {
@@ -768,5 +776,125 @@ export const docs = {
         link: true,
         ok: { description: "Events.", schema: z.array(deploymentEventSchema) },
         errors: [401, 403, 404, 422],
+    }),
+    getGlobalSettings: operation({
+        tags: ["Settings"],
+        summary: "Inspect global runtime settings",
+        description:
+            "Instance operator session only; no bearer keys. Returns every runtime setting with its effective value, source, bounds, and `childPolicy`.",
+        ok: { description: "Global runtime settings.", schema: settingsListSchema },
+        errors: [401, 403],
+    }),
+    updateGlobalSetting: operation({
+        tags: ["Settings"],
+        summary: "Update a global runtime setting",
+        description:
+            "Instance operator session only; no bearer keys. Sets a global override and/or `childPolicy`.",
+        path: ["key"],
+        body: updateSettingSchema,
+        ok: { description: "Updated setting.", schema: inspectedSettingSchema },
+        errors: [401, 403, 404, 422],
+    }),
+    resetGlobalSetting: operation({
+        tags: ["Settings"],
+        summary: "Reset a global runtime setting",
+        description:
+            "Instance operator session only; no bearer keys. Removes the global DB override so the setting falls back to its environment variable or built-in default.",
+        path: ["key"],
+        ok: { description: "Setting after reset.", schema: inspectedSettingSchema },
+        errors: [401, 403, 404],
+    }),
+    getOrganizationSettings: operation({
+        keys: true,
+        tags: ["Settings"],
+        summary: "Inspect organization runtime settings",
+        description:
+            "Organization members (or operators); an org-wide key needs `settings:read` (project-limited keys are refused). Settings hidden by a higher scope are omitted.",
+        path: ["orgId"],
+        ok: { description: "Organization runtime settings.", schema: settingsListSchema },
+        errors: [401, 403, 404],
+    }),
+    updateOrganizationSetting: operation({
+        keys: true,
+        tags: ["Settings"],
+        summary: "Update an organization runtime setting",
+        description:
+            "Organization admins and owners (or operators); an org-wide key needs `settings:manage`.",
+        path: ["orgId", "key"],
+        body: updateSettingSchema,
+        ok: { description: "Updated setting.", schema: inspectedSettingSchema },
+        errors: [401, 403, 404, 422],
+    }),
+    resetOrganizationSetting: operation({
+        keys: true,
+        tags: ["Settings"],
+        summary: "Reset an organization runtime setting",
+        description:
+            "Organization admins and owners (or operators); an org-wide key needs `settings:manage`. Removes the organization override.",
+        path: ["orgId", "key"],
+        ok: { description: "Setting after reset.", schema: inspectedSettingSchema },
+        errors: [401, 403, 404],
+    }),
+    getProjectSettings: operation({
+        keys: true,
+        tags: ["Settings"],
+        summary: "Inspect project runtime settings",
+        description:
+            "Organization members (or operators); a key needs `settings:read` and access to the project.",
+        path: ["orgId", "projectId"],
+        ok: { description: "Project runtime settings.", schema: settingsListSchema },
+        errors: [401, 403, 404],
+    }),
+    updateProjectSetting: operation({
+        keys: true,
+        tags: ["Settings"],
+        summary: "Update a project runtime setting",
+        description:
+            "Organization admins and owners (or operators); a key needs `settings:manage` and access to the project.",
+        path: ["orgId", "projectId", "key"],
+        body: updateSettingSchema,
+        ok: { description: "Updated setting.", schema: inspectedSettingSchema },
+        errors: [401, 403, 404, 422],
+    }),
+    resetProjectSetting: operation({
+        keys: true,
+        tags: ["Settings"],
+        summary: "Reset a project runtime setting",
+        description:
+            "Organization admins and owners (or operators); a key needs `settings:manage` and access to the project.",
+        path: ["orgId", "projectId", "key"],
+        ok: { description: "Setting after reset.", schema: inspectedSettingSchema },
+        errors: [401, 403, 404],
+    }),
+    getAppSettings: operation({
+        keys: true,
+        tags: ["Settings"],
+        summary: "Inspect app runtime settings",
+        description:
+            "Organization members (or operators); a key needs `settings:read` and access to the app's project.",
+        path: ["orgId", "projectId", "appId"],
+        ok: { description: "App runtime settings.", schema: settingsListSchema },
+        errors: [401, 403, 404],
+    }),
+    updateAppSetting: operation({
+        keys: true,
+        tags: ["Settings"],
+        summary: "Update an app runtime setting",
+        description:
+            "Organization admins and owners (or operators); a key needs `settings:manage` and access to the app's project.",
+        path: ["orgId", "projectId", "appId", "key"],
+        body: updateSettingSchema,
+        ok: { description: "Updated setting.", schema: inspectedSettingSchema },
+        errors: [401, 403, 404, 422],
+    }),
+    resetAppSetting: operation({
+        keys: true,
+        tags: ["Settings"],
+        summary: "Reset an app runtime setting",
+        description:
+            "Organization admins and owners (or operators); a key needs `settings:manage` and access to the app's project.",
+        path: ["orgId", "projectId", "appId", "key"],
+        ok: { description: "Setting after reset.", schema: inspectedSettingSchema },
+        errors: [401, 403, 404],
     }),
 };

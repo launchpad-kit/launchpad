@@ -7,12 +7,15 @@ import { withModelMutation } from "./deployment-recovery";
 import { isUniqueViolation, ServiceError } from "./errors";
 import { parseInput, recordAudit, requireMembership } from "./organizations";
 import { emptyPage, orderedRows, pageRows, type PageRequest, type PageSpec } from "./pagination";
+import { resolveEffectiveSettings, type SettingEnv, type SettingPolicyProvider } from "./settings";
 
 type Db = Kysely<Database>;
 
 export interface AppDeps {
     dataDir: string;
     settings: DeploymentSettings;
+    runtimeSettingsEnv?: SettingEnv;
+    settingPolicyProviders?: readonly SettingPolicyProvider[];
 }
 
 // `restrictTo` is an API key's project allow-list (null or absent: every project). A project
@@ -68,13 +71,25 @@ export async function createApp(
                 .where("organization_id", "=", organizationId)
                 .executeTakeFirst();
             if (!project) throw new ServiceError("not-found", "Project not found.");
+            const resolved = await resolveEffectiveSettings(
+                trx,
+                { level: "organization", organizationId },
+                ["apps.maxPerOrg"],
+                {
+                    env: {
+                        LAUNCHPAD_MAX_APPS: String(config.maxApps),
+                        ...deps.runtimeSettingsEnv,
+                    },
+                    policyProviders: deps.settingPolicyProviders,
+                },
+            );
             const count = await trx
                 .selectFrom("app")
                 .select((eb) => eb.fn.countAll<string>().as("n"))
                 .where("organization_id", "=", organizationId)
                 .where("state", "<>", "deleted")
                 .executeTakeFirstOrThrow();
-            if (Number(count.n) >= config.maxApps) {
+            if (Number(count.n) >= resolved["apps.maxPerOrg"]) {
                 throw new ServiceError("conflict", "This organization has too many apps.");
             }
             const app = await trx

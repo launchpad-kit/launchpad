@@ -11,6 +11,9 @@ import {
     okSchema,
     type OrganizationRoleName,
     type TriggerGcInput,
+    inspectedSettingSchema,
+    settingsListSchema,
+    type UpdateSettingInput,
 } from "@launchpad-kit/contracts";
 import { z } from "zod";
 import { LaunchpadApiError, LaunchpadConfigError, LaunchpadTransportError } from "./errors";
@@ -252,6 +255,138 @@ export function createSessionClient(options: SessionClientOptions) {
         gc: {
             run: async (input: TriggerGcInput = {}, extra?: SessionCallOptions) =>
                 call("POST", "/gc", loose(gcResultSchema), input, extra),
+        },
+        settings: {
+            listGlobal: async (extra?: SessionCallOptions) =>
+                call("GET", "/settings", loose(settingsListSchema), undefined, extra),
+            updateGlobal: async (
+                key: string,
+                input: UpdateSettingInput,
+                extra?: SessionCallOptions,
+            ) =>
+                call("PATCH", `/settings/${seg(key)}`, loose(inspectedSettingSchema), input, extra),
+            resetGlobal: async (key: string, extra?: SessionCallOptions) =>
+                call(
+                    "DELETE",
+                    `/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    undefined,
+                    extra,
+                ),
+            listOrganization: async (organizationId: string, extra?: SessionCallOptions) =>
+                call(
+                    "GET",
+                    `${org(organizationId)}/settings`,
+                    loose(settingsListSchema),
+                    undefined,
+                    extra,
+                ),
+            updateOrganization: async (
+                organizationId: string,
+                key: string,
+                input: UpdateSettingInput,
+                extra?: SessionCallOptions,
+            ) =>
+                call(
+                    "PATCH",
+                    `${org(organizationId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    input,
+                    extra,
+                ),
+            resetOrganization: async (
+                organizationId: string,
+                key: string,
+                extra?: SessionCallOptions,
+            ) =>
+                call(
+                    "DELETE",
+                    `${org(organizationId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    undefined,
+                    extra,
+                ),
+            listProject: async (
+                organizationId: string,
+                projectId: string,
+                extra?: SessionCallOptions,
+            ) =>
+                call(
+                    "GET",
+                    `${org(organizationId)}/projects/${seg(projectId)}/settings`,
+                    loose(settingsListSchema),
+                    undefined,
+                    extra,
+                ),
+            updateProject: async (
+                organizationId: string,
+                projectId: string,
+                key: string,
+                input: UpdateSettingInput,
+                extra?: SessionCallOptions,
+            ) =>
+                call(
+                    "PATCH",
+                    `${org(organizationId)}/projects/${seg(projectId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    input,
+                    extra,
+                ),
+            resetProject: async (
+                organizationId: string,
+                projectId: string,
+                key: string,
+                extra?: SessionCallOptions,
+            ) =>
+                call(
+                    "DELETE",
+                    `${org(organizationId)}/projects/${seg(projectId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    undefined,
+                    extra,
+                ),
+            listApp: async (
+                organizationId: string,
+                projectId: string,
+                appId: string,
+                extra?: SessionCallOptions,
+            ) =>
+                call(
+                    "GET",
+                    `${org(organizationId)}/projects/${seg(projectId)}/apps/${seg(appId)}/settings`,
+                    loose(settingsListSchema),
+                    undefined,
+                    extra,
+                ),
+            updateApp: async (
+                organizationId: string,
+                projectId: string,
+                appId: string,
+                key: string,
+                input: UpdateSettingInput,
+                extra?: SessionCallOptions,
+            ) =>
+                call(
+                    "PATCH",
+                    `${org(organizationId)}/projects/${seg(projectId)}/apps/${seg(appId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    input,
+                    extra,
+                ),
+            resetApp: async (
+                organizationId: string,
+                projectId: string,
+                appId: string,
+                key: string,
+                extra?: SessionCallOptions,
+            ) =>
+                call(
+                    "DELETE",
+                    `${org(organizationId)}/projects/${seg(projectId)}/apps/${seg(appId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    undefined,
+                    extra,
+                ),
         },
         members: {
             list: async (organizationId: string, extra?: SessionCallOptions) =>

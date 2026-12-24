@@ -4,12 +4,13 @@ import { getControllerInfo } from "./index";
 
 describe("organization authorization matrix", () => {
     const table: Record<string, OrganizationAction[]> = {
-        viewer: ["organization:read", "member:read", "project:read", "app:read"],
+        viewer: ["organization:read", "member:read", "project:read", "app:read", "settings:read"],
         deployer: [
             "organization:read",
             "member:read",
             "project:read",
             "app:read",
+            "settings:read",
             "project:create",
             "app:deploy",
             "app:delete",
@@ -21,6 +22,7 @@ describe("organization authorization matrix", () => {
             "member:read",
             "project:read",
             "app:read",
+            "settings:read",
             "project:create",
             "app:deploy",
             "app:delete",
@@ -31,12 +33,14 @@ describe("organization authorization matrix", () => {
             "member:manage",
             "project:delete",
             "apikey:manage",
+            "settings:manage",
         ],
         owner: [
             "organization:read",
             "member:read",
             "project:read",
             "app:read",
+            "settings:read",
             "project:create",
             "app:deploy",
             "app:delete",
@@ -47,6 +51,7 @@ describe("organization authorization matrix", () => {
             "member:manage",
             "project:delete",
             "apikey:manage",
+            "settings:manage",
             "organization:delete",
         ],
     };

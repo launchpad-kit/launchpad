@@ -24,6 +24,9 @@ import {
     projectSchema,
     verifyCustomDomainResponseSchema,
     withdrawCustomDomainResponseSchema,
+    inspectedSettingSchema,
+    settingsListSchema,
+    updateSettingSchema,
 } from "@launchpad-kit/contracts";
 import { z } from "zod";
 import { LaunchpadConfigError, LaunchpadTransportError } from "./errors";
@@ -396,6 +399,72 @@ export function createClient(options: ClientOptions) {
                     withdrawCustomDomainResponseSchema,
                     input,
                     options,
+                ),
+        },
+        settings: {
+            listOrganization: (o: string) =>
+                request("GET", `${org(o)}/settings`, loose(settingsListSchema)),
+            updateOrganization: (
+                o: string,
+                key: string,
+                input: z.input<typeof updateSettingSchema>,
+            ) =>
+                request(
+                    "PATCH",
+                    `${org(o)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    input,
+                ),
+            resetOrganization: (o: string, key: string) =>
+                request("DELETE", `${org(o)}/settings/${seg(key)}`, loose(inspectedSettingSchema)),
+            listProject: (o: string, projectId: string) =>
+                request(
+                    "GET",
+                    `${org(o)}/projects/${seg(projectId)}/settings`,
+                    loose(settingsListSchema),
+                ),
+            updateProject: (
+                o: string,
+                projectId: string,
+                key: string,
+                input: z.input<typeof updateSettingSchema>,
+            ) =>
+                request(
+                    "PATCH",
+                    `${org(o)}/projects/${seg(projectId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    input,
+                ),
+            resetProject: (o: string, projectId: string, key: string) =>
+                request(
+                    "DELETE",
+                    `${org(o)}/projects/${seg(projectId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                ),
+            listApp: (o: string, projectId: string, appId: string) =>
+                request(
+                    "GET",
+                    `${org(o)}/projects/${seg(projectId)}/apps/${seg(appId)}/settings`,
+                    loose(settingsListSchema),
+                ),
+            updateApp: (
+                o: string,
+                projectId: string,
+                appId: string,
+                key: string,
+                input: z.input<typeof updateSettingSchema>,
+            ) =>
+                request(
+                    "PATCH",
+                    `${org(o)}/projects/${seg(projectId)}/apps/${seg(appId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
+                    input,
+                ),
+            resetApp: (o: string, projectId: string, appId: string, key: string) =>
+                request(
+                    "DELETE",
+                    `${org(o)}/projects/${seg(projectId)}/apps/${seg(appId)}/settings/${seg(key)}`,
+                    loose(inspectedSettingSchema),
                 ),
         },
     };

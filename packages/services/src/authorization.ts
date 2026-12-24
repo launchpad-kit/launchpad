@@ -21,13 +21,16 @@ export type OrganizationAction =
     | "app:alias:manage"
     | "app:shutdown"
     | "app:request-reconciliation"
-    | "apikey:manage";
+    | "apikey:manage"
+    | "settings:read"
+    | "settings:manage";
 
 const VIEWER: OrganizationAction[] = [
     "organization:read",
     "member:read",
     "project:read",
     "app:read",
+    "settings:read",
 ];
 const DEPLOYER: OrganizationAction[] = [
     ...VIEWER,
@@ -46,6 +49,7 @@ const ADMIN: OrganizationAction[] = [
     "member:manage",
     "project:delete",
     "apikey:manage",
+    "settings:manage",
 ];
 const OWNER: OrganizationAction[] = [...ADMIN, "organization:delete"];
 

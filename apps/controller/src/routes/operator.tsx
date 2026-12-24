@@ -11,6 +11,7 @@ import { createSignal, For, Show } from "solid-js";
 import { css } from "../../styled-system/css";
 import { grid, hstack, vstack } from "../../styled-system/patterns";
 import { AppShell, type NavItem } from "../components/app-shell";
+import { RuntimeSettingsPanel } from "../components/runtime-settings-panel";
 import {
     AlertBanner,
     cardBodyClass,
@@ -293,6 +294,12 @@ function OperatorStatusPage() {
                         </Show>
                     </div>
                 </Card>
+
+                <RuntimeSettingsPanel
+                    scope={{ level: "global" }}
+                    title="Global Runtime Settings"
+                    description="Instance-wide defaults and child-scope policies. Changes take effect immediately without restarting the controller."
+                />
 
                 <ConfirmDialog
                     open={gcDialogOpen()}

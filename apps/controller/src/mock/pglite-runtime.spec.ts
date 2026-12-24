@@ -200,4 +200,194 @@ describe("PGlite mock runtime", () => {
             }),
         ).rejects.toThrow(/rolled back/i);
     });
+
+    it("manages hierarchical runtime settings (global -> org), child policies, clamping, and reset", async () => {
+        const operator = MOCK_ACCOUNTS[0]!;
+        const signIn = await callApi("/api/auth/sign-in/email", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email: operator.email, password: operator.password }),
+        });
+        expect(signIn.status).toBe(200);
+
+        const orgs = (await (await callApi("/api/v1/organizations")).json()) as Array<{
+            id: string;
+            slug: string;
+        }>;
+        const acme = orgs.find((o) => o.slug === "acme-cloud")!;
+
+        // 1. Inspect global settings: all 12 seeded settings are visible.
+        const globalRes = await callApi("/api/v1/settings");
+        expect(globalRes.status).toBe(200);
+        const globalList = (await globalRes.json()) as {
+            items: Array<{ meta: { key: string }; effectiveValue: unknown; source: string }>;
+        };
+        expect(globalList.items.length).toBeGreaterThanOrEqual(12);
+
+        // 2. Set global deployments.maxPerApp = 20, then org override = 15.
+        const setGlobal = await callApi("/api/v1/settings/deployments.maxPerApp", {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ value: 20, childPolicy: "editable" }),
+        });
+        expect(setGlobal.status).toBe(200);
+
+        const setOrg = await callApi(
+            `/api/v1/organizations/${acme.id}/settings/deployments.maxPerApp`,
+            {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ value: 15 }),
+            },
+        );
+        expect(setOrg.status).toBe(200);
+
+        // 3. Lower global to 10: org effectiveValue clamps to 10 immediately at read time.
+        const tightenGlobal = await callApi("/api/v1/settings/deployments.maxPerApp", {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ value: 10 }),
+        });
+        expect(tightenGlobal.status).toBe(200);
+
+        const orgInspect = await callApi(`/api/v1/organizations/${acme.id}/settings`);
+        expect(orgInspect.status).toBe(200);
+        const orgList = (await orgInspect.json()) as {
+            items: Array<{
+                meta: { key: string };
+                effectiveValue: unknown;
+                bounds: { max?: number };
+            }>;
+        };
+        const maxPerApp = orgList.items.find((i) => i.meta.key === "deployments.maxPerApp")!;
+        expect(maxPerApp.effectiveValue).toBe(10);
+        expect(maxPerApp.bounds.max).toBe(10);
+
+        // 4. Hide a setting at global scope: omitted from org inspection and 404 on PATCH.
+        const hideRes = await callApi("/api/v1/settings/deployments.autoEvictOnMax", {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ childPolicy: "hidden" }),
+        });
+        expect(hideRes.status).toBe(200);
+
+        const orgAfterHide = (await (
+            await callApi(`/api/v1/organizations/${acme.id}/settings`)
+        ).json()) as { items: Array<{ meta: { key: string } }> };
+        expect(orgAfterHide.items.some((i) => i.meta.key === "deployments.autoEvictOnMax")).toBe(
+            false,
+        );
+
+        const hiddenPatch = await callApi(
+            `/api/v1/organizations/${acme.id}/settings/deployments.autoEvictOnMax`,
+            {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ value: true }),
+            },
+        );
+        expect(hiddenPatch.status).toBe(404);
+        const hiddenDelete = await callApi(
+            `/api/v1/organizations/${acme.id}/settings/deployments.autoEvictOnMax`,
+            { method: "DELETE" },
+        );
+        expect(hiddenDelete.status).toBe(404);
+
+        // 5. Project-scope and app-scope first-write, update, and reset (exercises all 4 ON CONFLICT indexes).
+        const projects = (await (
+            await callApi(`/api/v1/organizations/${acme.id}/projects`)
+        ).json()) as Array<{ id: string }>;
+        const proj = projects[0]!;
+        const setProj = await callApi(
+            `/api/v1/organizations/${acme.id}/projects/${proj.id}/settings/deployments.maxPerApp`,
+            {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ value: 8 }),
+            },
+        );
+        expect(setProj.status).toBe(200);
+        expect(((await setProj.json()) as { effectiveValue: unknown }).effectiveValue).toBe(8);
+
+        const apps = (await (
+            await callApi(`/api/v1/organizations/${acme.id}/apps?projectId=${proj.id}`)
+        ).json()) as Array<{ id: string; projectId: string }>;
+        const app = apps.find((a) => a.projectId === proj.id)!;
+        const setApp = await callApi(
+            `/api/v1/organizations/${acme.id}/projects/${proj.id}/apps/${app.id}/settings/deployments.maxPerApp`,
+            {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ value: 5 }),
+            },
+        );
+        expect(setApp.status).toBe(200);
+        expect(((await setApp.json()) as { effectiveValue: unknown }).effectiveValue).toBe(5);
+
+        expect(
+            (
+                await callApi(
+                    `/api/v1/organizations/${acme.id}/projects/${proj.id}/apps/${app.id}/settings/deployments.maxPerApp`,
+                    { method: "DELETE" },
+                )
+            ).status,
+        ).toBe(200);
+        expect(
+            (
+                await callApi(
+                    `/api/v1/organizations/${acme.id}/projects/${proj.id}/settings/deployments.maxPerApp`,
+                    { method: "DELETE" },
+                )
+            ).status,
+        ).toBe(200);
+
+        // 6. Org hiding a setting from descendants does not lock out the org itself.
+        const orgHide = await callApi(
+            `/api/v1/organizations/${acme.id}/settings/deployments.maxPerApp`,
+            {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ childPolicy: "hidden" }),
+            },
+        );
+        expect(orgHide.status).toBe(200);
+        expect(
+            (
+                await callApi(
+                    `/api/v1/organizations/${acme.id}/projects/${proj.id}/settings/deployments.maxPerApp`,
+                    {
+                        method: "PATCH",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ value: 5 }),
+                    },
+                )
+            ).status,
+        ).toBe(404);
+        // Org can still update and reset its own hidden-for-children override.
+        expect(
+            (
+                await callApi(`/api/v1/organizations/${acme.id}/settings/deployments.maxPerApp`, {
+                    method: "PATCH",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ value: 9 }),
+                })
+            ).status,
+        ).toBe(200);
+        expect(
+            (
+                await callApi(`/api/v1/organizations/${acme.id}/settings/deployments.maxPerApp`, {
+                    method: "DELETE",
+                })
+            ).status,
+        ).toBe(200);
+
+        // 7. Reset remaining global overrides cleanly.
+        expect(
+            (await callApi("/api/v1/settings/deployments.maxPerApp", { method: "DELETE" })).status,
+        ).toBe(200);
+        expect(
+            (await callApi("/api/v1/settings/deployments.autoEvictOnMax", { method: "DELETE" }))
+                .status,
+        ).toBe(200);
+    });
 });

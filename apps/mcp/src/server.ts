@@ -11,7 +11,7 @@ import {
 import packageJson from "../package.json" with { type: "json" };
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { generationSchema, slugSchema } from "@launchpad-kit/sdk";
+import { generationSchema, SETTING_CHILD_POLICIES, slugSchema } from "@launchpad-kit/sdk";
 import { safeOutput } from "@launchpad-kit/client-core";
 import { toolError, toolResult } from "./output";
 
@@ -22,6 +22,7 @@ export interface ServerOptions {
     allowDeploy?: boolean;
     allowPromote?: boolean;
     allowAliasManage?: boolean;
+    allowSettingsManage?: boolean;
     allowedProjects?: readonly string[];
 }
 
@@ -52,7 +53,10 @@ const scope = z.strictObject({
 export function createMcpServer(context: Context, options: ServerOptions = {}) {
     const allowedProjects = z.array(z.uuid()).parse(options.allowedProjects ?? []);
     if (
-        (options.allowDeploy || options.allowPromote || options.allowAliasManage) &&
+        (options.allowDeploy ||
+            options.allowPromote ||
+            options.allowAliasManage ||
+            options.allowSettingsManage) &&
         !allowedProjects.length
     ) {
         throw new ClientCoreError(
@@ -400,6 +404,123 @@ export function createMcpServer(context: Context, options: ServerOptions = {}) {
                 );
             },
             "destructive",
+        );
+    }
+
+    register(
+        "get_settings",
+        "Inspect effective runtime settings at organization, project, or app scope.",
+        {
+            scope: z.enum(["organization", "project", "app"]),
+            project_id: z.uuid().optional(),
+            app_id: z.uuid().optional(),
+        },
+        async (w, a) => {
+            const scoped = await open(w);
+            if (a.scope === "organization") {
+                return scoped.client.settings.listOrganization(scoped.organizationId);
+            }
+            if (!a.project_id) {
+                throw new ClientCoreError(
+                    "bad-input",
+                    "project_id is required for project and app settings.",
+                );
+            }
+            if (a.scope === "project") {
+                return scoped.client.settings.listProject(scoped.organizationId, a.project_id);
+            }
+            if (!a.app_id) {
+                throw new ClientCoreError("bad-input", "app_id is required for app settings.");
+            }
+            return scoped.client.settings.listApp(scoped.organizationId, a.project_id, a.app_id);
+        },
+    );
+
+    if (options.allowSettingsManage) {
+        const assertAllowedProject = (projectId: string) => {
+            if (!allowedProjects.includes(projectId)) {
+                throw new ClientCoreError(
+                    "bad-input",
+                    "This project is not in --allowed-projects.",
+                );
+            }
+        };
+        register(
+            "set_setting",
+            "Update a runtime setting override and/or child policy at project or app scope.",
+            {
+                scope: z.enum(["project", "app"]),
+                project_id: z.uuid(),
+                app_id: z.uuid().optional(),
+                key: z.string().min(1).max(128),
+                value: z.unknown().optional(),
+                child_policy: z.enum(SETTING_CHILD_POLICIES).optional(),
+                confirm,
+            },
+            async (w, a) => {
+                assertAllowedProject(a.project_id);
+                if (a.value === undefined && a.child_policy === undefined) {
+                    throw new ClientCoreError("bad-input", "Provide value, child_policy, or both.");
+                }
+                const scoped = await open(w);
+                const input = {
+                    ...(a.value !== undefined ? { value: a.value } : {}),
+                    ...(a.child_policy !== undefined ? { childPolicy: a.child_policy } : {}),
+                };
+                if (a.scope === "project") {
+                    return scoped.client.settings.updateProject(
+                        scoped.organizationId,
+                        a.project_id,
+                        a.key,
+                        input,
+                    );
+                }
+                if (!a.app_id) {
+                    throw new ClientCoreError("bad-input", "app_id is required for app settings.");
+                }
+                await checkedApp(scoped, a.app_id, allowedProjects);
+                return scoped.client.settings.updateApp(
+                    scoped.organizationId,
+                    a.project_id,
+                    a.app_id,
+                    a.key,
+                    input,
+                );
+            },
+            "change",
+        );
+        register(
+            "reset_setting",
+            "Reset a runtime setting override at project or app scope.",
+            {
+                scope: z.enum(["project", "app"]),
+                project_id: z.uuid(),
+                app_id: z.uuid().optional(),
+                key: z.string().min(1).max(128),
+                confirm,
+            },
+            async (w, a) => {
+                assertAllowedProject(a.project_id);
+                const scoped = await open(w);
+                if (a.scope === "project") {
+                    return scoped.client.settings.resetProject(
+                        scoped.organizationId,
+                        a.project_id,
+                        a.key,
+                    );
+                }
+                if (!a.app_id) {
+                    throw new ClientCoreError("bad-input", "app_id is required for app settings.");
+                }
+                await checkedApp(scoped, a.app_id, allowedProjects);
+                return scoped.client.settings.resetApp(
+                    scoped.organizationId,
+                    a.project_id,
+                    a.app_id,
+                    a.key,
+                );
+            },
+            "change",
         );
     }
 

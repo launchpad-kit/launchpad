@@ -79,6 +79,11 @@ import {
     type Principal,
     removeMember,
     revokeInvitation,
+    inspectSettings,
+    updateSetting,
+    resetSetting,
+    type RuntimeSettingsOptions,
+    type SettingPolicyProvider,
     DeploymentRecoveryError,
     ServiceError,
 } from "@launchpad-kit/services";
@@ -164,10 +169,31 @@ export function createApi(deps: {
     heartbeat?: HeartbeatConfig;
     // Default retention windows for on-demand GC; defaults when absent.
     gc?: GcDefaults;
+    // Environment source for runtime setting defaults (defaults to empty when omitted in unit tests).
+    runtimeSettingsEnv?: Record<string, string | undefined>;
+    // Optional pluggable policy providers (e.g. subscription plan entitlements).
+    settingPolicyProviders?: readonly SettingPolicyProvider[];
 }) {
     const { auth, db, origin, invitations } = deps;
+    const settingsOptions = (restrictTo?: string[] | null): RuntimeSettingsOptions => ({
+        env: deps.runtimeSettingsEnv,
+        policyProviders: deps.settingPolicyProviders,
+        restrictTo,
+    });
     const artifacts = deps.artifacts ?? { dataDir: "", limits: {} };
-    const deployments: AppDeps = deps.deployments ?? { dataDir: "", settings: { enabled: false } };
+    const deployments: AppDeps = deps.deployments
+        ? {
+              ...deps.deployments,
+              runtimeSettingsEnv: deps.deployments.runtimeSettingsEnv ?? deps.runtimeSettingsEnv,
+              settingPolicyProviders:
+                  deps.deployments.settingPolicyProviders ?? deps.settingPolicyProviders,
+          }
+        : {
+              dataDir: "",
+              settings: { enabled: false },
+              runtimeSettingsEnv: deps.runtimeSettingsEnv,
+              settingPolicyProviders: deps.settingPolicyProviders,
+          };
     const aliasDeps: AliasDeps = {
         ...deployments,
         aliases: deps.aliases ?? { enabled: false },
@@ -1365,8 +1391,253 @@ export function createApi(deps: {
                     runGarbageCollection(db, p, body ?? {}, {
                         ...deployments,
                         defaults: deps.gc,
+                        runtimeSettingsEnv: deps.runtimeSettingsEnv,
+                        settingPolicyProviders: deps.settingPolicyProviders,
                     }),
                 ),
+            )
+            .get("/v1/settings", { detail: docs.getGlobalSettings }, ({ request, set }) =>
+                respond(request, set, null, (p) =>
+                    inspectSettings(db, p, { level: "global" }, settingsOptions()),
+                ),
+            )
+            .patch(
+                "/v1/settings/:key",
+                { detail: docs.updateGlobalSetting },
+                async ({ request, set, params }) => {
+                    const input = await body(request);
+                    return respond(
+                        request,
+                        set,
+                        null,
+                        (p) =>
+                            updateSetting(
+                                db,
+                                p,
+                                { level: "global" },
+                                decodeURIComponent(params.key),
+                                input,
+                                settingsOptions(),
+                            ),
+                        200,
+                        { fresh: true },
+                    );
+                },
+            )
+            .delete(
+                "/v1/settings/:key",
+                { detail: docs.resetGlobalSetting },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        null,
+                        (p) =>
+                            resetSetting(
+                                db,
+                                p,
+                                { level: "global" },
+                                decodeURIComponent(params.key),
+                                settingsOptions(),
+                            ),
+                        200,
+                        { fresh: true },
+                    ),
+            )
+            .get(
+                "/v1/organizations/:orgId/settings",
+                { detail: docs.getOrganizationSettings },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "settings:read" },
+                        (p, key) =>
+                            inspectSettings(
+                                db,
+                                p,
+                                { level: "organization", organizationId: params.orgId },
+                                settingsOptions(key?.projectIds),
+                            ),
+                    ),
+            )
+            .patch(
+                "/v1/organizations/:orgId/settings/:key",
+                { detail: docs.updateOrganizationSetting },
+                async ({ request, set, params }) => {
+                    const input = await body(request);
+                    return respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "settings:manage" },
+                        (p, key) =>
+                            updateSetting(
+                                db,
+                                p,
+                                { level: "organization", organizationId: params.orgId },
+                                decodeURIComponent(params.key),
+                                input,
+                                settingsOptions(key?.projectIds),
+                            ),
+                    );
+                },
+            )
+            .delete(
+                "/v1/organizations/:orgId/settings/:key",
+                { detail: docs.resetOrganizationSetting },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "settings:manage" },
+                        (p, key) =>
+                            resetSetting(
+                                db,
+                                p,
+                                { level: "organization", organizationId: params.orgId },
+                                decodeURIComponent(params.key),
+                                settingsOptions(key?.projectIds),
+                            ),
+                    ),
+            )
+            .get(
+                "/v1/organizations/:orgId/projects/:projectId/settings",
+                { detail: docs.getProjectSettings },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "settings:read" },
+                        (p, key) =>
+                            inspectSettings(
+                                db,
+                                p,
+                                {
+                                    level: "project",
+                                    organizationId: params.orgId,
+                                    projectId: params.projectId,
+                                },
+                                settingsOptions(key?.projectIds),
+                            ),
+                    ),
+            )
+            .patch(
+                "/v1/organizations/:orgId/projects/:projectId/settings/:key",
+                { detail: docs.updateProjectSetting },
+                async ({ request, set, params }) => {
+                    const input = await body(request);
+                    return respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "settings:manage" },
+                        (p, key) =>
+                            updateSetting(
+                                db,
+                                p,
+                                {
+                                    level: "project",
+                                    organizationId: params.orgId,
+                                    projectId: params.projectId,
+                                },
+                                decodeURIComponent(params.key),
+                                input,
+                                settingsOptions(key?.projectIds),
+                            ),
+                    );
+                },
+            )
+            .delete(
+                "/v1/organizations/:orgId/projects/:projectId/settings/:key",
+                { detail: docs.resetProjectSetting },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "settings:manage" },
+                        (p, key) =>
+                            resetSetting(
+                                db,
+                                p,
+                                {
+                                    level: "project",
+                                    organizationId: params.orgId,
+                                    projectId: params.projectId,
+                                },
+                                decodeURIComponent(params.key),
+                                settingsOptions(key?.projectIds),
+                            ),
+                    ),
+            )
+            .get(
+                "/v1/organizations/:orgId/projects/:projectId/apps/:appId/settings",
+                { detail: docs.getAppSettings },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "settings:read" },
+                        (p, key) =>
+                            inspectSettings(
+                                db,
+                                p,
+                                {
+                                    level: "app",
+                                    organizationId: params.orgId,
+                                    projectId: params.projectId,
+                                    appId: params.appId,
+                                },
+                                settingsOptions(key?.projectIds),
+                            ),
+                    ),
+            )
+            .patch(
+                "/v1/organizations/:orgId/projects/:projectId/apps/:appId/settings/:key",
+                { detail: docs.updateAppSetting },
+                async ({ request, set, params }) => {
+                    const input = await body(request);
+                    return respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "settings:manage" },
+                        (p, key) =>
+                            updateSetting(
+                                db,
+                                p,
+                                {
+                                    level: "app",
+                                    organizationId: params.orgId,
+                                    projectId: params.projectId,
+                                    appId: params.appId,
+                                },
+                                decodeURIComponent(params.key),
+                                input,
+                                settingsOptions(key?.projectIds),
+                            ),
+                    );
+                },
+            )
+            .delete(
+                "/v1/organizations/:orgId/projects/:projectId/apps/:appId/settings/:key",
+                { detail: docs.resetAppSetting },
+                ({ request, set, params }) =>
+                    respond(
+                        request,
+                        set,
+                        { organizationId: params.orgId, scope: "settings:manage" },
+                        (p, key) =>
+                            resetSetting(
+                                db,
+                                p,
+                                {
+                                    level: "app",
+                                    organizationId: params.orgId,
+                                    projectId: params.projectId,
+                                    appId: params.appId,
+                                },
+                                decodeURIComponent(params.key),
+                                settingsOptions(key?.projectIds),
+                            ),
+                    ),
             )
 
             .use(openApiPlugin(withDocs))
