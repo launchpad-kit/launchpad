@@ -179,6 +179,6 @@ Also update `GET /api/v1/status` and `GET /api/v1/settings` to allow `support` r
 
 ## Rollback / Undo
 
-- Code can be reverted cleanly on `feat/operator-user-management`.
-- The migration is additive/widening (`DROP INDEX`, widen CHECK, nullable `disabled_at`); older code ignores `disabled_at` safely, though rolling back to code that assumes a single operator or only `'user'|'operator'` requires no `'support'` rows and at most one `'operator'` row in `"user"`.
+- Code changes can be reverted cleanly on `feat/operator-user-management`.
+- Once migration `20261224_008_saas_users_and_roles` has been applied to PostgreSQL, older application builds reject the database with `503 schema-mismatch` (`packages/database/src/migrate.ts`). Rolling back to an earlier release therefore requires the matched-backup restore procedure in `docs/upgrade.md`: stop the controller/workers, restore the pre-upgrade database backup matching the previous build, and redeploy the previous build.
 - Hard-deleted users (only permitted when they have zero provenance records) cannot be restored without a database backup; operators are warned in the UI and guided toward Disable for accounts with history.

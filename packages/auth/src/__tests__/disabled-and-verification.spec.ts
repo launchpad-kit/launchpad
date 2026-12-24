@@ -198,4 +198,74 @@ describe("disabled accounts, user credential revocation, and signup email verifi
             "/verify-email?token=",
         );
     });
+
+    it("rejects a racing sign-in if the account is suspended and re-enabled before session commit", async () => {
+        const config = loadAuthConfig({
+            LAUNCHPAD_AUTH_SECRET: "test-secret-".repeat(4),
+            LAUNCHPAD_BASE_URL: "http://127.0.0.1:3000",
+        });
+        const auth = createAuth({ db: testDb.db, config });
+        const user = await provisionUser(
+            { db: testDb.db, auth },
+            {
+                email: "race-suspend@example.com",
+                name: "Race Suspend",
+                password: "correct-horse-battery",
+                actor: "operator",
+            },
+        );
+
+        const ctx = await auth.$context;
+        const hooks = ctx.options.databaseHooks?.session?.create;
+        expect(hooks?.before).toBeDefined();
+        expect(hooks?.after).toBeDefined();
+
+        const token = randomUUID();
+        const sessionId = randomUUID();
+        const draftSession = {
+            id: sessionId,
+            userId: user.id,
+            token,
+            expiresAt: new Date(Date.now() + 3_600_000),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        };
+
+        // 1. Sign-in passes before-hook while account is active.
+        await hooks!.before!(draftSession as never);
+
+        // 2. Concurrent disable + re-enable occurs before the session row is committed.
+        await testDb.db
+            .updateTable("user")
+            .set({ disabled_at: new Date() })
+            .where("id", "=", user.id)
+            .execute();
+        await testDb.db
+            .insertInto("audit_event")
+            .values({
+                actor: "user:op-1",
+                action: "user.disabled",
+                target_type: "user",
+                target_id: user.id,
+                detail: null,
+            })
+            .execute();
+        await testDb.db
+            .updateTable("user")
+            .set({ disabled_at: null })
+            .where("id", "=", user.id)
+            .execute();
+
+        // 3. Stalled sign-in inserts its session row and runs the after-hook.
+        await testDb.db.insertInto("session").values(draftSession).execute();
+        await expect(hooks!.after!(draftSession as never)).rejects.toThrow(/disabled/i);
+
+        // 4. No usable session remains in the database.
+        const surviving = await testDb.db
+            .selectFrom("session")
+            .select("id")
+            .where("userId", "=", user.id)
+            .execute();
+        expect(surviving).toHaveLength(0);
+    });
 });

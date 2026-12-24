@@ -512,6 +512,7 @@ export async function enableUser(
             }
         }
 
+        await trx.deleteFrom("session").where("userId", "=", target.id).execute();
         await trx
             .updateTable("user")
             .set({ disabled_at: null, updatedAt: new Date() })
@@ -558,28 +559,42 @@ export async function deleteUser(db: Db, principal: Principal, userId: string): 
                 .select("organizationId")
                 .where("userId", "=", target.id)
                 .where("role", "=", "owner")
+                .orderBy("organizationId")
                 .execute();
-            const soleOwnedOrgs =
-                ownedOrgs.length === 0
-                    ? []
-                    : await trx
-                          .selectFrom("member")
-                          .select("organizationId")
-                          .where("role", "=", "owner")
-                          .where(
-                              "organizationId",
-                              "in",
-                              ownedOrgs.map((o) => o.organizationId),
-                          )
-                          .groupBy("organizationId")
-                          .having(sql<boolean>`count(*) <= 1`)
-                          .limit(1)
-                          .execute();
-            if (soleOwnedOrgs.length > 0) {
-                throw new ServiceError(
-                    "conflict",
-                    "Cannot delete a user who is the sole owner of an organization. Transfer ownership first.",
+            if (ownedOrgs.length > 0) {
+                const lockedMembers = await trx
+                    .selectFrom("member")
+                    .select(["id", "organizationId", "userId", "role"])
+                    .where(
+                        "organizationId",
+                        "in",
+                        ownedOrgs.map((o) => o.organizationId),
+                    )
+                    .orderBy("organizationId")
+                    .orderBy("id")
+                    .forUpdate()
+                    .execute();
+                const ownerCounts = new Map<string, number>();
+                for (const m of lockedMembers) {
+                    if (m.role === "owner") {
+                        ownerCounts.set(
+                            m.organizationId,
+                            (ownerCounts.get(m.organizationId) ?? 0) + 1,
+                        );
+                    }
+                }
+                const isSoleOwner = lockedMembers.some(
+                    (m) =>
+                        m.userId === target.id &&
+                        m.role === "owner" &&
+                        (ownerCounts.get(m.organizationId) ?? 0) <= 1,
                 );
+                if (isSoleOwner) {
+                    throw new ServiceError(
+                        "conflict",
+                        "Cannot delete a user who is the sole owner of an organization. Transfer ownership first.",
+                    );
+                }
             }
 
             await trx.deleteFrom("verification").where("value", "=", target.id).execute();

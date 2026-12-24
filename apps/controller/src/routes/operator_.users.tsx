@@ -104,13 +104,20 @@ function OperatorUsersPage() {
         { value: "users", label: "Users", icon: "group", to: "/operator/users" },
     ];
 
-    async function fetchUsers(cursor?: string) {
+    const [appliedQuery, setAppliedQuery] = createSignal("");
+    let fetchSeq = 0;
+
+    async function fetchUsers(cursor?: string, nextAppliedQuery?: string) {
+        if (nextAppliedQuery !== undefined) {
+            setAppliedQuery(nextAppliedQuery);
+        }
+        const seq = ++fetchSeq;
         setLoading(true);
         setError(null);
         try {
             const params = new URLSearchParams();
             params.set("limit", "50");
-            const q = query().trim();
+            const q = (nextAppliedQuery ?? appliedQuery()).trim();
             if (q) params.set("q", q);
             if (roleFilter() !== "all") params.set("role", roleFilter());
             if (statusFilter() !== "all") params.set("status", statusFilter());
@@ -120,6 +127,7 @@ function OperatorUsersPage() {
                 "GET",
                 `/users?${params.toString()}`,
             );
+            if (seq !== fetchSeq) return;
             if (!result.ok) {
                 setError(result.message);
                 return;
@@ -131,7 +139,9 @@ function OperatorUsersPage() {
             }
             setNextCursor(result.data.next);
         } finally {
-            setLoading(false);
+            if (seq === fetchSeq) {
+                setLoading(false);
+            }
         }
     }
 
@@ -431,7 +441,7 @@ function OperatorUsersPage() {
                         <form
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                void fetchUsers();
+                                void fetchUsers(undefined, query().trim());
                             }}
                             class={flex({ gap: "3", wrap: "wrap", align: "flex-end" })}
                         >

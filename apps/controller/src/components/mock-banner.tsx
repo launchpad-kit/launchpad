@@ -81,7 +81,7 @@ export function MockBanner() {
                                         }}
                                         items={MOCK_ACCOUNTS.map((account) => ({
                                             value: account.email,
-                                            overline: `${account.name} · ${account.instanceRole === "operator" ? "Operator" : "User"}`,
+                                            overline: `${account.name} · ${({ operator: "Operator", support: "Support", user: "User" } as const)[account.instanceRole]}`,
                                             headline: <code>{account.email}</code>,
                                             supportingText: (
                                                 <span>

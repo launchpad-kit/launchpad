@@ -55,7 +55,10 @@ function Home() {
 
     const isOperator = () => context().user.role === "operator";
     const isStaff = () => context().user.role === "operator" || context().user.role === "support";
-    const canCreateOrg = () => isOperator() || data().features.selfServiceOrgs;
+    const canCreateOrg = () =>
+        isOperator() || (data().features.selfServiceOrgs && context().user.emailVerified);
+    const needsVerificationForSelfServiceOrg = () =>
+        !isOperator() && data().features.selfServiceOrgs && !context().user.emailVerified;
     const [resendingVerification, setResendingVerification] = createSignal(false);
 
     async function resendVerification() {
@@ -79,6 +82,11 @@ function Home() {
             toaster.success({
                 title: "Verification email sent",
                 description: `Check ${context().user.email} for a verification link.`,
+            });
+        } catch {
+            toaster.error({
+                title: "Connection error",
+                description: "Could not reach the server to resend your verification email.",
             });
         } finally {
             setResendingVerification(false);
@@ -215,6 +223,15 @@ function Home() {
 
                 <Show when={canCreateOrg()}>
                     <CreateOrganization isOperator={isOperator()} />
+                </Show>
+
+                <Show when={needsVerificationForSelfServiceOrg()}>
+                    <AlertBanner tone="info" title="Verify your email to create an organization">
+                        <Text as="span" textStyle="bodySmall">
+                            Self-service organization creation requires a verified email address.
+                            Confirm your address first, then refresh this page.
+                        </Text>
+                    </AlertBanner>
                 </Show>
             </div>
         </AppShell>

@@ -57,5 +57,6 @@ on public signup — without breaking self-hosted, single-operator, or offline d
   organization actions (`can`) and instance actions (`canInstance`).
 - All operator user mutations require a fresh operator session (≤ 15 minutes) and record
   structured `audit_event` rows.
-- Rolling back to a build that assumes only `'user' | 'operator'` or a single operator
-  requires ensuring no `'support'` rows and at most one `'operator'` row exist first.
+- Once migration `20261224_008_saas_users_and_roles` is applied, rolling back to an earlier
+  application release requires restoring the pre-upgrade database backup matching that release
+  (`docs/upgrade.md`), because older builds reject unknown migrations with `503 schema-mismatch`.
