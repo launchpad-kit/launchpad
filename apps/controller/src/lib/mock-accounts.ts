@@ -2,7 +2,7 @@ export interface MockAccount {
     name: string;
     email: string;
     password: string;
-    instanceRole: "operator" | "user";
+    instanceRole: "operator" | "support" | "user";
     summary: string;
 }
 
@@ -34,6 +34,13 @@ export const MOCK_ACCOUNTS: readonly MockAccount[] = [
         password: "launchpad-demo-123",
         instanceRole: "user",
         summary: "User · Viewer (Acme Cloud)",
+    },
+    {
+        name: "Riley Chen",
+        email: "riley@launchpad.local",
+        password: "launchpad-demo-123",
+        instanceRole: "support",
+        summary: "Support · Read-only Instance Status, Users & Global Settings",
     },
 ] as const;
 

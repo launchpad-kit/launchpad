@@ -28,10 +28,81 @@ export async function seedMockDatabase(
     const daysFromNow = (d: number) => new Date(now.getTime() + d * 86_400_000);
 
     // 1. Seed users, credential accounts, and deployment recovery readiness in one transaction.
-    const users = new Map<string, { id: string; email: string; role: "operator" | "user" }>();
+    const users = new Map<
+        string,
+        { id: string; email: string; role: "operator" | "support" | "user" }
+    >();
+    const extraUsers: ReadonlyArray<{
+        name: string;
+        email: string;
+        role: "operator" | "support" | "user";
+        emailVerified: boolean;
+        disabledHoursAgo?: number;
+        createdHoursAgo: number;
+    }> = [
+        {
+            name: "Elena Vance",
+            email: "elena@launchpad.local",
+            role: "operator",
+            emailVerified: true,
+            createdHoursAgo: 120,
+        },
+        {
+            name: "Omar Farooq",
+            email: "omar@launchpad.local",
+            role: "support",
+            emailVerified: true,
+            createdHoursAgo: 96,
+        },
+        {
+            name: "Priya Nair",
+            email: "priya@launchpad.local",
+            role: "user",
+            emailVerified: false,
+            createdHoursAgo: 14,
+        },
+        {
+            name: "Lucas Meyer",
+            email: "lucas@launchpad.local",
+            role: "user",
+            emailVerified: false,
+            createdHoursAgo: 8,
+        },
+        {
+            name: "Hannah Park",
+            email: "hannah@launchpad.local",
+            role: "user",
+            emailVerified: true,
+            createdHoursAgo: 44,
+        },
+        {
+            name: "Taylor Brooks",
+            email: "taylor@launchpad.local",
+            role: "user",
+            emailVerified: true,
+            createdHoursAgo: 30,
+        },
+        {
+            name: "Derek Holloway",
+            email: "derek@launchpad.local",
+            role: "user",
+            emailVerified: true,
+            disabledHoursAgo: 24,
+            createdHoursAgo: 180,
+        },
+        {
+            name: "Nina Kowalski",
+            email: "nina@launchpad.local",
+            role: "user",
+            emailVerified: false,
+            disabledHoursAgo: 48,
+            createdHoursAgo: 150,
+        },
+    ];
     const passwordHashes = await Promise.all(
         MOCK_ACCOUNTS.map((account) => authController.hashPassword(account.password)),
     );
+    const extraPasswordHash = await authController.hashPassword("launchpad-demo-123");
 
     await db.transaction().execute(async (trx) => {
         await trx
@@ -72,6 +143,44 @@ export async function seedMockDatabase(
                 id: userId,
                 email: account.email,
                 role: account.instanceRole,
+            });
+        }
+
+        for (const extra of extraUsers) {
+            const userId = crypto.randomUUID();
+            await trx
+                .insertInto("user")
+                .values({
+                    id: userId,
+                    name: extra.name,
+                    email: extra.email,
+                    emailVerified: extra.emailVerified,
+                    disabled_at:
+                        extra.disabledHoursAgo !== undefined
+                            ? hoursAgo(extra.disabledHoursAgo)
+                            : null,
+                    image: null,
+                    createdAt: hoursAgo(extra.createdHoursAgo),
+                    updatedAt: now,
+                    role: extra.role,
+                })
+                .execute();
+            await trx
+                .insertInto("account")
+                .values({
+                    id: crypto.randomUUID(),
+                    accountId: userId,
+                    providerId: "credential",
+                    userId,
+                    password: extraPasswordHash,
+                    createdAt: hoursAgo(extra.createdHoursAgo),
+                    updatedAt: now,
+                })
+                .execute();
+            users.set(extra.email, {
+                id: userId,
+                email: extra.email,
+                role: extra.role,
             });
         }
 
@@ -131,6 +240,18 @@ export async function seedMockDatabase(
         ownerEmail: sam.email,
     });
     await addMember(db, samPrincipal, meridian.id, { email: maya.email, role: "viewer" });
+    await addMember(db, mayaPrincipal, acme.id, {
+        email: "hannah@launchpad.local",
+        role: "deployer",
+    });
+    await addMember(db, alexPrincipal, northstar.id, {
+        email: "hannah@launchpad.local",
+        role: "viewer",
+    });
+    await addMember(db, alexPrincipal, northstar.id, {
+        email: "elena@launchpad.local",
+        role: "admin",
+    });
 
     // 3. Projects.
     const acmeWeb = await createProject(db, mayaPrincipal, acme.id, {
@@ -620,9 +741,15 @@ export async function seedMockDatabase(
 
     await seedDeployments();
 
-    // 6. Create an active session for Maya (operator) so initial load is signed in and can issue API keys.
+    // 6. Create active sessions so /operator/users shows realistic session counts and Maya starts signed in.
     const mayaSession = await authController.createSessionForUser(maya.id);
     authController.setActiveToken(mayaSession.token);
+    await authController.createSessionForUser(alex.id);
+    await authController.createSessionForUser(alex.id);
+    await authController.createSessionForUser(users.get("elena@launchpad.local")!.id);
+    await authController.createSessionForUser(users.get("riley@launchpad.local")!.id);
+    await authController.createSessionForUser(users.get("omar@launchpad.local")!.id);
+    await authController.createSessionForUser(users.get("hannah@launchpad.local")!.id);
 
     // 7. Seed API keys via the real service (requires a real session row!).
     await createApiKey(

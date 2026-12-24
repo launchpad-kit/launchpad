@@ -73,12 +73,12 @@ export async function createMockRuntime(options?: { dataDir?: string }): Promise
             email: false,
             invitations: false,
             docs: false,
-            selfServiceOrgs: false,
+            selfServiceOrgs: true,
         };
 
         const governance: GovernanceConfig = {
             singleOperatorMode: false,
-            selfServiceOrgs: false,
+            selfServiceOrgs: true,
         };
 
         await seedMockDatabase(db, authController, { deployments, aliases });
