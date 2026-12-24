@@ -111,7 +111,7 @@ async function seedSucceededDeployment(organizationId: string, appId: string, re
         .insertInto("artifact")
         .values({
             organization_id: organizationId,
-            digest: `sha256:${String(seq).padStart(64, "0")}`,
+            digest: String(seq).padStart(64, "0"),
             size_bytes: 10,
             expanded_bytes: 10,
             entry_count: 1,
@@ -122,42 +122,44 @@ async function seedSucceededDeployment(organizationId: string, appId: string, re
         .executeTakeFirstOrThrow();
     const appName = `lp-${String(seq).padStart(10, "0")}`;
     const hostname = `dep-${seq}.sites.example.net`;
-    const dep = await testDb.db
-        .insertInto("deployment")
-        .values({
-            organization_id: organizationId,
-            app_id: appId,
-            artifact_id: artifact.id,
-            app_name: appName,
-            hostname,
-            status: "succeeded",
-            image_tag: `img-${seq}`,
-            image_id: `sha256:${String(seq).padStart(64, "a")}`,
-            finished_at: new Date(),
-            preview_expires_at: new Date(Date.now() + 86_400_000),
-            requested_by: requestedBy,
-        })
-        .returning(["id", "hostname"])
-        .executeTakeFirstOrThrow();
-    await testDb.db
-        .insertInto("hostname_reservation")
-        .values({
-            hostname,
-            owner_kind: "deployment",
-            owner_id: dep.id,
-            organization_id: organizationId,
-        })
-        .execute();
-    await testDb.db
-        .insertInto("app_name_reservation")
-        .values({
-            app_name: appName,
-            owner_kind: "deployment",
-            owner_id: dep.id,
-            organization_id: organizationId,
-        })
-        .execute();
-    return dep;
+    return testDb.db.transaction().execute(async (trx) => {
+        const dep = await trx
+            .insertInto("deployment")
+            .values({
+                organization_id: organizationId,
+                app_id: appId,
+                artifact_id: artifact.id,
+                app_name: appName,
+                hostname,
+                status: "succeeded",
+                image_tag: `img-${seq}`,
+                image_id: `sha256:${String(seq).padStart(64, "a")}`,
+                finished_at: new Date(),
+                preview_expires_at: new Date(Date.now() + 86_400_000),
+                requested_by: requestedBy,
+            })
+            .returning(["id", "hostname"])
+            .executeTakeFirstOrThrow();
+        await trx
+            .insertInto("hostname_reservation")
+            .values({
+                hostname,
+                owner_kind: "deployment",
+                owner_id: dep.id,
+                organization_id: organizationId,
+            })
+            .execute();
+        await trx
+            .insertInto("app_name_reservation")
+            .values({
+                app_name: appName,
+                owner_kind: "deployment",
+                owner_id: dep.id,
+                organization_id: organizationId,
+            })
+            .execute();
+        return dep;
+    });
 }
 
 const instanceId = randomUUID();
