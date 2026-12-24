@@ -144,7 +144,7 @@ describe("down on a finished stack", () => {
             "postgres:17-alpine",
             "nginx:1.27-alpine",
             "launchpad/controller:local",
-            "oven/bun:1.4.5",
+            "oven/bun:1.5.0",
         ]) {
             host.images.set(own, "aaaaaaaaaaaa");
         }
@@ -154,7 +154,7 @@ describe("down on a finished stack", () => {
         expect(host.snapshot().images).toEqual([
             "launchpad/controller:local",
             "nginx:1.27-alpine",
-            "oven/bun:1.4.5",
+            "oven/bun:1.5.0",
             "postgres:17-alpine",
         ]);
         expect(host.snapshot().networks).toEqual(["launchpad-apps"]);

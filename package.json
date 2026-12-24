@@ -45,13 +45,13 @@
         "vite": "catalog:",
         "vitest": "catalog:"
     },
-    "packageManager": "bun@1.4.5",
+    "packageManager": "bun@1.5.0",
     "catalog": {
         "@hatsu-js/cli": "0.9.0",
         "@hatsu-js/config": "0.9.0",
         "@hatsu-js/presets": "0.9.0",
         "@modelcontextprotocol/sdk": "1.32.2",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.5.0",
         "@types/node": "26.6.6",
         "typescript": "7.0.2",
         "@typescript/typescript6": "6.0.2",

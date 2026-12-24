@@ -5,7 +5,7 @@ Keep this document current when commands or workflow change.
 
 ## Tasks
 
-**Omni is the entrypoint for everything.** Use Bun 1.4.5 and Omni. Install
+**Omni is the entrypoint for everything.** Use Bun 1.5.0 and Omni. Install
 dependencies and projected agent context:
 
 ```sh
