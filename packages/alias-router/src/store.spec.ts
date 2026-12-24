@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
     chmodSync,
     copyFileSync,
@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { APPLICATION_ID } from "./schema";
 import { StateFiles } from "./state-files";
 import {
     hostnameSchema,
@@ -397,6 +398,179 @@ describe("admission and immutable identities", () => {
     });
 });
 
+describe("custom domains and reclaimed ownership", () => {
+    it("admits external apex and subdomain hostnames and rejects appsDomain hostnames", () => {
+        const f = fixture();
+        const apexAlias = randomUUID();
+        const subAlias = randomUUID();
+
+        const apex = f.store.replaceRoute(f.writer, {
+            aliasId: apexAlias,
+            hostname: "customer.org",
+            operationId: randomUUID(),
+            generation: "1",
+            targetDeploymentId: f.a.deploymentId,
+            kind: "custom_domain",
+        });
+        expect(apex.route?.hostname).toBe("customer.org");
+        expect(apex.route?.target).toEqual(f.a);
+        expect(f.store.isActiveCustomDomain("customer.org")).toBe(true);
+
+        const sub = f.store.replaceRoute(f.writer, {
+            aliasId: subAlias,
+            hostname: "app.customer.org",
+            operationId: randomUUID(),
+            generation: "1",
+            targetDeploymentId: f.b.deploymentId,
+            kind: "custom_domain",
+        });
+        expect(sub.route?.hostname).toBe("app.customer.org");
+        expect(f.store.listActiveCustomDomains()).toEqual(["app.customer.org", "customer.org"]);
+
+        // Generated aliases still reject external hostnames.
+        fails("invalid", () =>
+            f.store.replaceRoute(f.writer, {
+                aliasId: randomUUID(),
+                hostname: "other.customer.org",
+                operationId: randomUUID(),
+                generation: "1",
+                targetDeploymentId: f.a.deploymentId,
+            }),
+        );
+        // Custom domains reject hostnames under appsDomain.
+        fails("invalid", () =>
+            f.store.replaceRoute(f.writer, {
+                aliasId: randomUUID(),
+                hostname: "custom.sites.example.net",
+                operationId: randomUUID(),
+                generation: "1",
+                targetDeploymentId: f.a.deploymentId,
+                kind: "custom_domain",
+            }),
+        );
+        fails("invalid", () =>
+            f.store.replaceRoute(f.writer, {
+                aliasId: randomUUID(),
+                hostname: "sites.example.net",
+                operationId: randomUUID(),
+                generation: "1",
+                targetDeploymentId: f.a.deploymentId,
+                kind: "custom_domain",
+            }),
+        );
+    });
+
+    it("transfers withdrawn custom-domain ownership only at strictly higher generation and fences stale writers", () => {
+        const f = fixture();
+        const orgA = randomUUID();
+        const orgB = randomUUID();
+
+        // Org A binds at generation 1.
+        f.store.replaceRoute(f.writer, {
+            aliasId: orgA,
+            hostname: "reclaim.customer.org",
+            operationId: randomUUID(),
+            generation: "1",
+            targetDeploymentId: f.a.deploymentId,
+            kind: "custom_domain",
+        });
+
+        // Org B cannot take over while Org A is still bound, even at a higher generation.
+        fails("conflict", () =>
+            f.store.replaceRoute(f.writer, {
+                aliasId: orgB,
+                hostname: "reclaim.customer.org",
+                operationId: randomUUID(),
+                generation: "2",
+                targetDeploymentId: f.b.deploymentId,
+                kind: "custom_domain",
+            }),
+        );
+
+        // Org A withdraws at generation 2.
+        f.store.replaceRoute(f.writer, {
+            aliasId: orgA,
+            hostname: "reclaim.customer.org",
+            operationId: randomUUID(),
+            generation: "2",
+            targetDeploymentId: null,
+            kind: "custom_domain",
+        });
+        expect(f.store.isActiveCustomDomain("reclaim.customer.org")).toBe(false);
+
+        // Org B cannot reclaim at generation <= 2.
+        fails("conflict", () =>
+            f.store.replaceRoute(f.writer, {
+                aliasId: orgB,
+                hostname: "reclaim.customer.org",
+                operationId: randomUUID(),
+                generation: "2",
+                targetDeploymentId: f.b.deploymentId,
+                kind: "custom_domain",
+            }),
+        );
+
+        // Org B reclaims at generation 3 (floor + 1).
+        const opB = randomUUID();
+        const reclaimed = f.store.replaceRoute(f.writer, {
+            aliasId: orgB,
+            hostname: "reclaim.customer.org",
+            operationId: opB,
+            generation: "3",
+            targetDeploymentId: f.b.deploymentId,
+            kind: "custom_domain",
+        });
+        expect(reclaimed.route).toEqual({
+            aliasId: orgB,
+            hostname: "reclaim.customer.org",
+            operationId: opB,
+            generation: "3",
+            kind: "custom_domain",
+            target: f.b,
+        });
+        expect(f.store.isActiveCustomDomain("reclaim.customer.org")).toBe(true);
+
+        // Idempotent retry by Org B succeeds.
+        expect(
+            f.store.replaceRoute(f.writer, {
+                aliasId: orgB,
+                hostname: "reclaim.customer.org",
+                operationId: opB,
+                generation: "3",
+                targetDeploymentId: f.b.deploymentId,
+                kind: "custom_domain",
+            }).route?.aliasId,
+        ).toBe(orgB);
+
+        // Stale prior-owner write from Org A is rejected.
+        fails("conflict", () =>
+            f.store.replaceRoute(f.writer, {
+                aliasId: orgA,
+                hostname: "reclaim.customer.org",
+                operationId: randomUUID(),
+                generation: "4",
+                targetDeploymentId: f.a.deploymentId,
+                kind: "custom_domain",
+            }),
+        );
+
+        // Generated aliases still cannot be reclaimed even after withdrawal.
+        const genOp = f.operation("1", f.a.deploymentId);
+        f.store.replaceRoute(f.writer, genOp);
+        f.store.replaceRoute(f.writer, f.operation("2", null));
+        fails("conflict", () =>
+            f.store.replaceRoute(f.writer, {
+                aliasId: randomUUID(),
+                hostname: genOp.hostname,
+                operationId: randomUUID(),
+                generation: "3",
+                targetDeploymentId: f.b.deploymentId,
+                kind: "custom_domain",
+            }),
+        );
+    });
+});
+
 describe("explicit initialization and fail-closed durable files", () => {
     it("never creates missing state or reinitializes existing state", () => {
         const { file } = temp();
@@ -613,5 +787,125 @@ describe("transient contention, tampered credentials and initialization recovery
             token: randomBytes(32).toString("hex"),
         });
         expect(existsSync(file)).toBe(true);
+    });
+
+    it("migrates an existing v2 router state database in place to v3", () => {
+        const { file } = temp();
+        const instanceId = randomUUID();
+        const epoch = randomUUID();
+        const token = randomBytes(32).toString("hex");
+        const credHash = createHash("sha256").update(token).digest("hex");
+        const depId = randomUUID();
+        const aliasId = randomUUID();
+        const opId = randomUUID();
+
+        // Build an exact v2 SQLite state database (with the old FK and CHECK constraints).
+        const v2 = new Database(file, { create: true, strict: true });
+        v2.exec(`
+            PRAGMA journal_mode=WAL;
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE epoch (
+                epoch TEXT PRIMARY KEY,
+                credential_hash TEXT NOT NULL UNIQUE CHECK(
+                    length(credential_hash)=64 AND credential_hash NOT GLOB '*[^0-9a-f]*'
+                )
+            ) STRICT;
+            CREATE TABLE metadata (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                instance_id TEXT NOT NULL,
+                active_epoch TEXT NOT NULL REFERENCES epoch(epoch)
+            ) STRICT;
+            CREATE TABLE reservation (
+                hostname TEXT PRIMARY KEY,
+                kind TEXT NOT NULL CHECK(kind IN ('alias','deployment')),
+                owner_id TEXT NOT NULL,
+                UNIQUE(kind,owner_id),
+                UNIQUE(hostname,kind,owner_id)
+            ) STRICT;
+            CREATE TABLE deployment (
+                deployment_id TEXT PRIMARY KEY,
+                hostname TEXT NOT NULL UNIQUE,
+                kind TEXT NOT NULL DEFAULT 'deployment' CHECK(kind='deployment'),
+                manifest TEXT,
+                state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','tombstoned')),
+                FOREIGN KEY(hostname,kind,deployment_id) REFERENCES reservation(hostname,kind,owner_id)
+            ) STRICT;
+            CREATE TABLE operation (
+                operation_id TEXT PRIMARY KEY,
+                alias_id TEXT NOT NULL,
+                hostname TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'alias' CHECK(kind='alias'),
+                generation TEXT NOT NULL,
+                target_deployment_id TEXT REFERENCES deployment(deployment_id),
+                UNIQUE(alias_id,generation),
+                UNIQUE(hostname,alias_id,operation_id),
+                FOREIGN KEY(hostname,kind,alias_id) REFERENCES reservation(hostname,kind,owner_id)
+            ) STRICT;
+            CREATE TABLE route (
+                hostname TEXT PRIMARY KEY,
+                alias_id TEXT NOT NULL UNIQUE,
+                operation_id TEXT NOT NULL UNIQUE,
+                FOREIGN KEY(hostname,alias_id,operation_id) REFERENCES operation(hostname,alias_id,operation_id)
+            ) STRICT;
+            PRAGMA application_id=${APPLICATION_ID};
+            PRAGMA user_version=2;
+        `);
+        v2.query("INSERT INTO epoch(epoch,credential_hash) VALUES(?,?)").run(epoch, credHash);
+        v2.query("INSERT INTO metadata(singleton,instance_id,active_epoch) VALUES(1,?,?)").run(
+            instanceId,
+            epoch,
+        );
+        v2.query("INSERT INTO reservation(hostname,kind,owner_id) VALUES(?,'deployment',?)").run(
+            "dep.sites.example.net",
+            depId,
+        );
+        v2.query("INSERT INTO deployment(deployment_id,hostname) VALUES(?,?)").run(
+            depId,
+            "dep.sites.example.net",
+        );
+        v2.query("INSERT INTO reservation(hostname,kind,owner_id) VALUES(?,'alias',?)").run(
+            "prod.sites.example.net",
+            aliasId,
+        );
+        v2.query(
+            "INSERT INTO operation(operation_id,alias_id,hostname,kind,generation,target_deployment_id) VALUES(?,?,?,'alias','1',?)",
+        ).run(opId, aliasId, "prod.sites.example.net", depId);
+        v2.query("INSERT INTO route(hostname,alias_id,operation_id) VALUES(?,?,?)").run(
+            "prod.sites.example.net",
+            aliasId,
+            opId,
+        );
+        v2.close();
+        chmodSync(file, 0o600);
+
+        // Opening with RouterStore upgrades in place to v3 and preserves the existing route.
+        const store = open(file, { instanceId, appsDomain: "sites.example.net" });
+        const existing = store.readRoute("prod.sites.example.net");
+        expect(existing.route?.aliasId).toBe(aliasId);
+        expect(existing.route?.target?.deploymentId).toBe(depId);
+
+        // New v3 custom_domain routes work on the upgraded database.
+        const writer = store.authenticate({ instanceId, epoch, token });
+        const customAliasId = randomUUID();
+        const customOpId = randomUUID();
+        store.replaceRoute(writer, {
+            aliasId: customAliasId,
+            hostname: "example.org",
+            operationId: customOpId,
+            generation: "1",
+            targetDeploymentId: depId,
+            kind: "custom_domain",
+        });
+        const customRoute = store.readRoute("example.org");
+        expect(customRoute.route?.kind).toBe("custom_domain");
+        expect(customRoute.route?.target?.deploymentId).toBe(depId);
+        store.close();
+
+        // Verify user_version is now 3.
+        const check = new Database(file, { readonly: true });
+        expect(
+            check.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version,
+        ).toBe(3);
+        check.close();
     });
 });

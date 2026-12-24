@@ -60,6 +60,13 @@ export const createAppSchema = z.object({ slug: slugSchema });
 
 export const createAliasSchema = z.object({ slug: slugSchema });
 
+export const createCustomDomainSchema = z.object({
+    hostname: z.string().trim().min(4).max(253).meta({
+        description:
+            "External apex domain or subdomain to attach (e.g. example.com or app.example.com).",
+    }),
+});
+
 export const createDeploymentUnitInputSchema = z.discriminatedUnion("runtime", [
     z.strictObject({
         runtime: z.literal("static"),
@@ -341,6 +348,68 @@ export const aliasSchema = z.strictObject({
     committedGeneration: generationSchema,
     createdAt: timestamp,
 });
+
+export const DOMAIN_VERIFICATION_STATES = ["pending", "verified"] as const;
+export type DomainVerificationStateName = (typeof DOMAIN_VERIFICATION_STATES)[number];
+
+export const DOMAIN_TLS_STATUSES = ["none", "pending", "active", "error"] as const;
+export type DomainTlsStatusName = (typeof DOMAIN_TLS_STATUSES)[number];
+
+export const customDomainDnsSchema = z.strictObject({
+    txtRecordName: z.string().meta({
+        description: "DNS TXT record hostname to publish for ownership verification.",
+    }),
+    txtRecordValue: z.string().meta({
+        description: "Expected DNS TXT record value for ownership verification.",
+    }),
+    isApex: z.boolean().meta({
+        description: "True when the hostname is a registrable apex domain rather than a subdomain.",
+    }),
+    routingTargetType: z.enum(["CNAME", "A_OR_ALIAS"]).meta({
+        description: "Recommended DNS record type for directing traffic to the router.",
+    }),
+    routingTargetHint: z.string().meta({
+        description: "Recommended DNS routing target value or guidance.",
+    }),
+});
+export type CustomDomainDns = z.infer<typeof customDomainDnsSchema>;
+
+export const customDomainSchema = z.strictObject({
+    id: z.uuid(),
+    appId: z.uuid(),
+    hostname: z.string().meta({ description: "External custom domain hostname." }),
+    state: aliasSchema.shape.state,
+    targetDeploymentId: z.uuid().nullable(),
+    reservedGeneration: generationSchema,
+    committedGeneration: generationSchema,
+    verificationState: z.enum(DOMAIN_VERIFICATION_STATES),
+    verifiedAt: timestamp.nullable(),
+    tlsStatus: z.enum(DOMAIN_TLS_STATUSES),
+    tlsError: z.string().nullable(),
+    tlsUpdatedAt: timestamp.nullable(),
+    dns: customDomainDnsSchema,
+    createdAt: timestamp,
+});
+export type CustomDomain = z.infer<typeof customDomainSchema>;
+
+export const verifyCustomDomainResponseSchema = z.strictObject({
+    domain: customDomainSchema,
+    verified: z.boolean(),
+    detail: z.string(),
+});
+export type VerifyCustomDomainResponse = z.infer<typeof verifyCustomDomainResponseSchema>;
+
+export const withdrawCustomDomainResponseSchema = z.discriminatedUnion("mode", [
+    z.strictObject({
+        mode: z.literal("immediate"),
+        domain: customDomainSchema,
+    }),
+    z.strictObject({
+        mode: z.literal("operation"),
+        operation: promotionOperationSchema,
+    }),
+]);
+export type WithdrawCustomDomainResponse = z.infer<typeof withdrawCustomDomainResponseSchema>;
 
 export const deploymentStatusSchema = z.enum([
     "queued",

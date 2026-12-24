@@ -262,16 +262,27 @@ export type AliasState =
     | "withdrawal-uncertain"
     | "withdrawn";
 
+export type AliasKind = "generated" | "custom";
+export type DomainVerificationState = "pending" | "verified";
+export type DomainTlsStatus = "none" | "pending" | "active" | "error";
+
 export interface AppAliasTable {
     id: Generated<string>;
     organization_id: string;
     app_id: string;
-    slug: string;
+    kind: Generated<AliasKind>;
+    slug: string | null;
     hostname: string;
     state: Generated<AliasState>;
     target_deployment_id: string | null;
     reserved_generation: Generated<string>;
     committed_generation: Generated<string>;
+    verification_state: Generated<DomainVerificationState>;
+    verification_token: string | null;
+    verified_at: Date | null;
+    tls_status: Generated<DomainTlsStatus>;
+    tls_error: string | null;
+    tls_updated_at: Date | null;
     created_by: string;
     created_at: Generated<Date>;
     updated_at: Generated<Date>;

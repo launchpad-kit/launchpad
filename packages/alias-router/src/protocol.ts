@@ -74,12 +74,16 @@ export const deploymentRecordSchema = z.strictObject({
     state: z.enum(["active", "tombstoned"]),
     manifest: deploymentManifestSchema.nullable(),
 });
+export const aliasKindSchema = z.enum(["alias", "custom_domain"]);
+export type AliasRouteKind = z.infer<typeof aliasKindSchema>;
+
 export const routeWriteSchema = z.strictObject({
     aliasId: uuid,
     hostname: hostnameSchema,
     operationId: uuid,
     generation,
     targetDeploymentId: uuid.nullable(),
+    kind: aliasKindSchema.optional(),
 });
 export const pageSchema = z.strictObject({
     after: hostnameSchema.optional(),
@@ -126,4 +130,10 @@ export function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 export function admittedHostname(hostname: string, appsDomain: string): boolean {
     const suffix = `.${appsDomain}`;
     return hostname.endsWith(suffix) && label.test(hostname.slice(0, -suffix.length));
+}
+
+// External custom domain (apex or subdomain): must be a valid DNS hostname outside appsDomain.
+export function admittedCustomDomainHostname(hostname: string, appsDomain: string): boolean {
+    if (!hostnameSchema.safeParse(hostname).success) return false;
+    return hostname !== appsDomain && !hostname.endsWith(`.${appsDomain}`);
 }

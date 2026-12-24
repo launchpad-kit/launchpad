@@ -16,6 +16,7 @@ const SECOND = "20261126_002_worker_heartbeat";
 const THIRD = "20261128_003_app_settings";
 const FOURTH = "20261215_004_multi_runtime_deployments";
 const FIFTH = "20261215_005_env_vars_and_secrets";
+const SIXTH = "20261224_006_custom_domains";
 
 // Every case gets its own database, so a focused run does not depend on an earlier case.
 let testDb: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -41,6 +42,7 @@ describe("the worker_heartbeat migration", () => {
             THIRD,
             FOURTH,
             FIFTH,
+            SIXTH,
         ]);
         await testDb.migrate();
         expect((await migrationStatus(testDb.db)).applied).toEqual([
@@ -49,6 +51,7 @@ describe("the worker_heartbeat migration", () => {
             THIRD,
             FOURTH,
             FIFTH,
+            SIXTH,
         ]);
         expect(await tableExists()).toBe(true);
     });
@@ -56,6 +59,20 @@ describe("the worker_heartbeat migration", () => {
     it("applies on a database at the baseline and leaves its rows alone", async () => {
         await testDb.migrate();
         // Back to the baseline: drop what later migrations created and forget them.
+        await sql`drop index app_alias_custom_hostname_gen_idx`.execute(testDb.db);
+        await sql`drop index app_alias_custom_app_active_idx`.execute(testDb.db);
+        await sql`drop index app_alias_custom_verified_active_idx`.execute(testDb.db);
+        await sql`drop index app_alias_generated_hostname_idx`.execute(testDb.db);
+        await sql`alter table app_alias add constraint app_alias_hostname_key unique (hostname)`.execute(
+            testDb.db,
+        );
+        await sql`alter table app_alias drop constraint app_alias_kind_fields_check, drop constraint app_alias_verified_at_check, drop constraint app_alias_unverified_state_check, drop constraint app_alias_withdrawn_state_check`.execute(
+            testDb.db,
+        );
+        await sql`alter table app_alias drop column kind, drop column verification_state, drop column verification_token, drop column verified_at, drop column tls_status, drop column tls_error, drop column tls_updated_at`.execute(
+            testDb.db,
+        );
+        await sql`alter table app_alias alter column slug set not null`.execute(testDb.db);
         await sql`drop table deployment_unit_env`.execute(testDb.db);
         await sql`drop table project_env_var`.execute(testDb.db);
         await sql`drop table deployment_unit`.execute(testDb.db);
@@ -63,7 +80,7 @@ describe("the worker_heartbeat migration", () => {
         await sql`drop table worker_heartbeat`.execute(testDb.db);
         await sql`drop table app_setting`.execute(testDb.db);
         await sql`drop function app_setting_touch()`.execute(testDb.db);
-        await sql`delete from launchpad_migration where name in (${SECOND}, ${THIRD}, ${FOURTH}, ${FIFTH})`.execute(
+        await sql`delete from launchpad_migration where name in (${SECOND}, ${THIRD}, ${FOURTH}, ${FIFTH}, ${SIXTH})`.execute(
             testDb.db,
         );
         await sql`insert into audit_event (actor, action, target_type, target_id) values ('t', 'a', 'x', '1')`.execute(
@@ -71,7 +88,7 @@ describe("the worker_heartbeat migration", () => {
         );
         const status = await migrationStatus(testDb.db);
         expect(status.applied).toEqual([FIRST]);
-        expect(status.pending).toEqual([SECOND, THIRD, FOURTH, FIFTH]);
+        expect(status.pending).toEqual([SECOND, THIRD, FOURTH, FIFTH, SIXTH]);
         await migrateToLatest(testDb.db);
         expect((await migrationStatus(testDb.db)).pending).toEqual([]);
         expect(

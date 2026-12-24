@@ -175,6 +175,24 @@ export function createMcpServer(context: Context, options: ServerOptions = {}) {
             return client.aliases.operations(organizationId, a.alias_id);
         },
     );
+    register(
+        "list_custom_domains",
+        "List external custom domains, DNS verification instructions, and TLS status for an app.",
+        exactApp,
+        async (w, a) => {
+            const { client, organizationId } = await open(w);
+            return client.customDomains.list(organizationId, a.app_id);
+        },
+    );
+    register(
+        "get_custom_domain",
+        "Inspect one external custom domain, its verification state, and DNS records.",
+        { domain_id: z.uuid() },
+        async (w, a) => {
+            const { client, organizationId } = await open(w);
+            return client.customDomains.get(organizationId, a.domain_id);
+        },
+    );
     if (options.allowDeploy) {
         register(
             "deploy_app",
@@ -225,6 +243,40 @@ export function createMcpServer(context: Context, options: ServerOptions = {}) {
             },
             "destructive",
         );
+        register(
+            "promote_custom_domain",
+            "Point a verified custom domain at one exact deployment.",
+            {
+                ...exactApp,
+                domain_id: z.uuid(),
+                deployment_id: z.uuid(),
+                expected_generation: z.string().regex(/^[0-9]+$/),
+                idempotency_key: z.string().min(1),
+                confirm,
+            },
+            async (w, a) => {
+                const scoped = await open(w);
+                await checkedApp(scoped, a.app_id, allowedProjects);
+                const { client, organizationId } = scoped;
+                const domain = await client.customDomains.get(organizationId, a.domain_id);
+                if (domain.id !== a.domain_id || domain.appId !== a.app_id) {
+                    throw new ClientCoreError(
+                        "bad-input",
+                        "The custom domain does not belong to this app.",
+                    );
+                }
+                return client.aliases.promote(
+                    organizationId,
+                    domain.id,
+                    {
+                        targetDeploymentId: a.deployment_id,
+                        expectedGeneration: a.expected_generation,
+                    },
+                    { idempotencyKey: a.idempotency_key },
+                );
+            },
+            "destructive",
+        );
     }
     if (options.allowAliasManage) {
         register(
@@ -266,6 +318,85 @@ export function createMcpServer(context: Context, options: ServerOptions = {}) {
                         expectedGeneration: a.expected_generation,
                     },
                     { idempotencyKey: a.idempotency_key },
+                );
+            },
+            "destructive",
+        );
+        register(
+            "add_custom_domain",
+            "Attach an external custom domain (apex or subdomain) to an app pending DNS TXT verification.",
+            {
+                ...exactApp,
+                hostname: z.string().min(1).max(253),
+                confirm,
+            },
+            async (w, a) => {
+                const scoped = await open(w);
+                await checkedApp(scoped, a.app_id, allowedProjects);
+                return scoped.client.customDomains.create(scoped.organizationId, a.app_id, {
+                    hostname: a.hostname,
+                });
+            },
+            "change",
+        );
+        register(
+            "verify_custom_domain",
+            "Verify DNS TXT ownership for a pending custom domain.",
+            {
+                ...exactApp,
+                domain_id: z.uuid(),
+                confirm,
+            },
+            async (w, a) => {
+                const scoped = await open(w);
+                await checkedApp(scoped, a.app_id, allowedProjects);
+                const domain = await scoped.client.customDomains.get(
+                    scoped.organizationId,
+                    a.domain_id,
+                );
+                if (domain.id !== a.domain_id || domain.appId !== a.app_id) {
+                    throw new ClientCoreError(
+                        "bad-input",
+                        "The custom domain does not belong to this app.",
+                    );
+                }
+                return scoped.client.customDomains.verify(scoped.organizationId, domain.id);
+            },
+            "change",
+        );
+        register(
+            "withdraw_custom_domain",
+            "Withdraw an external custom domain (immediately if unbound, or queued if bound).",
+            {
+                ...exactApp,
+                domain_id: z.uuid(),
+                expected_generation: z
+                    .string()
+                    .regex(/^[0-9]+$/)
+                    .optional(),
+                idempotency_key: z.string().min(1).optional(),
+                confirm,
+            },
+            async (w, a) => {
+                const scoped = await open(w);
+                await checkedApp(scoped, a.app_id, allowedProjects);
+                const domain = await scoped.client.customDomains.get(
+                    scoped.organizationId,
+                    a.domain_id,
+                );
+                if (domain.id !== a.domain_id || domain.appId !== a.app_id) {
+                    throw new ClientCoreError(
+                        "bad-input",
+                        "The custom domain does not belong to this app.",
+                    );
+                }
+                return scoped.client.customDomains.withdraw(
+                    scoped.organizationId,
+                    domain.id,
+                    a.expected_generation
+                        ? { expectedGeneration: a.expected_generation }
+                        : undefined,
+                    a.idempotency_key ? { idempotencyKey: a.idempotency_key } : undefined,
                 );
             },
             "destructive",

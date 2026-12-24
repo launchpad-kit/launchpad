@@ -84,7 +84,12 @@ export async function withdrawUnknownRoute(
     hostname: string,
     router: {
         view: RouterView;
-        withdraw(route: { aliasId: string; hostname: string; generation: string }): Promise<void>;
+        withdraw(route: {
+            aliasId: string;
+            hostname: string;
+            generation: string;
+            kind?: "alias" | "custom_domain";
+        }): Promise<void>;
     },
 ) {
     return withDeploymentRecoveryMaintenance(db, async (connection) => {
@@ -103,7 +108,12 @@ export async function withdrawUnknownRoute(
         const next = BigInt(route.generation) + 1n;
         if (next > MAX_GENERATION)
             throw new DeploymentRecoveryError("That route has no generations left.");
-        await router.withdraw({ aliasId: route.aliasId, hostname, generation: next.toString() });
+        await router.withdraw({
+            aliasId: route.aliasId,
+            hostname,
+            generation: next.toString(),
+            ...(route.kind === "custom_domain" ? { kind: "custom_domain" as const } : {}),
+        });
         await connection
             .insertInto("audit_event")
             .values({

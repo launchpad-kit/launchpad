@@ -33,9 +33,13 @@ export interface DataHandlerOptions {
     upstream?: Upstream;
     /** Optional legacy deployment hostname matcher (only used when `upstream` is provided). */
     deploymentHostname?: DeploymentHostnameMatcher;
+    /** Optional ACME HTTP-01 challenge responder for `/.well-known/acme-challenge/<token>`. */
+    acmeChallengeToken?: (hostname: string, token: string) => string | null;
 }
 
 const NOT_FOUND = () => text(404, "Not found\n");
+const ACME_CHALLENGE_PREFIX = "/.well-known/acme-challenge/";
+const ACME_TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
 /** The public data plane: a fetch-style handler over one open store. It binds nothing. */
 export function createDataHandler(
@@ -59,6 +63,28 @@ export function createDataHandler(
         // The path must be origin-form, and the URL must name the same host as the Host header.
         if (!url.pathname.startsWith("/") || url.hostname.toLowerCase() !== host) {
             return text(400, "Bad request\n");
+        }
+
+        // Serve active ACME HTTP-01 challenges before route lookup so initial certificate
+        // issuance succeeds even before a custom domain has an active HTTPS certificate.
+        if (
+            options.acmeChallengeToken &&
+            (request.method === "GET" || request.method === "HEAD") &&
+            url.pathname.startsWith(ACME_CHALLENGE_PREFIX)
+        ) {
+            const token = url.pathname.slice(ACME_CHALLENGE_PREFIX.length);
+            if (ACME_TOKEN_RE.test(token)) {
+                const keyAuth = options.acmeChallengeToken(host, token);
+                if (keyAuth !== null) {
+                    return new Response(request.method === "HEAD" ? null : keyAuth, {
+                        status: 200,
+                        headers: {
+                            "content-type": "text/plain; charset=utf-8",
+                            "cache-control": "no-store",
+                        },
+                    });
+                }
+            }
         }
 
         let route: ReturnType<RouterStore["readRoute"]>["route"];

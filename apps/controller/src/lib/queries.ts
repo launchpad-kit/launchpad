@@ -1,4 +1,9 @@
-import type { appSchema, promotionOperationSchema, statusSchema } from "@launchpad-kit/contracts";
+import type {
+    appSchema,
+    customDomainSchema,
+    promotionOperationSchema,
+    statusSchema,
+} from "@launchpad-kit/contracts";
 import { queryOptions } from "@tanstack/solid-query";
 import type { z } from "zod";
 import { apiCall } from "./api";
@@ -7,6 +12,7 @@ import type { Alias, Deployment } from "./deployment-apps";
 import { getOperatorStatusFn } from "../server/data";
 
 type App = z.infer<typeof appSchema>;
+type CustomDomain = z.infer<typeof customDomainSchema>;
 type Operation = z.infer<typeof promotionOperationSchema>;
 type OperatorStatus = z.infer<typeof statusSchema>;
 
@@ -53,7 +59,7 @@ export function appDetailsQueryOptions(orgId: string, appId: string) {
         queryKey: ["orgs", orgId, "apps", appId, "details"] as const,
         queryFn: async ({ signal }) => {
             const base = `/organizations/${encodeURIComponent(orgId)}`;
-            const [depRes, aliasRes] = await Promise.all([
+            const [depRes, aliasRes, domainRes] = await Promise.all([
                 apiCall<Deployment[]>(
                     "GET",
                     `${base}/apps/${encodeURIComponent(appId)}/deployments`,
@@ -64,6 +70,13 @@ export function appDetailsQueryOptions(orgId: string, appId: string) {
                 apiCall<Alias[]>("GET", `${base}/apps/${encodeURIComponent(appId)}/aliases`, {
                     signal,
                 }),
+                apiCall<CustomDomain[]>(
+                    "GET",
+                    `${base}/apps/${encodeURIComponent(appId)}/custom-domains`,
+                    {
+                        signal,
+                    },
+                ),
             ]);
             if (!depRes.ok) {
                 throw new Error(depRes.message);
@@ -75,6 +88,8 @@ export function appDetailsQueryOptions(orgId: string, appId: string) {
                 appId,
                 deployments: depRes.data,
                 aliases: aliasRes.data,
+                customDomains: domainRes.ok ? domainRes.data : ([] as CustomDomain[]),
+                customDomainsError: domainRes.ok ? null : domainRes.message,
             };
         },
         enabled: Boolean(appId),
@@ -83,6 +98,8 @@ export function appDetailsQueryOptions(orgId: string, appId: string) {
             appId,
             deployments: [] as Deployment[],
             aliases: [] as Alias[],
+            customDomains: [] as CustomDomain[],
+            customDomainsError: null as string | null,
         },
     });
 }

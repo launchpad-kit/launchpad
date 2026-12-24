@@ -1,4 +1,7 @@
 export {
+    admittedCustomDomainHostname,
+    admittedHostname,
+    aliasKindSchema,
     deploymentRecordSchema,
     deploymentSchema,
     deploymentTombstoneResultSchema,
@@ -7,6 +10,7 @@ export {
     MAX_GENERATION,
     RouterError,
     routeWriteSchema,
+    type AliasRouteKind,
     type AuthorityInput,
     type DeploymentManifest,
     type DeploymentRecord,
@@ -62,7 +66,14 @@ export {
     parseDeploymentHostnameTemplate,
     type DeploymentHostnameMatcher,
 } from "./host/deployment-template";
-export { parseRouterHostConfig, type Listen, type RouterHostConfig } from "./host/config";
+export {
+    parseRouterHostConfig,
+    type Listen,
+    type RouterHostConfig,
+    type RouterTlsConfig,
+    type TlsMode,
+    type TlsProviderKind,
+} from "./host/config";
 export {
     createHttpUpstream,
     UpstreamError,

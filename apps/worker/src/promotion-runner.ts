@@ -11,6 +11,7 @@ type Target = { deploymentId: string; hostname: string };
 export interface PromotionContext {
     aliasId: string;
     aliasHostname: string;
+    aliasKind?: "alias" | "custom_domain";
     operationId: string;
     generation: string;
     // A corrective operation extends a chain of held operations. It is never failed outright.
@@ -37,7 +38,10 @@ export interface PromotionRouterSession {
     authority: Authority;
     register(target: Target, signal: AbortSignal): Promise<unknown>;
     replaceRoute(
-        write: Route & { targetDeploymentId: string | null },
+        write: Route & {
+            targetDeploymentId: string | null;
+            kind?: "alias" | "custom_domain";
+        },
         signal: AbortSignal,
     ): Promise<unknown>;
     observe(hostname: string, signal: AbortSignal): Promise<PromotionReadback>;
@@ -149,6 +153,9 @@ export async function runPromotion(
                             operationId: context.operationId,
                             generation: context.generation,
                             targetDeploymentId: context.target?.deploymentId ?? null,
+                            ...(context.aliasKind === "custom_domain"
+                                ? { kind: "custom_domain" as const }
+                                : {}),
                         },
                         effect,
                     ),

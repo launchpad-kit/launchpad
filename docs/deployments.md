@@ -128,6 +128,43 @@ bun .output/admin.mjs promotion-reconcile --operation <id> --target <deployment>
   --i-have-verified-the-router-by-exact-route          # or --withdraw
 ```
 
+## Attach a custom domain
+
+Custom domains let an app serve traffic on an external hostname (both subdomains such as `app.example.com`
+and apex domains such as `example.com`). This requires `LAUNCHPAD_ALIASES=on` and
+`LAUNCHPAD_CUSTOM_DOMAINS=on` on the controller (see [install](install.md) for `LAUNCHPAD_CUSTOM_DOMAIN_*`
+and router TLS options).
+
+1. **Attach the hostname** (`app:alias:manage`): returns a DNS TXT verification token and routing target hint
+   (`CNAME` for subdomains, `A`/`ALIAS` for apex domains). Pending claims do not lock out other orgs from
+   verifying the same hostname.
+
+    ```sh
+    launchpad domain add "$APP" app.example.com
+    # or via API:
+    curl -sS -H "$H" -H 'content-type: application/json' \
+      -d '{"hostname":"app.example.com"}' "$API/apps/<app>/custom-domains"
+    ```
+
+2. **Publish the DNS TXT record and verify** (`app:alias:manage`): add `_launchpad.<hostname>` with
+   value `launchpad-verify=<token>` (from `dns.txtRecordName` / `dns.txtRecordValue`), then trigger
+   verification. Once verified, the domain is claimed and can be promoted using the standard alias
+   promotion endpoint (`POST /aliases/{domainId}/promotions` or
+   `launchpad alias promote <domainId> <deployment>`).
+
+    ```sh
+    launchpad domain verify "$DOMAIN_ID"
+    ```
+
+3. **Withdraw** (`app:alias:manage`): withdrawing an unbound custom domain succeeds immediately (`200`);
+   withdrawing a bound custom domain queues a fenced router withdrawal (`202`) using `expectedGeneration` and
+   an `Idempotency-Key`. Once withdrawn, the hostname can be reclaimed by another app or organization after
+   re-verifying DNS ownership.
+
+    ```sh
+    launchpad domain withdraw "$DOMAIN_ID" --expected-generation 1 --idempotency-key retire-cd-1 --confirm
+    ```
+
 ## Shut down an app
 
 ```sh

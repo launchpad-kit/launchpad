@@ -148,6 +148,7 @@ export async function workDeployments({
             {
                 aliasId: alias.id,
                 aliasHostname: alias.hostname,
+                aliasKind: alias.kind === "custom" ? "custom_domain" : "alias",
                 operationId: operation.id,
                 generation: String(operation.generation),
                 corrective: operation.supersedes_operation_id !== null,

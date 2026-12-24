@@ -25,6 +25,28 @@ export interface ControlTls {
     serverName: string;
 }
 
+export type TlsMode = "off" | "external" | "internal";
+export type TlsProviderKind = "none" | "acme" | "webhook";
+
+export interface RouterTlsConfig {
+    mode: TlsMode;
+    /** External mode: listener for Caddy/Envoy/Traefik `GET /_tls/ask?domain=<host>`. */
+    askListen?: Listen | null;
+    /** Internal mode: HTTPS data-plane listener (`node:https` + `SNICallback`). */
+    tlsListen?: Listen | null;
+    provider?: TlsProviderKind;
+    defaultCertFile?: string | null;
+    defaultKeyFile?: string | null;
+    certStoreDir?: string | null;
+    encryptionKeyFile?: string | null;
+    acmeDirectoryUrl?: URL | null;
+    acmeEmail?: string | null;
+    acmeCaFile?: string | null;
+    webhookUrl?: URL | null;
+    webhookTokenFile?: string | null;
+    webhookCaFile?: string | null;
+}
+
 export interface RouterHostConfig {
     stateFile: string;
     instanceId: string;
@@ -35,6 +57,7 @@ export interface RouterHostConfig {
     data: Listen;
     controlPrivateNetwork: boolean;
     controlTls?: ControlTls | null;
+    tls?: RouterTlsConfig;
     upstreamOrigin?: URL | null;
     upstreamCaFile?: string | null;
     workerdOrigin?: URL | null;
@@ -235,6 +258,116 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
         required(env, "LAUNCHPAD_ROUTER_STATE_FILE"),
     );
     const blobStore = parseBlobStoreConfig(env, path.dirname(stateFile));
+
+    const rawTlsMode = (env.LAUNCHPAD_TLS_MODE ?? "off").trim().toLowerCase();
+    if (rawTlsMode !== "off" && rawTlsMode !== "external" && rawTlsMode !== "internal") {
+        throw new Error("LAUNCHPAD_TLS_MODE must be off, external, or internal.");
+    }
+    const tls: RouterTlsConfig = { mode: rawTlsMode };
+    const conflictsWith = (a: Listen, b: Listen) =>
+        a.port === b.port && (a.host === b.host || WILDCARD.has(a.host) || WILDCARD.has(b.host));
+
+    if (rawTlsMode === "external") {
+        if (env.LAUNCHPAD_TLS_ASK_LISTEN) {
+            const askListen = listen(env, "LAUNCHPAD_TLS_ASK_LISTEN");
+            if (!isLoopback(askListen.host) && !controlPrivateNetwork) {
+                throw new Error(
+                    "LAUNCHPAD_TLS_ASK_LISTEN must be loopback unless " +
+                        "LAUNCHPAD_ROUTER_CONTROL_PRIVATE_NETWORK=1 confirms a private network.",
+                );
+            }
+            if (conflictsWith(askListen, control) || conflictsWith(askListen, data)) {
+                throw new Error(
+                    "LAUNCHPAD_TLS_ASK_LISTEN must not share an address with control or data.",
+                );
+            }
+            tls.askListen = askListen;
+        }
+    } else if (rawTlsMode === "internal") {
+        const tlsListen = listen(env, "LAUNCHPAD_ROUTER_TLS_LISTEN");
+        if (conflictsWith(tlsListen, control) || conflictsWith(tlsListen, data)) {
+            throw new Error(
+                "LAUNCHPAD_ROUTER_TLS_LISTEN must not share an address with control or data.",
+            );
+        }
+        tls.tlsListen = tlsListen;
+        const rawProvider = (env.LAUNCHPAD_TLS_PROVIDER ?? "none").trim().toLowerCase();
+        if (rawProvider !== "none" && rawProvider !== "acme" && rawProvider !== "webhook") {
+            throw new Error("LAUNCHPAD_TLS_PROVIDER must be none, acme, or webhook.");
+        }
+        tls.provider = rawProvider;
+        const defaultCert = env.LAUNCHPAD_TLS_DEFAULT_CERT_FILE?.trim();
+        const defaultKey = env.LAUNCHPAD_TLS_DEFAULT_KEY_FILE?.trim();
+        if (Boolean(defaultCert) !== Boolean(defaultKey)) {
+            throw new Error(
+                "LAUNCHPAD_TLS_DEFAULT_CERT_FILE and LAUNCHPAD_TLS_DEFAULT_KEY_FILE must be set together.",
+            );
+        }
+        tls.defaultCertFile = defaultCert
+            ? absolutePath("LAUNCHPAD_TLS_DEFAULT_CERT_FILE", defaultCert)
+            : null;
+        tls.defaultKeyFile = defaultKey
+            ? absolutePath("LAUNCHPAD_TLS_DEFAULT_KEY_FILE", defaultKey)
+            : null;
+        const certStoreDir = env.LAUNCHPAD_TLS_CERT_STORE_DIR?.trim();
+        tls.certStoreDir = certStoreDir
+            ? absolutePath("LAUNCHPAD_TLS_CERT_STORE_DIR", certStoreDir)
+            : path.join(path.dirname(stateFile), "tls-certs");
+        const encKey = env.LAUNCHPAD_TLS_ENCRYPTION_KEY_FILE?.trim();
+        tls.encryptionKeyFile = encKey
+            ? absolutePath("LAUNCHPAD_TLS_ENCRYPTION_KEY_FILE", encKey)
+            : null;
+
+        if (rawProvider === "acme") {
+            const rawDir = required(env, "LAUNCHPAD_TLS_ACME_DIRECTORY_URL").trim();
+            let dirUrl: URL;
+            try {
+                dirUrl = new URL(rawDir);
+            } catch {
+                throw new Error("LAUNCHPAD_TLS_ACME_DIRECTORY_URL must be an https URL.");
+            }
+            if (dirUrl.protocol !== "https:") {
+                throw new Error("LAUNCHPAD_TLS_ACME_DIRECTORY_URL must use https.");
+            }
+            tls.acmeDirectoryUrl = dirUrl;
+            const email = required(env, "LAUNCHPAD_TLS_ACME_EMAIL").trim();
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+                throw new Error("LAUNCHPAD_TLS_ACME_EMAIL must be a valid email address.");
+            }
+            tls.acmeEmail = email;
+            const acmeCa = env.LAUNCHPAD_TLS_ACME_CA_FILE?.trim();
+            tls.acmeCaFile = acmeCa ? absolutePath("LAUNCHPAD_TLS_ACME_CA_FILE", acmeCa) : null;
+        } else if (rawProvider === "webhook") {
+            const rawWebhook = required(env, "LAUNCHPAD_TLS_WEBHOOK_URL").trim();
+            let webhookUrl: URL;
+            try {
+                webhookUrl = new URL(rawWebhook);
+            } catch {
+                throw new Error("LAUNCHPAD_TLS_WEBHOOK_URL must be an http or https URL.");
+            }
+            if (!["http:", "https:"].includes(webhookUrl.protocol)) {
+                throw new Error("LAUNCHPAD_TLS_WEBHOOK_URL must be an http or https URL.");
+            }
+            if (
+                webhookUrl.protocol === "http:" &&
+                !["localhost", "127.0.0.1", "::1", "[::1]"].includes(webhookUrl.hostname)
+            ) {
+                throw new Error(
+                    "LAUNCHPAD_TLS_WEBHOOK_URL must use https unless targeting a loopback address.",
+                );
+            }
+            tls.webhookUrl = webhookUrl;
+            const webhookToken = env.LAUNCHPAD_TLS_WEBHOOK_TOKEN_FILE?.trim();
+            tls.webhookTokenFile = webhookToken
+                ? absolutePath("LAUNCHPAD_TLS_WEBHOOK_TOKEN_FILE", webhookToken)
+                : null;
+            const webhookCa = env.LAUNCHPAD_TLS_WEBHOOK_CA_FILE?.trim();
+            tls.webhookCaFile = webhookCa
+                ? absolutePath("LAUNCHPAD_TLS_WEBHOOK_CA_FILE", webhookCa)
+                : null;
+        }
+    }
+
     return {
         stateFile,
         instanceId,
@@ -244,6 +377,7 @@ export function parseRouterHostConfig(env: Env): RouterHostConfig {
         data,
         controlPrivateNetwork,
         controlTls,
+        tls,
         upstreamOrigin: origin,
         upstreamCaFile: ca ? absolutePath("LAUNCHPAD_ROUTER_UPSTREAM_CA_FILE", ca) : null,
         workerdOrigin,

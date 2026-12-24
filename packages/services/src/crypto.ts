@@ -30,6 +30,12 @@ export function randomBase64Url(byteLength: number): string {
     return bytesToBase64Url(randomBytes(byteLength));
 }
 
+export function randomHex(byteLength: number): string {
+    return Array.from(randomBytes(byteLength), (byte) => byte.toString(16).padStart(2, "0")).join(
+        "",
+    );
+}
+
 export function randomUuid(): string {
     return crypto.randomUUID();
 }

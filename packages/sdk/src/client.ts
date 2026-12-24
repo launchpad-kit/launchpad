@@ -3,6 +3,7 @@ import {
     type createProjectSchema,
     type createAppSchema,
     type createAliasSchema,
+    type createCustomDomainSchema,
     type createDeploymentSchema,
     type promoteAliasSchema,
     type withdrawAliasSchema,
@@ -10,6 +11,7 @@ import {
     appSchema,
     appShutdownSchema,
     artifactSchema,
+    customDomainSchema,
     deploymentArtifactsDeletionSchema,
     deploymentDeletionSchema,
     deploymentEventSchema,
@@ -20,6 +22,8 @@ import {
     memberSchema,
     organizationSummarySchema,
     projectSchema,
+    verifyCustomDomainResponseSchema,
+    withdrawCustomDomainResponseSchema,
 } from "@launchpad-kit/contracts";
 import { z } from "zod";
 import { LaunchpadConfigError, LaunchpadTransportError } from "./errors";
@@ -45,6 +49,9 @@ export type CreateProjectInput = z.input<typeof createProjectSchema>;
 export type CreateApiKeyInput = z.input<typeof createApiKeySchema>;
 export type App = z.infer<typeof appSchema>;
 export type Alias = z.infer<typeof aliasSchema>;
+export type CustomDomain = z.infer<typeof customDomainSchema>;
+export type VerifyCustomDomainResponse = z.infer<typeof verifyCustomDomainResponseSchema>;
+export type WithdrawCustomDomainResponse = z.infer<typeof withdrawCustomDomainResponseSchema>;
 export type Deployment = z.infer<typeof deploymentSchema>;
 export type PromotionOperation = z.infer<typeof promotionOperationSchema>;
 export interface RequestOptions {
@@ -347,6 +354,48 @@ export function createClient(options: ClientOptions) {
                     `${alias(o, id)}/operations`,
                     z.array(loose(promotionOperationSchema)),
                     page,
+                ),
+        },
+        customDomains: {
+            list: (o: string, appId: string) =>
+                request(
+                    "GET",
+                    `${app(o, appId)}/custom-domains`,
+                    z.array(loose(customDomainSchema)),
+                ),
+            listPage: (o: string, appId: string, page: PageOptions) =>
+                requestPage(
+                    `${app(o, appId)}/custom-domains`,
+                    z.array(loose(customDomainSchema)),
+                    page,
+                ),
+            get: (o: string, id: string) =>
+                request("GET", `${org(o)}/custom-domains/${seg(id)}`, loose(customDomainSchema)),
+            create: (o: string, appId: string, input: z.input<typeof createCustomDomainSchema>) =>
+                request(
+                    "POST",
+                    `${app(o, appId)}/custom-domains`,
+                    loose(customDomainSchema),
+                    input,
+                ),
+            verify: (o: string, id: string) =>
+                request(
+                    "POST",
+                    `${org(o)}/custom-domains/${seg(id)}/verify`,
+                    loose(verifyCustomDomainResponseSchema),
+                ),
+            withdraw: (
+                o: string,
+                id: string,
+                input?: z.input<typeof withdrawAliasSchema>,
+                options?: RequestOptions,
+            ) =>
+                request(
+                    "DELETE",
+                    `${org(o)}/custom-domains/${seg(id)}`,
+                    withdrawCustomDomainResponseSchema,
+                    input,
+                    options,
                 ),
         },
     };

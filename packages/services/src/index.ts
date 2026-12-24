@@ -22,6 +22,8 @@ export * from "./configuration-service";
 export * from "./apps";
 export { MAX_PAGE_LIMIT, parsePageQuery, type Page, type PageRequest } from "./pagination";
 export * from "./aliases";
+export * from "./dns-verify";
+export * from "./custom-domains";
 export * from "./promotions";
 export { requestAppShutdown, type ShutdownBlocker } from "./app-shutdown";
 export * from "./promotion-claims";

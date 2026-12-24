@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { createHash, timingSafeEqual } from "node:crypto";
 import {
+    admittedCustomDomainHostname,
     admittedHostname,
     authenticationSchema,
     authoritySchema,
@@ -22,7 +23,13 @@ import {
     type RouteWrite,
     type StoreOptions,
 } from "./protocol";
-import { APPLICATION_ID, REQUIRED_TABLES, SCHEMA, SCHEMA_VERSION } from "./schema";
+import {
+    APPLICATION_ID,
+    MIGRATE_V2_TO_V3,
+    REQUIRED_TABLES,
+    SCHEMA,
+    SCHEMA_VERSION,
+} from "./schema";
 import { StateFiles } from "./state-files";
 
 declare const authenticated: unique symbol;
@@ -46,6 +53,7 @@ interface OperationRow {
     target_deployment_id: string | null;
 }
 interface RouteRow extends OperationRow {
+    kind: "alias" | "custom_domain";
     target_hostname: string | null;
 }
 
@@ -90,6 +98,7 @@ function routeRecord(row: RouteRow): RouteRecord {
         hostname: row.hostname,
         operationId: row.operation_id,
         generation: row.generation,
+        ...(row.kind === "custom_domain" ? { kind: "custom_domain" as const } : {}),
         target:
             row.target_deployment_id === null
                 ? null
@@ -100,7 +109,7 @@ function routeRecord(row: RouteRow): RouteRecord {
     };
 }
 const ROUTE_SELECT = `
-    SELECT o.operation_id,o.alias_id,o.hostname,o.generation,o.target_deployment_id,
+    SELECT o.operation_id,o.alias_id,o.hostname,o.kind,o.generation,o.target_deployment_id,
            d.hostname AS target_hostname
     FROM route r JOIN operation o ON o.operation_id=r.operation_id
     LEFT JOIN deployment d ON d.deployment_id=o.target_deployment_id
@@ -170,9 +179,11 @@ export class RouterStore {
         let db: Database | undefined;
         try {
             db = new Database(file, { create: false, strict: true });
+            const version = db
+                .query<{ user_version: number }, []>("PRAGMA user_version")
+                .get()?.user_version;
             if (
-                db.query<{ user_version: number }, []>("PRAGMA user_version").get()
-                    ?.user_version !== SCHEMA_VERSION ||
+                (version !== SCHEMA_VERSION && version !== 2) ||
                 db.query<{ application_id: number }, []>("PRAGMA application_id").get()
                     ?.application_id !== APPLICATION_ID ||
                 db.query<{ integrity_check: string }, []>("PRAGMA integrity_check").get()
@@ -194,6 +205,19 @@ export class RouterStore {
             );
             if (!REQUIRED_TABLES.every((name) => tables.has(name))) {
                 throw new RouterError("unavailable");
+            }
+            if (version === 2) {
+                db.exec("PRAGMA foreign_keys=OFF;");
+                try {
+                    db.transaction(() => {
+                        db!.exec(MIGRATE_V2_TO_V3);
+                    }).immediate();
+                } finally {
+                    db.exec("PRAGMA foreign_keys=ON;");
+                }
+                if (db.query("PRAGMA foreign_key_check").all().length !== 0) {
+                    throw new RouterError("unavailable");
+                }
             }
             configure(db);
             this.#files.captureSidecars();
@@ -330,6 +354,53 @@ export class RouterStore {
             .run(hostname, kind, owner);
     }
 
+    // Custom domains may transfer ownership to a new alias_id ONLY when the hostname's current
+    // route is already withdrawn (`target_deployment_id IS NULL`) and the incoming generation
+    // strictly exceeds the stored withdrawal generation, preserving the stale-write fence.
+    #reserveCustomDomain(
+        owner: string,
+        hostname: string,
+        generation: string,
+        previous: RouteRow | null,
+    ): void {
+        const existingOwner = this.#db
+            .query<{ hostname: string }, [string]>(
+                "SELECT hostname FROM reservation WHERE kind='custom_domain' AND owner_id=?",
+            )
+            .get(owner);
+        if (existingOwner) {
+            if (existingOwner.hostname !== hostname) throw new RouterError("conflict");
+            return;
+        }
+        const existingHost = this.#db
+            .query<{ kind: string; owner_id: string }, [string]>(
+                "SELECT kind,owner_id FROM reservation WHERE hostname=?",
+            )
+            .get(hostname);
+        if (!existingHost) {
+            if (!admittedCustomDomainHostname(hostname, this.#options.appsDomain)) {
+                throw new RouterError("invalid");
+            }
+            this.#db
+                .query(
+                    "INSERT INTO reservation(hostname,kind,owner_id) VALUES(?,'custom_domain',?)",
+                )
+                .run(hostname, owner);
+            return;
+        }
+        if (
+            existingHost.kind !== "custom_domain" ||
+            !previous ||
+            previous.target_deployment_id !== null ||
+            BigInt(previous.generation) >= BigInt(generation)
+        ) {
+            throw new RouterError("conflict");
+        }
+        this.#db
+            .query("UPDATE reservation SET owner_id=? WHERE hostname=? AND kind='custom_domain'")
+            .run(owner, hostname);
+    }
+
     registerDeployment(writer: AuthenticatedWriter, input: unknown): DeploymentTarget {
         const target = parse(deploymentSchema, input);
         const manifestJson = target.manifest === undefined ? null : JSON.stringify(target.manifest);
@@ -429,6 +500,7 @@ export class RouterStore {
 
     replaceRoute(writer: AuthenticatedWriter, input: unknown): RouteObservation {
         const operation = parse(routeWriteSchema, input);
+        const kind = operation.kind ?? "alias";
         return this.#mutate(writer, () => {
             if (
                 operation.targetDeploymentId !== null &&
@@ -438,10 +510,19 @@ export class RouterStore {
             ) {
                 throw new RouterError("invalid");
             }
-            this.#reserve("alias", operation.aliasId, operation.hostname);
             const previous = this.#db
                 .query<RouteRow, [string]>(`${ROUTE_SELECT} WHERE r.hostname=?`)
                 .get(operation.hostname);
+            if (kind === "custom_domain") {
+                this.#reserveCustomDomain(
+                    operation.aliasId,
+                    operation.hostname,
+                    operation.generation,
+                    previous ?? null,
+                );
+            } else {
+                this.#reserve("alias", operation.aliasId, operation.hostname);
+            }
             const seen = this.#db
                 .query<OperationRow, [string]>(
                     "SELECT operation_id,alias_id,hostname,generation,target_deployment_id FROM operation WHERE operation_id=?",
@@ -460,23 +541,70 @@ export class RouterStore {
                 }
                 this.#db
                     .query(
-                        "INSERT INTO operation(operation_id,alias_id,hostname,generation,target_deployment_id) VALUES(?,?,?,?,?)",
+                        "INSERT INTO operation(operation_id,alias_id,hostname,kind,generation,target_deployment_id) VALUES(?,?,?,?,?,?)",
                     )
                     .run(
                         operation.operationId,
                         operation.aliasId,
                         operation.hostname,
+                        kind,
                         operation.generation,
                         operation.targetDeploymentId,
                     );
                 this.#db
                     .query(
-                        "INSERT INTO route(hostname,alias_id,operation_id) VALUES(?,?,?) ON CONFLICT(hostname) DO UPDATE SET operation_id=excluded.operation_id",
+                        "INSERT INTO route(hostname,alias_id,operation_id) VALUES(?,?,?) ON CONFLICT(hostname) DO UPDATE SET alias_id=excluded.alias_id, operation_id=excluded.operation_id",
                     )
                     .run(operation.hostname, operation.aliasId, operation.operationId);
             }
             return this.#observation(operation.hostname);
         });
+    }
+
+    isActiveCustomDomain(input: unknown): boolean {
+        const parsed = hostnameSchema.safeParse(input);
+        if (!parsed.success) return false;
+        return this.#checked(() =>
+            this.#db
+                .transaction(() => {
+                    const row = this.#db
+                        .query<{ found: number }, [string]>(
+                            `SELECT 1 AS found
+                             FROM route r
+                             JOIN operation o ON o.operation_id = r.operation_id
+                             JOIN reservation res ON res.hostname = r.hostname
+                             WHERE r.hostname = ?
+                               AND res.kind = 'custom_domain'
+                               AND o.target_deployment_id IS NOT NULL`,
+                        )
+                        .get(parsed.data);
+                    this.#files.captureSidecars();
+                    return row !== null;
+                })
+                .deferred(),
+        );
+    }
+
+    listActiveCustomDomains(): string[] {
+        return this.#checked(() =>
+            this.#db
+                .transaction(() => {
+                    const rows = this.#db
+                        .query<{ hostname: string }, []>(
+                            `SELECT r.hostname
+                             FROM route r
+                             JOIN operation o ON o.operation_id = r.operation_id
+                             JOIN reservation res ON res.hostname = r.hostname
+                             WHERE res.kind = 'custom_domain'
+                               AND o.target_deployment_id IS NOT NULL
+                             ORDER BY r.hostname`,
+                        )
+                        .all();
+                    this.#files.captureSidecars();
+                    return rows.map((row) => row.hostname);
+                })
+                .deferred(),
+        );
     }
 
     #observation(hostname: string): RouteObservation {

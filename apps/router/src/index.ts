@@ -79,8 +79,23 @@ async function runNoArguments(command: "serve" | "healthcheck", rest: string[]):
     } catch (error) {
         return fail(describe(error));
     }
+    let tlsBound: { host: string; port: number } | undefined;
+    if (router.tlsReady) {
+        try {
+            tlsBound = await router.tlsReady;
+        } catch (error) {
+            await router.shutdown();
+            return fail(describe(error));
+        }
+    }
     process.stdout.write(
-        `${JSON.stringify({ event: "listening", control: router.control, data: router.data })}\n`,
+        `${JSON.stringify({
+            event: "listening",
+            control: router.control,
+            data: router.data,
+            ...(router.tlsAsk ? { tlsAsk: router.tlsAsk } : {}),
+            ...(tlsBound ? { tls: tlsBound } : {}),
+        })}\n`,
     );
     const stop = (signal: string) => {
         process.stdout.write(`${JSON.stringify({ event: "stopping", signal })}\n`);

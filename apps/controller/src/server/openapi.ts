@@ -8,11 +8,13 @@ import {
     aliasSchema,
     appShutdownSchema,
     createAliasSchema,
+    createCustomDomainSchema,
     createAppSchema,
     createDeploymentSchema,
     deploymentArtifactsDeletionSchema,
     deploymentDeletionSchema,
     deploymentEventSchema,
+    customDomainSchema,
     deploymentSchema,
     gcResultSchema,
     triggerGcSchema,
@@ -41,7 +43,9 @@ import {
     projectSchema,
     promoteAliasSchema,
     promotionOperationSchema,
+    verifyCustomDomainResponseSchema,
     withdrawAliasSchema,
+    withdrawCustomDomainResponseSchema,
 } from "@launchpad-kit/services";
 import { z } from "zod";
 
@@ -133,6 +137,7 @@ interface Operation {
     // A required key with no expiry: the retry guard of a state-changing alias request.
     idempotencyRequired?: boolean;
     body?: z.ZodType;
+    bodyOptional?: boolean;
     rawBody?: { contentType: string; description: string };
     ok: { status?: number; description: string; schema?: z.ZodType };
     errors?: (keyof typeof ERRORS | 502)[];
@@ -213,7 +218,14 @@ export function operation(op: Operation): DocumentDecoration {
                   },
               }
             : {}),
-        ...(op.body ? { requestBody: { required: true, content: content(op.body, "input") } } : {}),
+        ...(op.body
+            ? {
+                  requestBody: {
+                      required: !op.bodyOptional,
+                      content: content(op.body, "input"),
+                  },
+              }
+            : {}),
         responses: responses as DocumentDecoration["responses"],
         security: op.public
             ? []
@@ -268,6 +280,11 @@ export function openApiPlugin(enabled: boolean) {
                     name: "Aliases",
                     description:
                         "Stable hostnames an app can point at a deployment (not routed yet).",
+                },
+                {
+                    name: "Custom Domains",
+                    description:
+                        "External custom hostnames (apex domains and subdomains) verified via DNS TXT before promotion.",
                 },
                 { name: "API keys", description: "Organization-owned automation keys." },
                 {
@@ -605,6 +622,63 @@ export const docs = {
         paginated: true,
         ok: { description: "Operations.", schema: z.array(promotionOperationSchema) },
         errors: [401, 403, 404],
+    }),
+    createCustomDomain: operation({
+        keys: true,
+        tags: ["Custom Domains"],
+        summary: "Attach a custom domain (pending DNS verification)",
+        description:
+            "Deployers and above; a key needs `app:alias:manage`. Accepts an external apex domain or subdomain outside the platform's own domains. Returns DNS TXT verification instructions and routing guidance. Requires `LAUNCHPAD_CUSTOM_DOMAINS=on`.",
+        path: ["orgId", "appId"],
+        body: createCustomDomainSchema,
+        ok: { status: 201, description: "Custom domain created.", schema: customDomainSchema },
+        errors: [401, 403, 404, 409, 422, 503],
+    }),
+    listCustomDomains: operation({
+        keys: true,
+        tags: ["Custom Domains"],
+        summary: "List an app's custom domains",
+        description:
+            "A key needs `app:read`. Oldest first, including pending and withdrawn custom domains.",
+        path: ["orgId", "appId"],
+        paginated: true,
+        ok: { description: "Custom domains.", schema: z.array(customDomainSchema) },
+        errors: [401, 403, 404],
+    }),
+    getCustomDomain: operation({
+        keys: true,
+        tags: ["Custom Domains"],
+        summary: "Get a custom domain",
+        description: "A key needs `app:read`.",
+        path: ["orgId", "domainId"],
+        ok: { description: "Custom domain.", schema: customDomainSchema },
+        errors: [401, 403, 404],
+    }),
+    verifyCustomDomain: operation({
+        keys: true,
+        tags: ["Custom Domains"],
+        summary: "Verify DNS TXT ownership for a custom domain",
+        description:
+            "Deployers and above; a key needs `app:alias:manage`. Resolves `_launchpad.<hostname>` TXT records for `launchpad-verify=<token>` and marks the domain verified when the token matches, enabling promotions.",
+        path: ["orgId", "domainId"],
+        ok: { description: "Verification outcome.", schema: verifyCustomDomainResponseSchema },
+        errors: [401, 403, 404, 409, 503],
+    }),
+    withdrawCustomDomain: operation({
+        keys: true,
+        tags: ["Custom Domains"],
+        summary: "Withdraw a custom domain",
+        description:
+            "Deployers and above; a key needs `app:alias:manage`. Unbound or pending domains withdraw immediately (200). Bound domains queue a withdrawal operation (202) requiring `Idempotency-Key` and `expectedGeneration`.",
+        path: ["orgId", "domainId"],
+        idempotent: true,
+        body: withdrawAliasSchema,
+        bodyOptional: true,
+        ok: {
+            description: "Withdrawal result.",
+            schema: withdrawCustomDomainResponseSchema,
+        },
+        errors: [401, 403, 404, 409, 422, 503],
     }),
     requestPromotionReconciliation: operation({
         tags: ["Aliases"],

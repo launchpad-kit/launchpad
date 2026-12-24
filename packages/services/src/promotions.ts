@@ -94,7 +94,14 @@ async function request(
         if (!lockedApp) throw new ServiceError("not-found", "Alias not found.");
         const alias = await trx
             .selectFrom("app_alias")
-            .select(["id", "state", "target_deployment_id", "reserved_generation"])
+            .select([
+                "id",
+                "kind",
+                "verification_state",
+                "state",
+                "target_deployment_id",
+                "reserved_generation",
+            ])
             .where("id", "=", aliasId)
             .forUpdate()
             .executeTakeFirstOrThrow();
@@ -153,6 +160,20 @@ async function request(
             );
         }
         if (wanted.action === "bind") {
+            if (alias.kind === "custom") {
+                if (deps.customDomains && !deps.customDomains.enabled) {
+                    throw new ServiceError(
+                        "unavailable",
+                        "Custom domains are turned off on this instance.",
+                    );
+                }
+                if (alias.verification_state !== "verified") {
+                    throw new ServiceError(
+                        "conflict",
+                        "Custom domain must be verified via DNS TXT before promoting a deployment.",
+                    );
+                }
+            }
             const target = deployments.find((deployment) => deployment.id === wanted.target);
             if (
                 !target ||

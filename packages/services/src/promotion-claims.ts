@@ -526,12 +526,15 @@ export function finalizePromotion(
                 state: route.target ? "bound" : "withdrawn",
                 target_deployment_id: route.target?.deploymentId ?? null,
                 committed_generation: route.generation,
+                ...(!route.target && alias.kind === "custom"
+                    ? { tls_status: "none", tls_error: null, tls_updated_at: now }
+                    : {}),
                 updated_at: now,
             })
             .where("id", "=", alias.id)
             .returning("id")
             .executeTakeFirstOrThrow();
-        if (!route.target) {
+        if (!route.target && alias.kind === "generated") {
             await trx
                 .updateTable("hostname_reservation")
                 .set({ released_at: now })
