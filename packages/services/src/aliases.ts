@@ -2,7 +2,7 @@ import { createAliasSchema } from "@launchpad-kit/contracts";
 import type { Database } from "@launchpad-kit/database";
 import type { Kysely } from "kysely";
 import { lockOrganizationQuota, requireDeploymentsOn, type AppDeps } from "./apps";
-import type { AliasConfig, AliasSettings } from "./app-routing-config";
+import type { AliasConfig, AliasSettings, CustomDomainSettings } from "./app-routing-config";
 import type { Principal } from "./authorization";
 import { withModelMutation } from "./deployment-recovery";
 import { isUniqueViolation, ServiceError } from "./errors";
@@ -15,6 +15,7 @@ type Db = Kysely<Database>;
 
 export interface AliasDeps extends AppDeps {
     aliases: AliasSettings;
+    customDomains?: CustomDomainSettings;
 }
 
 const visible = (restrictTo: string[] | null | undefined, projectId: string) =>

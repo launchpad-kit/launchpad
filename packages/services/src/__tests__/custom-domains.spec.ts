@@ -381,6 +381,21 @@ describe("custom domains (Slice 1)", () => {
         const verifiedA = await verifyCustomDomain(testDb.db, people.ann!, orgA, domA.id, deps());
         expect(verifiedA.verified).toBe(true);
 
+        // Promoting a verified custom domain is refused when LAUNCHPAD_CUSTOM_DOMAINS=off
+        expect(
+            await code(
+                requestPromotion(
+                    testDb.db,
+                    people.ann!,
+                    orgA,
+                    domA.id,
+                    { targetDeploymentId: depA.id, expectedGeneration: "0" },
+                    "key-gated-off",
+                    deps({ LAUNCHPAD_CUSTOM_DOMAINS: "off" }),
+                ),
+            ),
+        ).toBe("unavailable");
+
         const opBindA = await requestPromotion(
             testDb.db,
             people.ann!,
@@ -392,6 +407,13 @@ describe("custom domains (Slice 1)", () => {
         );
         expect(opBindA.generation).toBe("1");
         await settleNextPromotion(depA.hostname);
+
+        // Simulate active TLS state before bound withdrawal finalizes
+        await testDb.db
+            .updateTable("app_alias")
+            .set({ tls_status: "active", tls_error: "transient-notice" })
+            .where("id", "=", domA.id)
+            .execute();
 
         const withdrawA = await withdrawCustomDomain(
             testDb.db,
@@ -411,6 +433,8 @@ describe("custom domains (Slice 1)", () => {
         const afterWithdrawA = await getCustomDomain(testDb.db, people.ann!, orgA, domA.id);
         expect(afterWithdrawA.state).toBe("withdrawn");
         expect(afterWithdrawA.committedGeneration).toBe("2");
+        expect(afterWithdrawA.tlsStatus).toBe("none");
+        expect(afterWithdrawA.tlsError).toBeNull();
 
         // Org B attaches the same hostname, gets a fresh TXT token, verifies -> generation floor is 2
         const domB = await createCustomDomain(

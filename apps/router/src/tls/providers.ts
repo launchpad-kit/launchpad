@@ -317,7 +317,7 @@ export function createAcmeCertificateProvider(
                     if (authz.status === "valid") continue;
                     const http01 = authz.challenges.find((c) => c.type === "http-01");
                     if (!http01) throw new Error("ACME server did not offer an http-01 challenge.");
-                    options.challenges.set(http01.token, `${http01.token}.${thumbprint}`);
+                    options.challenges.set(hostname, http01.token, `${http01.token}.${thumbprint}`);
                     registeredTokens.push(http01.token);
 
                     const triggerRes = await signedPost(http01.url, {}, dir, signal);
@@ -388,7 +388,7 @@ export function createAcmeCertificateProvider(
                 return { certPem, keyPem, expiresAt, issuer: "acme" };
             } finally {
                 for (const token of registeredTokens) {
-                    options.challenges.delete(token);
+                    options.challenges.delete(hostname, token);
                 }
             }
         },

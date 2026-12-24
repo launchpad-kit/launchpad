@@ -160,11 +160,19 @@ async function request(
             );
         }
         if (wanted.action === "bind") {
-            if (alias.kind === "custom" && alias.verification_state !== "verified") {
-                throw new ServiceError(
-                    "conflict",
-                    "Custom domain must be verified via DNS TXT before promoting a deployment.",
-                );
+            if (alias.kind === "custom") {
+                if (deps.customDomains && !deps.customDomains.enabled) {
+                    throw new ServiceError(
+                        "unavailable",
+                        "Custom domains are turned off on this instance.",
+                    );
+                }
+                if (alias.verification_state !== "verified") {
+                    throw new ServiceError(
+                        "conflict",
+                        "Custom domain must be verified via DNS TXT before promoting a deployment.",
+                    );
+                }
             }
             const target = deployments.find((deployment) => deployment.id === wanted.target);
             if (

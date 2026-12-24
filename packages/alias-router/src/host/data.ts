@@ -34,7 +34,7 @@ export interface DataHandlerOptions {
     /** Optional legacy deployment hostname matcher (only used when `upstream` is provided). */
     deploymentHostname?: DeploymentHostnameMatcher;
     /** Optional ACME HTTP-01 challenge responder for `/.well-known/acme-challenge/<token>`. */
-    acmeChallengeToken?: (token: string) => string | null;
+    acmeChallengeToken?: (hostname: string, token: string) => string | null;
 }
 
 const NOT_FOUND = () => text(404, "Not found\n");
@@ -74,7 +74,7 @@ export function createDataHandler(
         ) {
             const token = url.pathname.slice(ACME_CHALLENGE_PREFIX.length);
             if (ACME_TOKEN_RE.test(token)) {
-                const keyAuth = options.acmeChallengeToken(token);
+                const keyAuth = options.acmeChallengeToken(host, token);
                 if (keyAuth !== null) {
                     return new Response(request.method === "HEAD" ? null : keyAuth, {
                         status: 200,

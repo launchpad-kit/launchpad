@@ -243,6 +243,40 @@ export function createMcpServer(context: Context, options: ServerOptions = {}) {
             },
             "destructive",
         );
+        register(
+            "promote_custom_domain",
+            "Point a verified custom domain at one exact deployment.",
+            {
+                ...exactApp,
+                domain_id: z.uuid(),
+                deployment_id: z.uuid(),
+                expected_generation: z.string().regex(/^[0-9]+$/),
+                idempotency_key: z.string().min(1),
+                confirm,
+            },
+            async (w, a) => {
+                const scoped = await open(w);
+                await checkedApp(scoped, a.app_id, allowedProjects);
+                const { client, organizationId } = scoped;
+                const domain = await client.customDomains.get(organizationId, a.domain_id);
+                if (domain.id !== a.domain_id || domain.appId !== a.app_id) {
+                    throw new ClientCoreError(
+                        "bad-input",
+                        "The custom domain does not belong to this app.",
+                    );
+                }
+                return client.aliases.promote(
+                    organizationId,
+                    domain.id,
+                    {
+                        targetDeploymentId: a.deployment_id,
+                        expectedGeneration: a.expected_generation,
+                    },
+                    { idempotencyKey: a.idempotency_key },
+                );
+            },
+            "destructive",
+        );
     }
     if (options.allowAliasManage) {
         register(

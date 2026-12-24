@@ -133,7 +133,7 @@ export function startRouter(
             adapters,
             upstream,
             deploymentHostname: config.deploymentHostname,
-            acmeChallengeToken: (token) => challenges.get(token),
+            acmeChallengeToken: (hostname, token) => challenges.get(hostname, token),
         });
         const fixed = () => new Response("Internal error\n", { status: 500 });
         const controlServer = Bun.serve({

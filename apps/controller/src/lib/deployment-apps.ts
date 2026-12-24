@@ -4,7 +4,10 @@ import type { z } from "zod";
 export type Alias = z.infer<typeof aliasSchema>;
 export type Deployment = z.infer<typeof deploymentSchema>;
 
-export function eligibleTargets(alias: Alias, deployments: Deployment[]) {
+export function eligibleTargets(
+    alias: Pick<Alias, "appId" | "targetDeploymentId">,
+    deployments: Deployment[],
+) {
     return deployments.filter(
         (deployment) =>
             deployment.appId === alias.appId &&
@@ -14,7 +17,11 @@ export function eligibleTargets(alias: Alias, deployments: Deployment[]) {
     );
 }
 
-export function routeIntent(base: string, alias: Alias, target?: string) {
+export function routeIntent(
+    base: string,
+    alias: Pick<Alias, "id" | "reservedGeneration">,
+    target?: string,
+) {
     const aliasUrl = `${base}/aliases/${encodeURIComponent(alias.id)}`;
     const method = target === undefined ? "DELETE" : "POST";
     const path = target === undefined ? aliasUrl : `${aliasUrl}/promotions`;

@@ -15,22 +15,23 @@ export interface CertificateProvider {
 }
 
 export interface ChallengeRegistry {
-    set(token: string, keyAuthorization: string): void;
-    delete(token: string): void;
-    get(token: string): string | null;
+    set(hostname: string, token: string, keyAuthorization: string): void;
+    delete(hostname: string, token: string): void;
+    get(hostname: string, token: string): string | null;
 }
 
 export function createChallengeRegistry(): ChallengeRegistry {
     const tokens = new Map<string, string>();
+    const key = (hostname: string, token: string) => `${hostname.trim().toLowerCase()}\0${token}`;
     return {
-        set(token, keyAuthorization) {
-            tokens.set(token, keyAuthorization);
+        set(hostname, token, keyAuthorization) {
+            tokens.set(key(hostname, token), keyAuthorization);
         },
-        delete(token) {
-            tokens.delete(token);
+        delete(hostname, token) {
+            tokens.delete(key(hostname, token));
         },
-        get(token) {
-            return tokens.get(token) ?? null;
+        get(hostname, token) {
+            return tokens.get(key(hostname, token)) ?? null;
         },
     };
 }

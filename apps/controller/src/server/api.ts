@@ -168,7 +168,11 @@ export function createApi(deps: {
     const { auth, db, origin, invitations } = deps;
     const artifacts = deps.artifacts ?? { dataDir: "", limits: {} };
     const deployments: AppDeps = deps.deployments ?? { dataDir: "", settings: { enabled: false } };
-    const aliasDeps: AliasDeps = { ...deployments, aliases: deps.aliases ?? { enabled: false } };
+    const aliasDeps: AliasDeps = {
+        ...deployments,
+        aliases: deps.aliases ?? { enabled: false },
+        customDomains: deps.customDomains ?? { enabled: false },
+    };
     const customDomainDeps: CustomDomainDeps = {
         ...aliasDeps,
         customDomains: deps.customDomains ?? { enabled: false },

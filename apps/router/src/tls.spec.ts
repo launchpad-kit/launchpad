@@ -171,9 +171,9 @@ describe("ACME HTTP-01 challenge and CSR/Webhook providers", () => {
         try {
             const challenges = createChallengeRegistry();
             const token = "AbCdEfGhIjKlMnOpQrStUvWx";
-            challenges.set(token, `${token}.thumbprint123`);
+            challenges.set("customer.org", token, `${token}.thumbprint123`);
             const handler = createDataHandler(store, {
-                acmeChallengeToken: (t) => challenges.get(t),
+                acmeChallengeToken: (h, t) => challenges.get(h, t),
             });
 
             const res = await handler(
@@ -183,6 +183,14 @@ describe("ACME HTTP-01 challenge and CSR/Webhook providers", () => {
             );
             expect(res.status).toBe(200);
             expect(await res.text()).toBe(`${token}.thumbprint123`);
+
+            // Same token requested on a different hostname must not match.
+            const wrongHost = await handler(
+                new Request(`http://other.org/.well-known/acme-challenge/${token}`, {
+                    headers: { host: "other.org" },
+                }),
+            );
+            expect(wrongHost.status).toBe(404);
 
             const miss = await handler(
                 new Request("http://customer.org/.well-known/acme-challenge/UnknownToken12345678", {

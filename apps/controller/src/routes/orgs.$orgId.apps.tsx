@@ -140,6 +140,9 @@ function OrganizationApps() {
     const [deployUnitsJson, setDeployUnitsJson] = createSignal("");
     const [newAliasSlug, setNewAliasSlug] = createSignal("");
     const [newCustomDomain, setNewCustomDomain] = createSignal("");
+    const [domainPromoteTargets, setDomainPromoteTargets] = createSignal<Record<string, string>>(
+        {},
+    );
 
     const [pending, setPending] = createSignal(false);
     const [message, setMessage] = createSignal<{ error?: boolean; text: string } | null>(null);
@@ -1644,6 +1647,151 @@ function OrganizationApps() {
                                                                                 .routingTargetHint
                                                                         }
                                                                     </Text>
+                                                                    <Show
+                                                                        when={
+                                                                            canPromote() &&
+                                                                            app().state ===
+                                                                                "active" &&
+                                                                            domain.verificationState ===
+                                                                                "verified" &&
+                                                                            (domain.state ===
+                                                                                "unbound" ||
+                                                                                domain.state ===
+                                                                                    "bound")
+                                                                        }
+                                                                    >
+                                                                        <form
+                                                                            class={hstack({
+                                                                                gap: "3",
+                                                                                flexWrap: "wrap",
+                                                                                alignItems:
+                                                                                    "center",
+                                                                            })}
+                                                                            onSubmit={(event) => {
+                                                                                event.preventDefault();
+                                                                                const id =
+                                                                                    domainPromoteTargets()[
+                                                                                        domain.id
+                                                                                    ];
+                                                                                if (!id) return;
+                                                                                setConfirmAction({
+                                                                                    headline: `Promote to ${domain.hostname}?`,
+                                                                                    body: `Point ${domain.hostname} at deployment ${id}?`,
+                                                                                    confirmLabel:
+                                                                                        "Promote",
+                                                                                    confirmColor:
+                                                                                        "primary",
+                                                                                    onConfirm:
+                                                                                        async () => {
+                                                                                            setConfirmAction(
+                                                                                                null,
+                                                                                            );
+                                                                                            const {
+                                                                                                method,
+                                                                                                path,
+                                                                                                json,
+                                                                                                fingerprint,
+                                                                                            } =
+                                                                                                routeIntent(
+                                                                                                    base(),
+                                                                                                    domain,
+                                                                                                    id,
+                                                                                                );
+                                                                                            const idempotencyKey =
+                                                                                                routeKeys.get(
+                                                                                                    fingerprint,
+                                                                                                ) ??
+                                                                                                crypto.randomUUID();
+                                                                                            routeKeys.set(
+                                                                                                fingerprint,
+                                                                                                idempotencyKey,
+                                                                                            );
+                                                                                            await run(
+                                                                                                () =>
+                                                                                                    apiCall<Operation>(
+                                                                                                        method,
+                                                                                                        path,
+                                                                                                        {
+                                                                                                            json,
+                                                                                                            headers:
+                                                                                                                {
+                                                                                                                    "idempotency-key":
+                                                                                                                        idempotencyKey,
+                                                                                                                },
+                                                                                                        },
+                                                                                                    ),
+                                                                                                (
+                                                                                                    operation,
+                                                                                                ) => {
+                                                                                                    routeKeys.delete(
+                                                                                                        fingerprint,
+                                                                                                    );
+                                                                                                    setDomainPromoteTargets(
+                                                                                                        (
+                                                                                                            prev,
+                                                                                                        ) => ({
+                                                                                                            ...prev,
+                                                                                                            [domain.id]:
+                                                                                                                "",
+                                                                                                        }),
+                                                                                                    );
+                                                                                                    return `Routing operation ${operation.id}: ${operation.status}.`;
+                                                                                                },
+                                                                                            );
+                                                                                        },
+                                                                                });
+                                                                            }}
+                                                                        >
+                                                                            <div
+                                                                                class={css({
+                                                                                    flex: "1 1 18rem",
+                                                                                })}
+                                                                            >
+                                                                                <Select
+                                                                                    variant="outlined"
+                                                                                    label="Target deployment"
+                                                                                    value={
+                                                                                        domainPromoteTargets()[
+                                                                                            domain
+                                                                                                .id
+                                                                                        ] || null
+                                                                                    }
+                                                                                    onValueChange={(
+                                                                                        details,
+                                                                                    ) =>
+                                                                                        setDomainPromoteTargets(
+                                                                                            (
+                                                                                                prev,
+                                                                                            ) => ({
+                                                                                                ...prev,
+                                                                                                [domain.id]:
+                                                                                                    details.value ??
+                                                                                                    "",
+                                                                                            }),
+                                                                                        )
+                                                                                    }
+                                                                                    items={eligibleTargets(
+                                                                                        domain,
+                                                                                        deployments(),
+                                                                                    ).map((d) => ({
+                                                                                        value: d.id,
+                                                                                        label: `${d.hostname} — ${d.createdAt}`,
+                                                                                    }))}
+                                                                                />
+                                                                            </div>
+                                                                            <Button
+                                                                                type="submit"
+                                                                                variant="filled"
+                                                                                label="Promote"
+                                                                                disabled={
+                                                                                    pending() ||
+                                                                                    !domainPromoteTargets()[
+                                                                                        domain.id
+                                                                                    ]
+                                                                                }
+                                                                            />
+                                                                        </form>
+                                                                    </Show>
                                                                     <Show
                                                                         when={
                                                                             canManageAliases() &&
