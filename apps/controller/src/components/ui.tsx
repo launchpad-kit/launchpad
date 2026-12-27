@@ -107,7 +107,7 @@ export function StatusChip(props: { label: string; color?: SemanticTone }) {
             variant="outlined"
             corner="round"
             density="-2"
-            color={props.color ?? "secondary"}
+            selectedColor={props.color ?? "secondary"}
             class={css({
                 pointerEvents: "none",
                 userSelect: "none",
