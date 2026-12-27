@@ -20,8 +20,8 @@ own files hold the full terms. For the build-time packages the full dependency c
 
 | Licence | Packages |
 | ------- | -------- |
-| MIT | 411 |
-| Apache-2.0 | 17 |
+| MIT | 365 |
+| Apache-2.0 | 16 |
 | ISC | 6 |
 | BlueOak-1.0.0 | 4 |
 | BSD-3-Clause | 4 |
@@ -79,7 +79,6 @@ own files hold the full terms. For the build-time packages the full dependency c
 | @headlessui/tailwindcss | 0.2.2 | MIT |
 | @headlessui/vue | 1.7.23 | MIT |
 | @internationalized/date | 3.12.4 | Apache-2.0 |
-| @internationalized/number | 3.6.10 | Apache-2.0 |
 | @internationalized/number | 3.6.9 | Apache-2.0 |
 | @isaacs/fs-minipass | 4.0.1 | ISC |
 | @jridgewell/gen-mapping | 0.3.13 | MIT |
@@ -112,25 +111,32 @@ own files hold the full terms. For the build-time packages the full dependency c
 | @parcel/watcher | 2.5.6 | MIT |
 | @phosphor-icons/core | 2.1.1 | MIT |
 | @poupe/material-color-utilities | 0.4.1 | Apache-2.0 |
-| @pureform/anatomy | 0.1.0-rc.4 | MIT |
-| @pureform/animate-core | 0.1.0-rc.4 | MIT |
-| @pureform/animate-web | 0.1.0-rc.4 | MIT |
-| @pureform/binding-core | 0.1.0-rc.4 | MIT |
-| @pureform/binding-web | 0.1.0-rc.4 | MIT |
-| @pureform/core | 0.1.0-rc.4 | MIT |
-| @pureform/css-lowering | 0.1.0-rc.4 | MIT |
-| @pureform/icons-material-symbols | 0.1.0-rc.4 | MIT |
-| @pureform/js-effects | 0.1.0-rc.4 | MIT |
-| @pureform/machines | 0.1.0-rc.4 | MIT |
-| @pureform/material | 0.1.0-rc.4 | MIT |
-| @pureform/preset | 0.1.0-rc.4 | MIT |
-| @pureform/solid | 0.1.0-rc.4 | MIT |
-| @pureform/styling | 0.1.0-rc.4 | MIT |
-| @pureform/styling-web | 0.1.0-rc.4 | MIT |
-| @pureform/theme | 0.1.0-rc.4 | MIT |
-| @pureform/type-utils | 0.1.0-rc.4 | MIT |
-| @pureform/utils | 0.1.0-rc.4 | MIT |
-| @pureform/web-contracts | 0.1.0-rc.4 | MIT |
+| @pureform/anatomy | 0.1.0-rc.10 | MIT |
+| @pureform/animate-core | 0.1.0-rc.10 | MIT |
+| @pureform/animate-web | 0.1.0-rc.10 | MIT |
+| @pureform/binding-core | 0.1.0-rc.10 | MIT |
+| @pureform/binding-web | 0.1.0-rc.10 | MIT |
+| @pureform/core | 0.1.0-rc.10 | MIT |
+| @pureform/css-lowering | 0.1.0-rc.10 | MIT |
+| @pureform/fsm-behaviors | 0.1.0-rc.10 | MIT |
+| @pureform/fsm-collections | 0.1.0-rc.10 | MIT |
+| @pureform/fsm-core | 0.1.0-rc.10 | MIT |
+| @pureform/fsm-host | 0.1.0-rc.10 | MIT |
+| @pureform/fsm-solid | 0.1.0-rc.10 | MIT |
+| @pureform/fsm-solid-web | 0.1.0-rc.10 | MIT |
+| @pureform/fsm-web | 0.1.0-rc.10 | MIT |
+| @pureform/icons-material-symbols | 0.1.0-rc.10 | MIT |
+| @pureform/js-effects | 0.1.0-rc.10 | MIT |
+| @pureform/machines | 0.1.0-rc.10 | MIT |
+| @pureform/material | 0.1.0-rc.10 | MIT |
+| @pureform/preset | 0.1.0-rc.10 | MIT |
+| @pureform/solid | 0.1.0-rc.10 | MIT |
+| @pureform/styling | 0.1.0-rc.10 | MIT |
+| @pureform/styling-web | 0.1.0-rc.10 | MIT |
+| @pureform/theme | 0.1.0-rc.10 | MIT |
+| @pureform/type-utils | 0.1.0-rc.10 | MIT |
+| @pureform/utils | 0.1.0-rc.10 | MIT |
+| @pureform/web-contracts | 0.1.0-rc.10 | MIT |
 | @rolldown/pluginutils | 1.1.1 | MIT |
 | @scalar/agent-chat | 0.12.52 | MIT |
 | @scalar/api-client | 3.25.1 | MIT |
@@ -217,58 +223,6 @@ own files hold the full terms. For the build-time packages the full dependency c
 | @vueuse/shared | 10.11.1 | MIT |
 | @vueuse/shared | 15.0.0 | MIT |
 | @workflow/serde | 4.1.0 | Apache-2.0 |
-| @zag-js/accordion | 1.49.3 | MIT |
-| @zag-js/anatomy | 1.49.3 | MIT |
-| @zag-js/aria-hidden | 1.49.3 | MIT |
-| @zag-js/auto-resize | 1.49.3 | MIT |
-| @zag-js/avatar | 1.49.3 | MIT |
-| @zag-js/carousel | 1.49.3 | MIT |
-| @zag-js/checkbox | 1.49.3 | MIT |
-| @zag-js/clipboard | 1.49.3 | MIT |
-| @zag-js/collection | 1.49.3 | MIT |
-| @zag-js/color-picker | 1.49.3 | MIT |
-| @zag-js/color-utils | 1.49.3 | MIT |
-| @zag-js/combobox | 1.49.3 | MIT |
-| @zag-js/core | 1.49.3 | MIT |
-| @zag-js/date-input | 1.49.3 | MIT |
-| @zag-js/date-picker | 1.49.3 | MIT |
-| @zag-js/date-utils | 1.49.3 | MIT |
-| @zag-js/dialog | 1.49.3 | MIT |
-| @zag-js/dismissable | 1.49.3 | MIT |
-| @zag-js/dom-query | 1.49.3 | MIT |
-| @zag-js/file-upload | 1.49.3 | MIT |
-| @zag-js/file-utils | 1.49.3 | MIT |
-| @zag-js/focus-trap | 1.49.3 | MIT |
-| @zag-js/focus-visible | 1.49.3 | MIT |
-| @zag-js/i18n-utils | 1.49.3 | MIT |
-| @zag-js/interact-outside | 1.49.3 | MIT |
-| @zag-js/listbox | 1.49.3 | MIT |
-| @zag-js/live-region | 1.49.3 | MIT |
-| @zag-js/menu | 1.49.3 | MIT |
-| @zag-js/number-input | 1.49.3 | MIT |
-| @zag-js/pagination | 1.49.3 | MIT |
-| @zag-js/pin-input | 1.49.3 | MIT |
-| @zag-js/popover | 1.49.3 | MIT |
-| @zag-js/popper | 1.49.3 | MIT |
-| @zag-js/presence | 1.49.3 | MIT |
-| @zag-js/radio-group | 1.49.3 | MIT |
-| @zag-js/rating-group | 1.49.3 | MIT |
-| @zag-js/rect-utils | 1.49.3 | MIT |
-| @zag-js/remove-scroll | 1.49.3 | MIT |
-| @zag-js/scroll-snap | 1.49.3 | MIT |
-| @zag-js/select | 1.49.3 | MIT |
-| @zag-js/slider | 1.49.3 | MIT |
-| @zag-js/splitter | 1.49.3 | MIT |
-| @zag-js/steps | 1.49.3 | MIT |
-| @zag-js/switch | 1.49.3 | MIT |
-| @zag-js/tabs | 1.49.3 | MIT |
-| @zag-js/tags-input | 1.49.3 | MIT |
-| @zag-js/toast | 1.49.3 | MIT |
-| @zag-js/toggle-group | 1.49.3 | MIT |
-| @zag-js/tooltip | 1.49.3 | MIT |
-| @zag-js/tree-view | 1.49.3 | MIT |
-| @zag-js/types | 1.49.3 | MIT |
-| @zag-js/utils | 1.49.3 | MIT |
 | ai | 7.0.142 | Apache-2.0 |
 | ansi-regex | 6.6.0 | MIT |
 | aria-hidden | 1.2.6 | MIT |
@@ -290,7 +244,6 @@ own files hold the full terms. For the build-time packages the full dependency c
 | cookie-es | 3.1.1 | MIT |
 | crelt | 1.0.7 | MIT |
 | csstype | 3.2.3 | MIT |
-| csstype | 3.2.4 | MIT |
 | cva | 1.0.0-beta.4 | Apache-2.0 |
 | debug | 4.4.3 | MIT |
 | decode-named-character-reference | 1.3.0 | MIT |
