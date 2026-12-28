@@ -1,7 +1,7 @@
-import { Button } from "@pureform/solid/button";
-import { Card } from "@pureform/solid/card";
-import { Text } from "@pureform/solid/text";
-import { TextField } from "@pureform/solid/text-field";
+import { Button } from "@pureform/solid-web/button";
+import { Card } from "@pureform/solid-web/card";
+import { Text } from "@pureform/solid-web/text";
+import { TextField } from "@pureform/solid-web/text-field";
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { createSignal, Show } from "solid-js";
 import { flex, vstack } from "../../styled-system/patterns";

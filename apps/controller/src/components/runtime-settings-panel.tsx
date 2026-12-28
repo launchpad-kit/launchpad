@@ -4,13 +4,13 @@ import {
     type SettingChildPolicyName,
     type UpdateSettingInput,
 } from "@launchpad-kit/contracts";
-import { Button } from "@pureform/solid/button";
-import { Card } from "@pureform/solid/card";
-import { Checkbox } from "@pureform/solid/checkbox";
-import { Select } from "@pureform/solid/select";
-import { Table } from "@pureform/solid/table";
-import { Text } from "@pureform/solid/text";
-import { TextField } from "@pureform/solid/text-field";
+import { Button } from "@pureform/solid-web/button";
+import { Card } from "@pureform/solid-web/card";
+import { Checkbox } from "@pureform/solid-web/checkbox";
+import { Select } from "@pureform/solid-web/select";
+import { Table } from "@pureform/solid-web/table";
+import { Text } from "@pureform/solid-web/text";
+import { TextField } from "@pureform/solid-web/text-field";
 import { useQuery } from "@tanstack/solid-query";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { css } from "../../styled-system/css";

@@ -1,11 +1,11 @@
 import { MaterialSymbol } from "@pureform/icons-material-symbols/solid";
-import { Button } from "@pureform/solid/button";
-import { Card } from "@pureform/solid/card";
-import { Chip } from "@pureform/solid/chip";
-import { Dialog } from "@pureform/solid/dialog";
-import { IconButton } from "@pureform/solid/icon-button";
-import { Menu } from "@pureform/solid/menu";
-import { Text } from "@pureform/solid/text";
+import { Button } from "@pureform/solid-web/button";
+import { Card } from "@pureform/solid-web/card";
+import { Chip } from "@pureform/solid-web/chip";
+import { Dialog } from "@pureform/solid-web/dialog";
+import { IconButton } from "@pureform/solid-web/icon-button";
+import { Menu } from "@pureform/solid-web/menu";
+import { Text } from "@pureform/solid-web/text";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { css } from "../../styled-system/css";
