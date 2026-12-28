@@ -1,5 +1,5 @@
-import { Card } from "@pureform/solid/card";
-import { Text } from "@pureform/solid/text";
+import { Card } from "@pureform/solid-web/card";
+import { Text } from "@pureform/solid-web/text";
 import { createFileRoute, Link, Outlet, redirect, useLocation } from "@tanstack/solid-router";
 import { css } from "../../styled-system/css";
 import { AppShell, type NavItem } from "../components/app-shell";

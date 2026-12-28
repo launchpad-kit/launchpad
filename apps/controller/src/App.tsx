@@ -1,6 +1,6 @@
 /// <reference types="@pureform/bundler/client-web" />
 import "material-symbols/outlined.css";
-import { PureformProvider } from "@pureform/solid";
+import { PureformProvider } from "@pureform/solid-web";
 import { type QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { RouterProvider } from "@tanstack/solid-router";
 import { registry } from "virtual:pureform/registry";

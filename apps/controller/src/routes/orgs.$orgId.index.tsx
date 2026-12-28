@@ -1,6 +1,6 @@
 import { MaterialSymbol } from "@pureform/icons-material-symbols/solid";
-import { Card } from "@pureform/solid/card";
-import { Text } from "@pureform/solid/text";
+import { Card } from "@pureform/solid-web/card";
+import { Text } from "@pureform/solid-web/text";
 import { createFileRoute, Link, useNavigate } from "@tanstack/solid-router";
 import { Show } from "solid-js";
 import { flex, grid, vstack } from "../../styled-system/patterns";

@@ -1,10 +1,10 @@
 import { MaterialSymbol } from "@pureform/icons-material-symbols/solid";
-import { Button } from "@pureform/solid/button";
-import { Card } from "@pureform/solid/card";
-import { Checkbox } from "@pureform/solid/checkbox";
-import { IconButton } from "@pureform/solid/icon-button";
-import { Table } from "@pureform/solid/table";
-import { Text } from "@pureform/solid/text";
+import { Button } from "@pureform/solid-web/button";
+import { Card } from "@pureform/solid-web/card";
+import { Checkbox } from "@pureform/solid-web/checkbox";
+import { IconButton } from "@pureform/solid-web/icon-button";
+import { Table } from "@pureform/solid-web/table";
+import { Text } from "@pureform/solid-web/text";
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, redirect } from "@tanstack/solid-router";
 import { createSignal, For, Show } from "solid-js";

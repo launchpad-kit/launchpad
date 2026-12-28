@@ -1,6 +1,6 @@
-import { Button } from "@pureform/solid/button";
-import { Card } from "@pureform/solid/card";
-import { Text } from "@pureform/solid/text";
+import { Button } from "@pureform/solid-web/button";
+import { Card } from "@pureform/solid-web/card";
+import { Text } from "@pureform/solid-web/text";
 import { createFileRoute, useNavigate } from "@tanstack/solid-router";
 import { createEffect, createSignal, Match, Switch } from "solid-js";
 import { css } from "../../styled-system/css";

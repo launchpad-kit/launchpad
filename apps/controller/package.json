@@ -27,7 +27,7 @@
         "@pureform/icons-material-symbols": "catalog:",
         "@pureform/material": "catalog:",
         "@pureform/preset": "catalog:",
-        "@pureform/solid": "catalog:",
+        "@pureform/solid-web": "catalog:",
         "@pureform/styling": "catalog:",
         "@pureform/styling-web": "catalog:",
         "@solidjs/web": "catalog:",

@@ -1,4 +1,4 @@
-import { createToaster } from "@pureform/solid/toast";
+import { createToaster } from "@pureform/solid-web/toast";
 
 export const toaster = createToaster({
     placement: "bottom-end",

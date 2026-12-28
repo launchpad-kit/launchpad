@@ -1,11 +1,11 @@
 import { MaterialSymbol } from "@pureform/icons-material-symbols/solid";
-import { Button } from "@pureform/solid/button";
-import { CopyButton } from "@pureform/solid/copy-button";
-import { Dialog } from "@pureform/solid/dialog";
-import { Fab } from "@pureform/solid/fab";
-import { List } from "@pureform/solid/list";
-import { Text } from "@pureform/solid/text";
-import { Tooltip } from "@pureform/solid/tooltip";
+import { Button } from "@pureform/solid-web/button";
+import { CopyButton } from "@pureform/solid-web/copy-button";
+import { Dialog } from "@pureform/solid-web/dialog";
+import { Fab } from "@pureform/solid-web/fab";
+import { List } from "@pureform/solid-web/list";
+import { Text } from "@pureform/solid-web/text";
+import { Tooltip } from "@pureform/solid-web/tooltip";
 import { createSignal } from "solid-js";
 import { css } from "../../styled-system/css";
 import { hstack, vstack } from "../../styled-system/patterns";

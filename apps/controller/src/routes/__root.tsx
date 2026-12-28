@@ -1,4 +1,4 @@
-import { Toaster } from "@pureform/solid/toast";
+import { Toaster } from "@pureform/solid-web/toast";
 import { createRootRouteWithContext, Outlet } from "@tanstack/solid-router";
 import { onSettled } from "solid-js";
 import { MockBanner } from "../components/mock-banner";
